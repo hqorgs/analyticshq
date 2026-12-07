@@ -315,6 +315,7 @@ function clip255(v: unknown): string | null {
  * ingest nothing that region did not already.
  */
 const REGION_SITE_TTL_MS = 60_000
+const MAX_SITE_CACHE = 5_000
 const regionSites = new Map<string, { region: boolean, city: boolean, windowDays: number, at: number }>()
 
 /** Drivers spell a Postgres boolean as `true`, `'t'` or `1`. Anything else is not a yes. */
@@ -348,6 +349,11 @@ async function siteGeoOptIns(siteId: string, query: CollectIo['query'] = pgq): P
     return { region: false, city: false, windowDays: 1 }
 
   const entry = { region: pgTrue(rows[0]?.region_geo), city: pgTrue(rows[0]?.city_geo), windowDays: clampWindowDays(rows[0]?.visitor_window_days), at: now }
+  if (regionSites.size >= MAX_SITE_CACHE && !regionSites.has(siteId)) {
+    const oldest = regionSites.keys().next().value
+    if (oldest !== undefined)
+      regionSites.delete(oldest)
+  }
   regionSites.set(siteId, entry)
   return entry
 }
@@ -525,6 +531,11 @@ async function siteAppSecret(siteId: string, io: CollectIo): Promise<string | nu
   if (!rows || !pgTrue(rows[0]?.app_mode) || !secret) {
     appSites.delete(siteId)
     return null
+  }
+  if (appSites.size >= MAX_SITE_CACHE && !appSites.has(siteId)) {
+    const oldest = appSites.keys().next().value
+    if (oldest !== undefined)
+      appSites.delete(oldest)
   }
   appSites.set(siteId, { secret, at: now })
   return secret
@@ -705,20 +716,8 @@ export async function collect(request: CollectRequest, io: CollectIo = liveIo): 
   // 'none' records no location at all. 'country' and 'region' both resolve the
   // country here; the difference between them is only whether a site is ALLOWED
   // to ask for more, which `siteWantsRegion` decides below.
-  //
-  // `ip` is the one already read above for the visitor hash — geo resolves from
-  // the same value, in the same request, and it is discarded with it. Passing it
-  // here is what makes country work at all on a host with no CDN in front of it,
-  // which is every self-hosted install and our own production box.
   const country = privacy.geo.granularity !== 'none' ? geoCountry(request.headers, ip) : undefined
-  // IP only, with no CDN-header equivalent: the edge headers carry a country and
-  // nothing finer, so there is no header path to read a subdivision out of. A
-  // site behind Cloudflare that opts in gets regions from the local database or
-  // not at all.
   const region = (await siteWantsRegion(String(siteId), io.query)) ? regionFromIp(ip) : undefined
-  // City, on the same terms one level finer: the install permits it, the site
-  // asked, and the database on disk carries cities. Same IP, same request, same
-  // discard. `US-CA:San Diego`, never coordinates — see cityFromIp.
   const city = (await siteWantsCity(String(siteId), io.query)) ? cityFromIp(ip) : undefined
   const now = io.now().toISOString()
 
@@ -739,27 +738,29 @@ export async function collect(request: CollectRequest, io: CollectIo = liveIo): 
     created_at: now,
   }).catch(() => {})
 
-  // Create the session on the first hit; ignore on later hits (same session id).
-  await io.insertOrIgnore('sessions', {
-    id: sessionId,
-    site_id: String(siteId),
-    visitor_id: visitorId,
-    entry_path: path,
-    exit_path: path,
-    referrer: cleanReferrer(body.r),
-    referrer_source: source,
-    country: country ?? null,
-    region: region ?? null,
-    city: city ?? null,
-    device_type: info.deviceType,
-    browser: info.browser,
-    os: info.os,
-    page_view_count: 0,
-    event_count: 0,
-    is_bounce: true,
-    duration: 0,
-    started_at: now,
-  }).catch(() => {})
+  // Create the session only when we did not already find an active session row.
+  if (!recentSession[0]?.session_id) {
+    await io.insertOrIgnore('sessions', {
+      id: sessionId,
+      site_id: String(siteId),
+      visitor_id: visitorId,
+      entry_path: path,
+      exit_path: path,
+      referrer: cleanReferrer(body.r),
+      referrer_source: source,
+      country: country ?? null,
+      region: region ?? null,
+      city: city ?? null,
+      device_type: info.deviceType,
+      browser: info.browser,
+      os: info.os,
+      page_view_count: 0,
+      event_count: 0,
+      is_bounce: true,
+      duration: 0,
+      started_at: now,
+    }).catch(() => {})
+  }
 
   const event = body.e ?? 'pageview'
   if (event === 'pageview') {
@@ -836,22 +837,11 @@ export async function collect(request: CollectRequest, io: CollectIo = liveIo): 
       [String(siteId)],
     )
 
-    // Only read the site's default currency when a goal actually matched — most
+    // Only read the site's default currency when a goal actually matches — most
     // beacons are ordinary pageviews matching nothing, and this is the hot path.
     let siteCurrency: string | null = null
-    if ((goals ?? []).length) {
-      const row = (await io.query(`SELECT currency FROM sites WHERE id = ? LIMIT 1`, [String(siteId)]))?.[0]
-      siteCurrency = normalizeCurrency(row?.currency)
-    }
+    let loadedSiteCurrency = false
 
-    // Revenue sent by the event itself (#22): analyticshq('Purchase', { value: 19.99,
-    // currency: 'USD' }). Parsed once per beacon rather than per matching goal.
-    //
-    // This is as trustworthy as the site's own front end and no more — /collect is
-    // a public endpoint and the site id ships in the snippet, so anyone can post a
-    // fabricated amount. That is inherent to client-side revenue tracking and is
-    // true of every product in this category; it is written down here so nobody
-    // later mistakes these figures for accounting data.
     const eventProps = (body.p && typeof body.p === 'object') ? body.p as Record<string, unknown> : {}
     const eventCurrency = normalizeCurrency(eventProps.currency)
     const eventAmountRaw = eventProps.value ?? eventProps.revenue ?? eventProps.amount
@@ -859,6 +849,12 @@ export async function collect(request: CollectRequest, io: CollectIo = liveIo): 
     for (const goal of (goals ?? []).map(toGoalRow)) {
       if (!matchesGoal(goal, { isPageview, path, eventName }))
         continue
+
+      if (!loadedSiteCurrency) {
+        loadedSiteCurrency = true
+        const row = (await io.query(`SELECT currency FROM sites WHERE id = ? LIMIT 1`, [String(siteId)]))?.[0]
+        siteCurrency = normalizeCurrency(row?.currency)
+      }
 
       // Precedence lives in resolveConversionAmount so it can be tested without a
       // running server: event amount over goal default, event currency over the
@@ -2540,6 +2536,27 @@ route.delete('/api/sites/{siteId}/widget', async (request) => {
  */
 route.options('/api/public/{siteId}/summary', () => new Response(null, { status: 204, headers: CORS }))
 
+const WIDGET_CACHE_TTL_MS = 5 * 60_000
+const WIDGET_CACHE_MAX = 2_000
+const widgetBodyCache = new Map<string, { body: string, expiresAt: number }>()
+
+async function cachedWidgetBody(key: string, compute: () => Promise<string>): Promise<string> {
+  if (process.env.APP_ENV !== 'production')
+    return compute()
+  const now = Date.now()
+  const hit = widgetBodyCache.get(key)
+  if (hit && now < hit.expiresAt)
+    return hit.body
+  const body = await compute()
+  if (widgetBodyCache.size >= WIDGET_CACHE_MAX && !widgetBodyCache.has(key)) {
+    const oldest = widgetBodyCache.keys().next().value
+    if (oldest !== undefined)
+      widgetBodyCache.delete(oldest)
+  }
+  widgetBodyCache.set(key, { body, expiresAt: now + WIDGET_CACHE_TTL_MS })
+  return body
+}
+
 route.get('/api/public/{siteId}/summary', async (request) => {
   const site = await widgetSite(request)
   // One answer for "no such site", "no widget token" and "wrong token". A public
@@ -2549,26 +2566,30 @@ route.get('/api/public/{siteId}/summary', async (request) => {
     return json({ error: 'Not found' }, 404)
 
   const { from, to, days } = widgetWindow(request)
+  const payload = await cachedWidgetBody(`summary:${site.siteId}:${days}`, async () => {
+    const [totalsRes, series] = await Promise.all([
+      pgq(
+        `SELECT COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors
+         FROM page_views WHERE site_id = ? AND timestamp >= ? AND timestamp <= ?`,
+        [site.siteId, from, to],
+      ),
+      pgq(
+        `SELECT LEFT(timestamp, 10) AS day, COUNT(DISTINCT visitor_id) AS visitors
+         FROM page_views WHERE site_id = ? AND timestamp >= ? AND timestamp <= ?
+         GROUP BY LEFT(timestamp, 10) ORDER BY day ASC`,
+        [site.siteId, from, to],
+      ),
+    ])
+    const totals = totalsRes?.[0]
+    return JSON.stringify({
+      days,
+      visitors: Number(totals?.visitors ?? 0),
+      views: Number(totals?.views ?? 0),
+      series: (series ?? []).map((r: Row) => ({ day: r.day, visitors: Number(r.visitors ?? 0) })),
+    })
+  })
 
-  const totals = (await pgq(
-    `SELECT COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors
-     FROM page_views WHERE site_id = ? AND timestamp >= ? AND timestamp <= ?`,
-    [site.siteId, from, to],
-  ))?.[0]
-
-  const series = await pgq(
-    `SELECT LEFT(timestamp, 10) AS day, COUNT(DISTINCT visitor_id) AS visitors
-     FROM page_views WHERE site_id = ? AND timestamp >= ? AND timestamp <= ?
-     GROUP BY LEFT(timestamp, 10) ORDER BY day ASC`,
-    [site.siteId, from, to],
-  )
-
-  return new Response(JSON.stringify({
-    days,
-    visitors: Number(totals?.visitors ?? 0),
-    views: Number(totals?.views ?? 0),
-    series: (series ?? []).map((r: Row) => ({ day: r.day, visitors: Number(r.visitors ?? 0) })),
-  }), {
+  return new Response(payload, {
     headers: { 'Content-Type': 'application/json', 'Cache-Control': WIDGET_CACHE, ...CORS },
   })
 })
@@ -2585,19 +2606,23 @@ route.get('/public/{siteId}/badge.svg', async (request) => {
     })
   }
 
-  const { from, to } = widgetWindow(request)
+  const { from, to, days } = widgetWindow(request)
   const metric = request.query?.metric === 'views' ? 'views' : 'visitors'
+  const label = sanitizeLabel(request.query?.label, metric)
+  const color = typeof request.query?.color === 'string' ? request.query.color : ''
 
-  const row = (await pgq(
-    `SELECT COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors
-     FROM page_views WHERE site_id = ? AND timestamp >= ? AND timestamp <= ?`,
-    [site.siteId, from, to],
-  ))?.[0]
+  const svg = await cachedWidgetBody(`badge:${site.siteId}:${days}:${metric}:${label}:${color}`, async () => {
+    const row = (await pgq(
+      `SELECT COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors
+       FROM page_views WHERE site_id = ? AND timestamp >= ? AND timestamp <= ?`,
+      [site.siteId, from, to],
+    ))?.[0]
 
-  const svg = renderBadge({
-    label: sanitizeLabel(request.query?.label, metric),
-    value: formatCount(Number(row?.[metric] ?? 0)),
-    color: typeof request.query?.color === 'string' ? request.query.color : undefined,
+    return renderBadge({
+      label,
+      value: formatCount(Number(row?.[metric] ?? 0)),
+      color: color || undefined,
+    })
   })
 
   return new Response(svg, {
@@ -2615,15 +2640,18 @@ route.get('/public/{siteId}/sparkline.svg', async (request) => {
     })
   }
 
-  const { from, to } = widgetWindow(request)
-  const rows = await pgq(
-    `SELECT LEFT(timestamp, 10) AS day, COUNT(DISTINCT visitor_id) AS visitors
-     FROM page_views WHERE site_id = ? AND timestamp >= ? AND timestamp <= ?
-     GROUP BY LEFT(timestamp, 10) ORDER BY day ASC`,
-    [site.siteId, from, to],
-  )
+  const { from, to, days } = widgetWindow(request)
+  const svg = await cachedWidgetBody(`sparkline:${site.siteId}:${days}`, async () => {
+    const rows = await pgq(
+      `SELECT LEFT(timestamp, 10) AS day, COUNT(DISTINCT visitor_id) AS visitors
+       FROM page_views WHERE site_id = ? AND timestamp >= ? AND timestamp <= ?
+       GROUP BY LEFT(timestamp, 10) ORDER BY day ASC`,
+      [site.siteId, from, to],
+    )
+    return renderSparkline((rows ?? []).map((r: Row) => Number(r.visitors ?? 0)))
+  })
 
-  return new Response(renderSparkline((rows ?? []).map((r: Row) => Number(r.visitors ?? 0))), {
+  return new Response(svg, {
     headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': WIDGET_CACHE, ...CORS },
   })
 })
@@ -3051,10 +3079,9 @@ route.post('/api/sites/{siteId}/import/fathom', async (request) => {
   let names: string[]
 
   if (typeof body.zip === 'string') {
-    // Not pre-measured before decoding, for the same reason the branch below
-    // measures after parsing: by the time either runs the whole body is already
-    // a string in memory, and how big a request may be is the server's question
-    // rather than this handler's.
+    // Reject oversized base64 zip strings before decoding into a giant Buffer.
+    if (body.zip.length > Math.ceil(FATHOM_MAX_UPLOAD_BYTES * 1.4))
+      return json({ error: 'Upload exceeds size limit' }, 413)
     const unzipped = readFathomZip(new Uint8Array(Buffer.from(body.zip, 'base64')))
     if ('error' in unzipped)
       return json({ error: unzipped.error }, unzipped.tooLarge ? 413 : 400)

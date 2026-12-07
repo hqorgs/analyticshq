@@ -71,6 +71,7 @@ if (!cutoff) {
 
 log(`[retention] keeping ${days} days; ${dryRun ? 'would delete' : 'deleting'} rows older than ${cutoff}`)
 
+const DELETE_BATCH_SIZE = 10_000
 let total = 0
 for (const [table, column, granularity] of TABLES) {
   let n = 0
@@ -80,8 +81,24 @@ for (const [table, column, granularity] of TABLES) {
     n = rows[0]?.n ?? 0
   }
   else {
-    const res = await sql.unsafe(`DELETE FROM "${table}" WHERE "${column}" < $1 RETURNING 1`, [bound])
-    n = Array.isArray(res) ? res.length : (res?.count ?? 0)
+    // Delete in bounded ctid chunks and return only an integer count so
+    // pruning millions of rows never streams millions of objects into Bun heap
+    // or holds a single massive WAL/lock transaction on shared Postgres.
+    while (true) {
+      const res = await sql.unsafe(
+        `WITH doomed AS (
+           SELECT ctid FROM "${table}" WHERE "${column}" < $1 LIMIT ${DELETE_BATCH_SIZE}
+         ), del AS (
+           DELETE FROM "${table}" WHERE ctid IN (SELECT ctid FROM doomed) RETURNING 1
+         )
+         SELECT COUNT(*)::int AS n FROM del`,
+        [bound],
+      )
+      const removed = Number(res?.[0]?.n ?? 0)
+      n += removed
+      if (removed < DELETE_BATCH_SIZE)
+        break
+    }
   }
   total += n
   log(`[retention] ${dryRun ? 'would delete' : 'deleted'} ${n} from ${table}`)

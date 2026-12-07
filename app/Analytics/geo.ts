@@ -138,6 +138,8 @@ export function geoDbPath(env: NodeJS.ProcessEnv = process.env): string {
  * file costs one failed read for the process lifetime instead of one per beacon.
  */
 let cached: GeoReader | false | null = null
+let lastLookupIp: string | null = null
+let lastLookupRecord: GeoRecord | null = null
 
 /**
  * All this module asks of a database: an address in, our record shape out.
@@ -177,6 +179,8 @@ function reader(): GeoReader | null {
 /** Drop the memoised reader. Tests only — production loads once and keeps it. */
 export function resetGeoCache(): void {
   cached = null
+  lastLookupIp = null
+  lastLookupRecord = null
 }
 
 /**
@@ -187,6 +191,8 @@ export function resetGeoCache(): void {
  */
 export function setGeoReaderForTests(r: { get: (ip: string) => GeoRecord | null } | null): void {
   cached = r ?? false
+  lastLookupIp = null
+  lastLookupRecord = null
 }
 
 /**
@@ -252,21 +258,38 @@ export function normalizeIp(ip: string): string {
 }
 
 function lookup(ip: string): GeoRecord | null {
+  if (!ip)
+    return null
+  // A single beacon calls countryFromIp(ip), regionFromIp(ip), and cityFromIp(ip)
+  // back-to-back with the same IP. Memoising the last lookup collapses 3 MMDB
+  // tree walks + IP normalisations into 1 without storing user IPs long-term.
+  if (ip === lastLookupIp)
+    return lastLookupRecord
+
   const addr = normalizeIp(ip)
   // The pre-rpx-0.11.46 sentinel, and what a same-box request genuinely is.
   // Skipped before touching the database so a misconfigured proxy shows up as
   // no data rather than as a plausible-looking country.
-  if (!addr || addr === '0.0.0.0' || addr === '127.0.0.1' || addr === '::1')
+  if (!addr || addr === '0.0.0.0' || addr === '127.0.0.1' || addr === '::1') {
+    lastLookupIp = ip
+    lastLookupRecord = null
     return null
-  if (!isWellFormed(addr))
+  }
+  if (!isWellFormed(addr)) {
+    lastLookupIp = ip
+    lastLookupRecord = null
     return null
+  }
 
   const db = reader()
   if (!db)
     return null
 
   try {
-    return db.get(addr)
+    const rec = db.get(addr)
+    lastLookupIp = ip
+    lastLookupRecord = rec
+    return rec
   }
   catch {
     return null
