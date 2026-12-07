@@ -14,7 +14,7 @@ export default function () {
   // when that env var is unset or 0). Keeps the store to the configured window.
   // See scripts/analytics/prune.ts and issue #4.
   schedule
-    .command('bun scripts/analytics/prune.ts')
+    .command('bun --smol scripts/analytics/prune.ts')
     .daily()
 
   // Per-site email digests (#14). Daily on purpose: the job decides who is due —
@@ -41,7 +41,7 @@ export default function () {
   // rebuilds only the last few days, in a couple of seconds. --skip-models keeps
   // this to the one application seeder on a production database.
   schedule
-    .command('bun node_modules/@stacksjs/buddy/dist/cli.js seed --only-seeders DemoSiteSeeder --skip-models')
+    .command('bun --smol node_modules/@stacksjs/buddy/dist/cli.js seed --only-seeders DemoSiteSeeder --skip-models')
     .hourly()
 }
 

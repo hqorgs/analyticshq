@@ -725,8 +725,10 @@ export const tsCloud: TsCloudConfig = {
       // Resolve the framework CLI from node_modules (@stacksjs/buddy) — no
       // vendored storage/framework/core needed. Port 3024 is analyticshq's
       // slot on the shared box (localhost-only; rpx fronts it by domain).
-      start: 'bun storage/framework/runtime/production/serve.js',
+      start: 'bun --smol storage/framework/runtime/production/serve.js',
       port: 3024,
+      memoryHigh: '384M',
+      memoryMax: '768M',
       // Install, then migrate. Without the migrate step a fresh box served the
       // app against an empty schema: ts-cloud creates the role + database from
       // `appDatabase`, but nothing ever created the tables, so every ingest
@@ -834,8 +836,10 @@ export const tsCloud: TsCloudConfig = {
       // so invoking it exits with "Command not found". This is the same module
       // the subcommand imports, and it mirrors how the `stacks` project starts
       // its own API site (a direct path to the serve/api entry).
-      start: 'bun node_modules/@stacksjs/actions/dist/serve/api.js',
+      start: 'bun --smol node_modules/@stacksjs/actions/dist/serve/api.js',
       port: 3025,
+      memoryHigh: '512M',
+      memoryMax: '1024M',
       // Same re-vendor as `main`, and this is the site that needs it most: the
       // API process is what resolves and runs Actions, so it is the one serving
       // the password-reset endpoints off the vendored tree.
