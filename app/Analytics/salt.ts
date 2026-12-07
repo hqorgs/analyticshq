@@ -52,7 +52,19 @@ import { db } from '@stacksjs/database'
 import privacy from '../../config/privacy'
 import { purgeSaltsQuery } from './salt-purge'
 
+const MAX_CACHED_SALTS = 10_000
 const cache = new Map<string, string>()
+
+function cacheSalt(key: string, value: string): void {
+  if (cache.has(key))
+    cache.delete(key)
+  else if (cache.size >= MAX_CACHED_SALTS) {
+    const oldest = cache.keys().next().value
+    if (oldest !== undefined)
+      cache.delete(oldest)
+  }
+  cache.set(key, value)
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -136,7 +148,7 @@ export async function getVisitorSalt(siteId: string, windowDays: number, date: D
 
     const stored = rows?.[0]?.salt
     if (stored) {
-      cache.set(key, stored)
+      cacheSalt(key, stored)
       return stored
     }
   }
@@ -144,7 +156,7 @@ export async function getVisitorSalt(siteId: string, windowDays: number, date: D
     // Fall through to the in-memory value below.
   }
 
-  cache.set(key, salt)
+  cacheSalt(key, salt)
   return salt
 }
 

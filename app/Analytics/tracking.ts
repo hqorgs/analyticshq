@@ -8,7 +8,7 @@
  * visitor hashing, header IP extraction, and id generation.
  */
 
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { getCountryFromHeaders } from '@ts-analytics/tracking'
 import { normCountry } from './country'
 import { countryFromIp, normalizeIp } from './geo'
@@ -169,5 +169,5 @@ export function geoCountry(headers: Headers, ip?: string): string | null {
 
 /** A short, URL-safe random id (for pageview / event primary keys). */
 export function randomId(): string {
-  return createHash('sha256').update(globalThis.crypto.randomUUID()).digest('hex').slice(0, 24)
+  return randomBytes(12).toString('hex')
 }

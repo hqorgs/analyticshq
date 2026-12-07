@@ -132,7 +132,19 @@ function retryLine(): Uint8Array {
 
 const watched = new Map<string, Watched>()
 const polled = new Map<string, { at: number, snapshot: Promise<LiveSnapshot> }>()
+const MAX_FLOORS = 5_000
 const floors = new Map<string, { floor: number, at: number }>()
+
+function setFloor(id: string, entry: { floor: number, at: number }): void {
+  if (floors.has(id))
+    floors.delete(id)
+  else if (floors.size >= MAX_FLOORS) {
+    const oldest = floors.keys().next().value
+    if (oldest !== undefined)
+      floors.delete(oldest)
+  }
+  floors.set(id, entry)
+}
 const poked = new Set<string>()
 let ticker: ReturnType<typeof setInterval> | null = null
 let heartbeat: ReturnType<typeof setInterval> | null = null
@@ -165,12 +177,12 @@ async function floorsFor(siteIds: string[]): Promise<Map<string, number>> {
         settings = JSON.parse(text(row.settings) || '{}')
       }
       catch {}
-      floors.set(String(row.id), { floor: resolveMinSegmentSize(settings, privacy.minSegmentSize), at: now })
+      setFloor(String(row.id), { floor: resolveMinSegmentSize(settings, privacy.minSegmentSize), at: now })
       seen.add(String(row.id))
     }
     for (const id of part) {
       if (!seen.has(id))
-        floors.set(id, { floor: privacy.minSegmentSize, at: now })
+        setFloor(id, { floor: privacy.minSegmentSize, at: now })
     }
   }
   return new Map(siteIds.map(id => [id, floors.get(id)?.floor ?? privacy.minSegmentSize]))

@@ -163,7 +163,7 @@ function reader(): GeoReader | null {
   if (cached !== null)
     return cached || null
   try {
-    cached = new Reader<MmdbResponse>(readFileSync(geoDbPath())) as unknown as GeoReader
+    cached = new Reader<MmdbResponse>(readFileSync(geoDbPath()), { cache: { max: 4096 } }) as unknown as GeoReader
   }
   catch {
     // Absent, unreadable, or not a valid MMDB. All three mean the same thing to
@@ -275,6 +275,26 @@ function lookup(ip: string): GeoRecord | null {
 
 export function countryFromIp(ip: string): string | null {
   return countryOf(lookup(ip))
+}
+
+/**
+ * Resolve any requested subset of country/region/city with a single MMDB
+ * tree lookup instead of walking the database up to three times per beacon.
+ */
+export function geoFromIp(
+  ip: string,
+  opts: { wantCountry?: boolean, wantRegion?: boolean, wantCity?: boolean },
+): { country: string | null, region: string | null, city: string | null } {
+  if (!opts.wantCountry && !opts.wantRegion && !opts.wantCity)
+    return { country: null, region: null, city: null }
+  const found = lookup(ip)
+  if (!found)
+    return { country: null, region: null, city: null }
+  return {
+    country: opts.wantCountry ? countryOf(found) : null,
+    region: opts.wantRegion ? regionOf(found) : null,
+    city: opts.wantCity ? cityOf(found) : null,
+  }
 }
 
 /**
