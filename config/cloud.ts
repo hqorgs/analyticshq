@@ -27,13 +27,15 @@ export const tsCloud: TsCloudConfig = {
     region: 'us-east-1', // Default AWS region
   },
 
-  // Deploy compute to Hetzner Cloud (apiToken falls back to HCLOUD_TOKEN env).
+  // Deploy compute to shared HQ box (hq-production-app, AWS Graviton4).
   cloud: {
-    provider: 'hetzner',
-    // Attach to the shared box owned by the `stacks` project instead of
-    // provisioning our own: the deploy resolves the `stacks-<env>-app` server,
-    // ships only analyticshq' site, and adds an additive rpx fragment + DNS.
-    attachTo: 'stacks',
+    provider: 'ssh',
+    attachTo: 'hq',
+  },
+
+  ssh: {
+    hosts: [{ host: '184.197.11.148', user: 'ubuntu', sudo: true }],
+    hostKey: 'accept-new',
   },
 
   /**
@@ -418,10 +420,8 @@ export const tsCloud: TsCloudConfig = {
      * DNS Configuration
      */
     dns: {
-      // The analytics domain is registered + DNS-managed at Porkbun (provider
-      // auto-detected by ts-cloud from nameservers + PORKBUN_* creds above).
       domain: env.APP_DOMAIN || 'analyticshq.org',
-      hostedZoneId: env.AWS_HOSTED_ZONE_ID, // only used if the domain is on Route53
+      provider: 'cloudflare',
     },
 
     /**
