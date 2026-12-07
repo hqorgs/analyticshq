@@ -17,6 +17,8 @@ export default defineModel({
 
   indexes: [
     { name: 'conv_site_goal_timestamp', columns: ['site_id', 'goal_id', 'timestamp'] },
+    { name: 'conv_site_visitor_timestamp', columns: ['site_id', 'visitor_id', 'timestamp'] },
+    { name: 'conv_site_timestamp', columns: ['site_id', 'timestamp'] },
   ],
 
   attributes: {
