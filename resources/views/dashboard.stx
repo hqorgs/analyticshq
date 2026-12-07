@@ -708,117 +708,128 @@ async function loadData(): Promise<void> {
   //
   // CTR is derived, never stored, and summed before dividing: averaging per-row
   // CTRs would weight a query with 2 impressions like one with 20,000.
-  searchQueries = (await pgq(
-    `SELECT query, SUM(clicks)::int AS clicks, SUM(impressions)::int AS impressions,
-            SUM(position * impressions) / NULLIF(SUM(impressions), 0) AS position
-     FROM search_queries WHERE site_id = ? AND date >= ? AND date <= ?
-     GROUP BY query ORDER BY clicks DESC, impressions DESC LIMIT 10`,
-    [siteId, String(from).slice(0, 10), String(to).slice(0, 10)]) ?? [])
-    .map(r => ({ query: text(r.query), clicks: num(r.clicks), impressions: num(r.impressions), position: r.position == null ? null : Number(r.position) }))
-  referrers = (await pgq(
-    `SELECT referrer_source AS source, COUNT(*) AS views FROM page_views WHERE ${filter} GROUP BY referrer_source ORDER BY views DESC LIMIT 8`, p) ?? []).map(toSourceRow)
-  // Top referrers: the actual referring URLs (full referrer), distinct from the normalized
-  // referrer_source above (e.g. news.ycombinator.com/ vs "Hacker News"). Excludes empty/
-  // direct. Filter-aware via the shared filter/p; referrer is a page_views column.
-  referrerUrls = (await pgq(
-    `SELECT referrer AS url, COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors FROM page_views WHERE ${filter} AND referrer IS NOT NULL AND referrer != '' GROUP BY referrer ORDER BY views DESC LIMIT 8`, p) ?? [])
-    .map(r => ({ url: text(r.url), views: num(r.views), visitors: num(r.visitors) }))
-  // All sources (no LIMIT) so each can be folded into a channel below.
-  channelRows = (await pgq(
-    `SELECT referrer_source AS source, COUNT(*) AS views FROM page_views WHERE ${filter} GROUP BY referrer_source`, p) ?? []).map(toSourceRow)
-  campaigns = (await pgq(
-    `SELECT utm_campaign AS campaign, COUNT(*) AS views FROM page_views WHERE ${filter} AND utm_campaign IS NOT NULL AND utm_campaign != '' GROUP BY utm_campaign ORDER BY views DESC LIMIT 8`, p) ?? [])
-    .map(r => ({ campaign: text(r.campaign), views: num(r.views) }))
-  utmSources = (await pgq(
-    `SELECT utm_source AS source, COUNT(*) AS views FROM page_views WHERE ${filter} AND utm_source IS NOT NULL AND utm_source != '' GROUP BY utm_source ORDER BY views DESC LIMIT 8`, p) ?? []).map(toSourceRow)
-  utmMediums = (await pgq(
-    `SELECT utm_medium AS medium, COUNT(*) AS views FROM page_views WHERE ${filter} AND utm_medium IS NOT NULL AND utm_medium != '' GROUP BY utm_medium ORDER BY views DESC LIMIT 8`, p) ?? [])
-    .map(r => ({ medium: text(r.medium), views: num(r.views) }))
-  utmContents = (await pgq(
-    `SELECT utm_content AS content, COUNT(*) AS views FROM page_views WHERE ${filter} AND utm_content IS NOT NULL AND utm_content != '' GROUP BY utm_content ORDER BY views DESC LIMIT 8`, p) ?? [])
-    .map(r => ({ content: text(r.content), views: num(r.views) }))
-  utmTerms = (await pgq(
-    `SELECT utm_term AS term, COUNT(*) AS views FROM page_views WHERE ${filter} AND utm_term IS NOT NULL AND utm_term != '' GROUP BY utm_term ORDER BY views DESC LIMIT 8`, p) ?? [])
-    .map(r => ({ term: text(r.term), views: num(r.views) }))
-  countries = (await pgq(
-    `SELECT country, COUNT(*) AS views FROM page_views WHERE ${filter} AND country IS NOT NULL AND country != '' GROUP BY country ORDER BY views DESC LIMIT 8`, p) ?? []).map(toCountryRow)
-  // Same aggregate, no LIMIT: the list shows a top 8, the map shades every
-  // country that has anything. No new exposure — /api/sites/{id}/countries
-  // already serves an unfiltered breakdown, and the k-anonymity floor that
-  // applies to FILTERED reports applies to this identically, because it is the
-  // same `filter` clause.
-  countryMap = (await pgq(
-    `SELECT country, COUNT(*) AS views FROM page_views WHERE ${filter} AND country IS NOT NULL AND country != '' GROUP BY country`, p) ?? []).map(toCountryRow)
-  // Regions, and unlike every other breakdown here this one is NOT limited in
-  // SQL. The rows below the disclosure floor have to be summed into "Other", and
-  // a LIMIT applied first would compute that total from the top eight instead of
-  // from everything. Bounded anyway: there are about four thousand ISO
-  // subdivisions, and a site only ever has rows for the ones it saw.
-  //
-  // Empty on every site that has not opted in, because the column is null there.
-  // The panel is hidden in that case rather than rendering an empty state, so a
-  // dashboard does not grow a permanently blank card for a feature nobody asked
-  // for.
-  regions = (await pgq(
-    `SELECT region, COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors FROM page_views WHERE ${filter} AND region IS NOT NULL AND region != '' GROUP BY region ORDER BY views DESC`, p) ?? [])
-    .map(r => ({ region: text(r.region), views: num(r.views), visitors: num(r.visitors) }))
-  // Cities, unlimited in SQL for the same reason as regions: every row under the
-  // floor has to reach the "Other" sum. Bounded by the towns this site actually
-  // saw in the range. Empty, and the panel hidden, on every site that has not
-  // opted in.
-  cities = (await pgq(
-    `SELECT city, COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors FROM page_views WHERE ${filter} AND city IS NOT NULL AND city != '' GROUP BY city ORDER BY views DESC`, p) ?? [])
-    .map(r => ({ city: text(r.city), views: num(r.views), visitors: num(r.visitors) }))
-  devices = (await pgq(
-    `SELECT device_type AS device, COUNT(*) AS views FROM page_views WHERE ${filter} AND device_type IS NOT NULL AND device_type != '' GROUP BY device_type ORDER BY views DESC LIMIT 8`, p) ?? [])
-    .map(r => ({ device: text(r.device), views: num(r.views) }))
-  browsers = (await pgq(
-    `SELECT browser, COUNT(*) AS views FROM page_views WHERE ${filter} AND browser IS NOT NULL AND browser != '' GROUP BY browser ORDER BY views DESC LIMIT 8`, p) ?? [])
-    .map(r => ({ browser: text(r.browser), views: num(r.views) }))
-  systems = (await pgq(
-    `SELECT os, COUNT(*) AS views FROM page_views WHERE ${filter} AND os IS NOT NULL AND os != '' GROUP BY os ORDER BY views DESC LIMIT 8`, p) ?? [])
-    .map(r => ({ os: text(r.os), views: num(r.views) }))
-  // Bounce rate = share of sessions with exactly one page view (the tracker
-  // doesn't maintain sessions.is_bounce, so derive it from page_views).
-  const b = (await pgq(
-    `SELECT COUNT(*) AS sessions, SUM((pv = 1)::int) AS bounced FROM (SELECT session_id, COUNT(*) AS pv FROM page_views WHERE ${filter} GROUP BY session_id) t`, p))?.[0]
-  bounceRate = Number(b?.sessions) ? Math.round((Number(b?.bounced) / Number(b?.sessions)) * 100) : 0
-  // Avg visit duration = mean over sessions of (last - first) page_view time, in seconds.
-  // The timestamp column is an ISO-8601 varchar; cast it to timestamptz so Postgres can
-  // do real time math (Fathom/Plausible-style). Single-page-view sessions contribute 0,
-  // matching how bounces count as zero-duration visits. Uses the full filter/p like the
-  // bounce KPI (session-grouped, per-pageview filters change which sessions qualify).
-  const ad = (await pgq(
-    `SELECT AVG(dur) AS avg_dur FROM (
-      SELECT EXTRACT(EPOCH FROM (MAX(timestamp::timestamptz) - MIN(timestamp::timestamptz))) AS dur
-      FROM page_views WHERE ${filter} GROUP BY session_id
-    ) t`, p))?.[0]
-  avgDuration = Math.round(Number(ad?.avg_dur ?? 0))
-  // Previous period (same length, immediately before) for trend deltas. prevFrom is
-  // module-scoped (hoisted so the chart can reuse it); pp/filterPrev bind it here.
+  // Batch independent dimension/KPI queries in bounded parallel groups, reuse
+  // full channelRows/countryMap for top-8 referrers/countries, and combine
+  // bounce rate + avg duration into a single session-grouped scan per period.
+  await Promise.all([
+    (async () => {
+      searchQueries = (await pgq(
+        `SELECT query, SUM(clicks)::int AS clicks, SUM(impressions)::int AS impressions,
+                SUM(position * impressions) / NULLIF(SUM(impressions), 0) AS position
+         FROM search_queries WHERE site_id = ? AND date >= ? AND date <= ?
+         GROUP BY query ORDER BY clicks DESC, impressions DESC LIMIT 10`,
+        [siteId, String(from).slice(0, 10), String(to).slice(0, 10)]) ?? [])
+        .map(r => ({ query: text(r.query), clicks: num(r.clicks), impressions: num(r.impressions), position: r.position == null ? null : Number(r.position) }))
+    })(),
+    (async () => {
+      referrerUrls = (await pgq(
+        `SELECT referrer AS url, COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors FROM page_views WHERE ${filter} AND referrer IS NOT NULL AND referrer != '' GROUP BY referrer ORDER BY views DESC LIMIT 8`, p) ?? [])
+        .map(r => ({ url: text(r.url), views: num(r.views), visitors: num(r.visitors) }))
+    })(),
+    (async () => {
+      channelRows = (await pgq(
+        `SELECT referrer_source AS source, COUNT(*) AS views FROM page_views WHERE ${filter} GROUP BY referrer_source ORDER BY views DESC`, p) ?? []).map(toSourceRow)
+      referrers = channelRows.slice(0, 8)
+    })(),
+    (async () => {
+      campaigns = (await pgq(
+        `SELECT utm_campaign AS campaign, COUNT(*) AS views FROM page_views WHERE ${filter} AND utm_campaign IS NOT NULL AND utm_campaign != '' GROUP BY utm_campaign ORDER BY views DESC LIMIT 8`, p) ?? [])
+        .map(r => ({ campaign: text(r.campaign), views: num(r.views) }))
+    })(),
+  ])
+
+  await Promise.all([
+    (async () => {
+      utmSources = (await pgq(
+        `SELECT utm_source AS source, COUNT(*) AS views FROM page_views WHERE ${filter} AND utm_source IS NOT NULL AND utm_source != '' GROUP BY utm_source ORDER BY views DESC LIMIT 8`, p) ?? []).map(toSourceRow)
+    })(),
+    (async () => {
+      utmMediums = (await pgq(
+        `SELECT utm_medium AS medium, COUNT(*) AS views FROM page_views WHERE ${filter} AND utm_medium IS NOT NULL AND utm_medium != '' GROUP BY utm_medium ORDER BY views DESC LIMIT 8`, p) ?? [])
+        .map(r => ({ medium: text(r.medium), views: num(r.views) }))
+    })(),
+    (async () => {
+      utmContents = (await pgq(
+        `SELECT utm_content AS content, COUNT(*) AS views FROM page_views WHERE ${filter} AND utm_content IS NOT NULL AND utm_content != '' GROUP BY utm_content ORDER BY views DESC LIMIT 8`, p) ?? [])
+        .map(r => ({ content: text(r.content), views: num(r.views) }))
+    })(),
+    (async () => {
+      utmTerms = (await pgq(
+        `SELECT utm_term AS term, COUNT(*) AS views FROM page_views WHERE ${filter} AND utm_term IS NOT NULL AND utm_term != '' GROUP BY utm_term ORDER BY views DESC LIMIT 8`, p) ?? [])
+        .map(r => ({ term: text(r.term), views: num(r.views) }))
+    })(),
+  ])
+
+  await Promise.all([
+    (async () => {
+      countryMap = (await pgq(
+        `SELECT country, COUNT(*) AS views FROM page_views WHERE ${filter} AND country IS NOT NULL AND country != '' GROUP BY country ORDER BY views DESC`, p) ?? []).map(toCountryRow)
+      countries = countryMap.slice(0, 8)
+    })(),
+    (async () => {
+      regions = (await pgq(
+        `SELECT region, COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors FROM page_views WHERE ${filter} AND region IS NOT NULL AND region != '' GROUP BY region ORDER BY views DESC`, p) ?? [])
+        .map(r => ({ region: text(r.region), views: num(r.views), visitors: num(r.visitors) }))
+    })(),
+    (async () => {
+      cities = (await pgq(
+        `SELECT city, COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors FROM page_views WHERE ${filter} AND city IS NOT NULL AND city != '' GROUP BY city ORDER BY views DESC`, p) ?? [])
+        .map(r => ({ city: text(r.city), views: num(r.views), visitors: num(r.visitors) }))
+    })(),
+    (async () => {
+      devices = (await pgq(
+        `SELECT device_type AS device, COUNT(*) AS views FROM page_views WHERE ${filter} AND device_type IS NOT NULL AND device_type != '' GROUP BY device_type ORDER BY views DESC LIMIT 8`, p) ?? [])
+        .map(r => ({ device: text(r.device), views: num(r.views) }))
+    })(),
+  ])
+
+  // Previous period (same length, immediately before) for trend deltas.
   const pp = [siteId, prevFrom, from, ...filterParams]
-  // Strict upper bound so the boundary instant `from` belongs to the current period only.
   const filterPrev = `site_id = ? AND timestamp >= ? AND timestamp < ?${filterSql}`
-  // Previous-period timeseries (only when the compare overlay is on): same bucket width
-  // as the current series, over [prevFrom, from). Honors the full filter (pageview count).
-  if (compare) {
-    prevSeries = (await pgq(
-      `SELECT ${bucket(bucketLen)} AS day, COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors FROM page_views WHERE ${filterPrev} GROUP BY ${bucket(bucketLen)} ORDER BY day ASC`, pp) ?? []).map(toSeriesRow)
-  }
-  const prow = (await pgq(
-    `SELECT COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors, COUNT(DISTINCT session_id) AS sessions FROM page_views WHERE ${filterPrev}`, pp))?.[0]
+
+  const [
+    browserRows,
+    systemRows,
+    sessionMetrics,
+    prowList,
+  ] = await Promise.all([
+    pgq(`SELECT browser, COUNT(*) AS views FROM page_views WHERE ${filter} AND browser IS NOT NULL AND browser != '' GROUP BY browser ORDER BY views DESC LIMIT 8`, p),
+    pgq(`SELECT os, COUNT(*) AS views FROM page_views WHERE ${filter} AND os IS NOT NULL AND os != '' GROUP BY os ORDER BY views DESC LIMIT 8`, p),
+    pgq(
+      `SELECT COUNT(*) AS sessions, SUM((pv = 1)::int) AS bounced, AVG(dur) AS avg_dur FROM (
+        SELECT session_id, COUNT(*) AS pv,
+               EXTRACT(EPOCH FROM (MAX(timestamp::timestamptz) - MIN(timestamp::timestamptz))) AS dur
+        FROM page_views WHERE ${filter} GROUP BY session_id
+      ) t`, p),
+    pgq(`SELECT COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors, COUNT(DISTINCT session_id) AS sessions FROM page_views WHERE ${filterPrev}`, pp),
+  ])
+  browsers = (browserRows ?? []).map(r => ({ browser: text(r.browser), views: num(r.views) }))
+  systems = (systemRows ?? []).map(r => ({ os: text(r.os), views: num(r.views) }))
+  const sm = sessionMetrics?.[0]
+  bounceRate = Number(sm?.sessions) ? Math.round((Number(sm?.bounced) / Number(sm?.sessions)) * 100) : 0
+  avgDuration = Math.round(Number(sm?.avg_dur ?? 0))
+
+  const prow = prowList?.[0]
   prevViews = Number(prow?.views ?? 0)
   prevVisitors = Number(prow?.visitors ?? 0)
   prevSessions = Number(prow?.sessions ?? 0)
-  const pb = (await pgq(
-    `SELECT COUNT(*) AS sessions, SUM((pv = 1)::int) AS bounced FROM (SELECT session_id, COUNT(*) AS pv FROM page_views WHERE ${filterPrev} GROUP BY session_id) t`, pp))?.[0]
-  prevBounce = Number(pb?.sessions) ? Math.round((Number(pb?.bounced) / Number(pb?.sessions)) * 100) : 0
-  const pad = (await pgq(
-    `SELECT AVG(dur) AS avg_dur FROM (
-      SELECT EXTRACT(EPOCH FROM (MAX(timestamp::timestamptz) - MIN(timestamp::timestamptz))) AS dur
-      FROM page_views WHERE ${filterPrev} GROUP BY session_id
-    ) t`, pp))?.[0]
-  prevAvgDuration = Math.round(Number(pad?.avg_dur ?? 0))
+
+  const [prevSeriesRows, prevSessionMetrics] = await Promise.all([
+    compare
+      ? pgq(`SELECT ${bucket(bucketLen)} AS day, COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors FROM page_views WHERE ${filterPrev} GROUP BY ${bucket(bucketLen)} ORDER BY day ASC`, pp)
+      : Promise.resolve(null),
+    pgq(
+      `SELECT COUNT(*) AS sessions, SUM((pv = 1)::int) AS bounced, AVG(dur) AS avg_dur FROM (
+        SELECT session_id, COUNT(*) AS pv,
+               EXTRACT(EPOCH FROM (MAX(timestamp::timestamptz) - MIN(timestamp::timestamptz))) AS dur
+        FROM page_views WHERE ${filterPrev} GROUP BY session_id
+      ) t`, pp),
+  ])
+  if (compare && prevSeriesRows)
+    prevSeries = prevSeriesRows.map(toSeriesRow)
+  const psm = prevSessionMetrics?.[0]
+  prevBounce = Number(psm?.sessions) ? Math.round((Number(psm?.bounced) / Number(psm?.sessions)) * 100) : 0
+  prevAvgDuration = Math.round(Number(psm?.avg_dur ?? 0))
   // Who is on the site right now, SITE-WIDE: "on the site" is not a question a
   // report filter changes. The same snapshot the live stream and its polling
   // fallback send (app/Analytics/realtime.ts), so the first push after load can
@@ -922,10 +933,19 @@ try {
     viewGranted = true
   }
   else {
-    await Promise.race([
-      loadData(),
-      new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error('db timeout')), 5000)),
-    ])
+    let __dashTimeout: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([
+        loadData(),
+        new Promise<never>((_resolve, reject) => {
+          __dashTimeout = setTimeout(() => reject(new Error('db timeout')), 5000)
+        }),
+      ])
+    }
+    finally {
+      if (__dashTimeout)
+        clearTimeout(__dashTimeout)
+    }
   }
 }
 catch {
