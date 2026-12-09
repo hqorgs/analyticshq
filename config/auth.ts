@@ -1,4 +1,5 @@
 import type { AuthConfig } from '@stacksjs/types'
+import process from 'node:process'
 import { env } from '@stacksjs/env'
 
 /**
@@ -49,40 +50,84 @@ export default {
   /**
    * Access-token expiry in milliseconds (default: 7 days).
    *
-   * This value IS the browser session length, not just an API-bearer TTL.
-   * LoginAction mirrors the issued access token into the HttpOnly `auth-token`
-   * cookie (see Support/authCookie.ts) because the dashboard is
-   * server-rendered stx with no client hydration and has no other way to know
-   * who is asking. Both the cookie's Max-Age and the
-   * `oauth_access_tokens.expires_at` row are stamped from here, and nothing
-   * extends either one - `getUserFromToken` bumps `updated_at` on every request
-   * but leaves `expires_at` alone, then deletes the row once it passes. So a
-   * signed-in operator is logged out exactly this long after login regardless
-   * of activity.
-   *
-   * This is the BASELINE only. LoginAction and VerifyTwoFactorLoginAction pass
-   * a per-login `expiresInMinutes` from the sign-in form's "remember me"
-   * checkbox (see sessionExpiryMinutes in Support/authCookie.ts): a week
-   * unchecked, 30 days checked. This default covers the entry points that have
-   * no such checkbox - register, social sign-in, invite acceptance - so they
-   * all land on the baseline week.
+   * The lifetime of a token issued WITHOUT a browser-session policy: a personal
+   * access token, and the entry points that have no "keep me signed in" box and
+   * do not ask the policy (social sign-in today). Browser sign-in reads the
+   * `browserSession` block below instead, whose baseline is the same week.
    *
    * It was 1h before (a sane API-bearer TTL but a hostile session, patched over
    * with a client-side refresh rotation). The uniform HQ model drops refresh
-   * and makes the long-lived cookie the session; a week baseline with an opt-in
-   * month is the "don't log me out" bar the other HQ apps already clear.
-   * AUTH_TOKEN_EXPIRY overrides it per environment without a deploy.
+   * and makes the long-lived cookie the session. AUTH_TOKEN_EXPIRY overrides it
+   * per environment without a deploy.
    */
   tokenExpiry: env.AUTH_TOKEN_EXPIRY || 7 * 24 * 60 * 60 * 1000,
+
+  /**
+   * Browser session policy, in milliseconds.
+   *
+   * The framework's own LoginAction, RegisterAction and
+   * VerifyTwoFactorLoginAction issue the session from these two lifetimes:
+   * `resolveBrowserSessionPolicy(remember)` picks `rememberedLifetime` when the
+   * sign-in form's "Keep me signed in for 30 days" box is checked and
+   * `baselineLifetime` otherwise, then stamps BOTH the
+   * `oauth_access_tokens.expires_at` row and the cookie's Max-Age from that one
+   * number. Nothing extends either afterwards (`getUserFromToken` bumps
+   * `updated_at` and leaves `expires_at` alone), so this is the real session
+   * cap: a signed-in operator is logged out exactly this long after sign-in,
+   * whatever they did in between.
+   *
+   * `rememberedLifetime` is written out because it DEFAULTS TO
+   * `baselineLifetime` when omitted: leaving it out would quietly turn "keep me
+   * signed in for 30 days" into 7, with no error and nothing else failing.
+   * tests/unit/browser-session.test.ts fails if that ever regresses.
+   */
+  browserSession: {
+    baselineLifetime: 7 * 24 * 60 * 60 * 1000,
+    rememberedLifetime: 30 * 24 * 60 * 60 * 1000,
+
+    // No refresh token. This app mounts no /auth/refresh route and no cookie
+    // stores one: the `auth-token` cookie IS the session. The app's own sign-in
+    // actions never put one in a response either, so `false` keeps the login,
+    // register and two-factor bodies the shape they have always had, and stops
+    // writing an `oauth_refresh_tokens` row nothing reads.
+    withRefreshToken: false,
+
+    // A plain HTML navigation that posts to /logout lands on the sign-in page
+    // instead of rendering the JSON answer. The dashboard and account pages
+    // sign out with a fetch and are answered in JSON either way.
+    logoutRedirect: '/login',
+  },
+
+  /**
+   * The session cookie's attributes.
+   *
+   * These are what the app's own cookie helper wrote before the framework took
+   * sign-in over, so a browser sees the same cookie: `auth-token`, whole site,
+   * HttpOnly (always, not configurable), SameSite=Lax.
+   *
+   * `secure` is decided here and not left to the framework's inference.
+   * `shouldSecureAuthCookie()` reads `config.app.url`, and config/app.ts falls
+   * back to `stacks.localhost`, a loopback host, so an APP_URL that was
+   * absent or failed to decrypt would drop Secure from a 7 to 30 day session
+   * cookie with nothing to notice it. The predicate is the one the app has
+   * always used: Secure everywhere except a local or test environment.
+   */
+  cookie: {
+    name: 'auth-token',
+    path: '/',
+    sameSite: 'Lax',
+    secure: !['', 'local', 'development', 'dev', 'test', 'testing']
+      .includes(String(process.env.APP_ENV ?? process.env.NODE_ENV ?? '').toLowerCase()),
+  },
 
   /**
    * Refresh-token expiry in milliseconds (default: 30 days).
    *
    * NOT WIRED UP. The uniform HQ auth model has no refresh exchange - the
-   * long-lived `auth-token` cookie IS the session. There is no /auth/refresh
-   * route and no cookie stores a refresh token, so this value only bounds a row
-   * in `oauth_refresh_tokens` that never gets read. Session length is
-   * `tokenExpiry` above, alone.
+   * long-lived `auth-token` cookie IS the session - and
+   * `browserSession.withRefreshToken` above is off, so a browser sign-in mints
+   * none. This only bounds the refresh row a token issued outside that policy
+   * still gets.
    */
   refreshTokenExpiry: env.AUTH_REFRESH_TOKEN_EXPIRY || 30 * 24 * 60 * 60 * 1000,
 
@@ -101,12 +146,10 @@ export default {
    */
   defaultTokenName: 'auth-token',
 
-  // The auth cookie name is NOT overridden here. The custom auth actions
-  // (Support/authCookie.ts) and app/Middleware/Auth.ts both resolve it
-  // from `defaultTokenName` above ('auth-token'), so writer and reader agree on
-  // one name. An app-specific `cookie: { name: ... }` override used to point the
-  // framework writer at a different name than the middleware read, so the cookie
-  // branch authenticated nothing - removed as part of the uniform-auth conversion.
+  // The cookie is named by `cookie.name` above. This label is what a personal
+  // access token is called in `oauth_access_tokens.name`; the framework only
+  // falls back to it for the cookie when `cookie.name` is unset, and the two
+  // are the same string here so an older reader agrees with the writer.
 
   /**
    * Password reset configuration.
