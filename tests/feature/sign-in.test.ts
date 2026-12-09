@@ -37,7 +37,7 @@ import { join } from 'node:path'
 import process from 'node:process'
 import { createDisposableDatabase, disposablePostgresUrl } from '@stacksjs/testing'
 import { SQL } from 'bun'
-import { LINK_IN_NAME_MESSAGE } from '../../app/Support/signup-guard'
+import { LINK_IN_NAME_MESSAGE } from '../../app/Middleware/SignupGuard'
 
 const ROOT = new URL('../..', import.meta.url).pathname
 const WEEK = 7 * 24 * 60 * 60
