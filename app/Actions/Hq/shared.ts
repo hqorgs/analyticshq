@@ -1,5 +1,3 @@
-import type { HqRequest } from '@stacksjs/hq/service'
-
 export interface RouterRequest {
   url: string
   method?: string
@@ -14,16 +12,6 @@ export function json(data: unknown, status = 200, extraHeaders: Record<string, s
     status,
     headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...extraHeaders },
   })
-}
-
-export function toHqRequest(request: RouterRequest): HqRequest {
-  return {
-    url: String(request.url),
-    method: request.method,
-    headers: request.headers,
-    params: request.params,
-    json: async () => request.jsonBody ?? {},
-  }
 }
 
 export function userIdOf(request: RouterRequest): number | null {

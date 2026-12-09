@@ -2,9 +2,9 @@ import type { RequestInstance } from '@stacksjs/types'
 import { createHmac } from 'node:crypto'
 import { Action } from '@stacksjs/actions'
 import { Auth, register } from '@stacksjs/auth'
+import { authCookie } from '@stacksjs/auth/cookie'
 import { db } from '@stacksjs/database'
 import { response } from '@stacksjs/router'
-import { buildAuthCookie } from '../../Support/authCookie'
 import { isSocialProvider, socialConfigured, socialDriver, verifyState } from '../../Support/social'
 
 /** The id of the account with this email, or null. */
@@ -96,7 +96,7 @@ export default new Action({
       status: 302,
       headers: {
         'Location': '/dashboard',
-        'Set-Cookie': buildAuthCookie(result.token, result.expiresIn),
+        'Set-Cookie': authCookie(result.token, result.expiresIn ? { maxAge: result.expiresIn } : undefined),
       },
     })
   },

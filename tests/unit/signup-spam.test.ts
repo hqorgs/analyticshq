@@ -3,7 +3,7 @@
 // email delivered the link. These pin the layers that stop it here: the app's
 // own name check, and the wiring that puts the framework honeypot on signup.
 import { describe, expect, it } from 'bun:test'
-import { nameContainsLink } from '../../app/Support/signup-guard'
+import { nameContainsLink } from '@stacksjs/forms/spam'
 import { createHoneypot } from '../../resources/data/honeypot'
 
 const spamNames = [

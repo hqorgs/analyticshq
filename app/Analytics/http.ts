@@ -31,7 +31,6 @@ import { sendSiteInvite } from '../Mail/SiteInvite'
 import { featureUnavailableMessage, isUnlimited, limitReachedMessage, type PlanFeatures, type PlanLimits } from '../../config/plans'
 import type { AlertChannel } from '../Alerts/delivery'
 import { checkWebhookUrl } from '../Alerts/url-safety'
-import { healthResponse } from '../Support/health'
 import { computeFunnel, FUNNEL_SCOPES, isFunnelScope, parseSteps, validateSteps } from './funnels'
 import { buildFilterSql, collectFilters, FILTER_COLUMNS, FILTER_OPS, MAX_FILTERS, MAX_PATTERN_LENGTH, mergeFilters, parseFilterKey, parseSegmentFilters, segmentPopulation, shouldSuppress, validateFilters } from './filters'
 import { formatMinor, normalizeCurrency, resolveConversionAmount, toMinorUnits } from './money'
@@ -57,7 +56,7 @@ import {
   randomId,
   referrerSource,
 } from './tracking'
-import { cityFromIp, countryFromIp, geoHasCities, geoHasRegions, geoPermits, regionFromIp } from './geo'
+import { cityFromIp, countryFromIp, geoPermits, regionFromIp } from './geo'
 import { minSegmentSizeFor } from './segment-floor'
 import { tzCookie, validTimeZone } from '../Support/timezone'
 import { listVisitors, timelinesEnabled, VISITOR_LIST_LIMIT, visitorTimeline } from './visitors'
@@ -4182,20 +4181,3 @@ handlers.post('/api/prefs/timezone', async (request) => {
     headers: { ...CORS, 'Content-Type': 'application/json', 'Set-Cookie': tzCookie(tz, secure) },
   })
 })
-
-handlers.get('/api/health', () => healthResponse({
-  extra: {
-    // A known-routable address. Resolving it proves the database opened and
-    // answered, which a file-exists check would not.
-    geo: countryFromIp('8.8.8.8') !== null,
-    // Whether the installed database can answer at subdivision level at all.
-    // False on a default install, and that is not a fault: the country database
-    // carries no subdivisions. It is here because "I ticked region on and see no
-    // regions" is otherwise unanswerable without shell access — almost always
-    // this, rather than anything wrong with the site's setting.
-    geoRegion: geoHasRegions(),
-    // The same question one level finer. False with the country database on
-    // disk, which is the usual answer to "I turned cities on and see none".
-    geoCity: geoHasCities(),
-  },
-}))

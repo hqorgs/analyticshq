@@ -1,9 +1,10 @@
 import type { RequestInstance } from '@stacksjs/types'
 import { Action } from '@stacksjs/actions'
 import { Auth, consumeTwoFactorChallenge, verifyTwoFactorLoginCode } from '@stacksjs/auth'
+import { authCookie } from '@stacksjs/auth/cookie'
 import { response } from '@stacksjs/router'
 import { schema } from '@stacksjs/validation'
-import { buildAuthCookie, sessionExpiryMinutes } from '../../Support/authCookie'
+import { sessionExpiryMinutes } from '../../Support/session-expiry'
 
 /**
  * Second step of a 2FA login: exchange the LoginAction challenge token plus a
@@ -68,7 +69,7 @@ export default new Action({
           name: user?.name,
         },
       },
-      { status: 200, headers: { 'Set-Cookie': buildAuthCookie(result.token, result.expiresIn) } },
+      { status: 200, headers: { 'Set-Cookie': authCookie(result.token, result.expiresIn ? { maxAge: result.expiresIn } : undefined) } },
     )
   },
 })

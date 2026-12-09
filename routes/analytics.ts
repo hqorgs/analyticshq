@@ -1,5 +1,6 @@
 import { route } from '@stacksjs/router'
 import { analyticsAction, analyticsCorsAction, topDimensionAction } from '../app/Actions/Analytics/AnalyticsAction'
+import { countryFromIp, geoHasCities, geoHasRegions } from '../app/Analytics/geo'
 
 /**
  * AnalyticsHQ ingest, site management, reporting, imports, realtime, and health endpoints.
@@ -111,7 +112,14 @@ route.get('/api/sites/{siteId}/live', analyticsAction('GET /api/sites/{siteId}/l
 route.get('/api/health/capacity', analyticsAction('GET /api/health/capacity', 'GET'))
 route.options('/api/prefs/timezone', cors)
 route.post('/api/prefs/timezone', analyticsAction('POST /api/prefs/timezone', 'POST')).skipCsrf()
-route.get('/api/health', analyticsAction('GET /api/health', 'GET'))
+route.health({
+  app: 'analyticshq',
+  extra: () => ({
+    geo: countryFromIp('8.8.8.8') !== null,
+    geoRegion: geoHasRegions(),
+    geoCity: geoHasCities(),
+  }),
+})
 
 // Top dimension breakdowns
 route.get('/api/sites/{siteId}/countries', topDimensionAction('country', 'countries')).middleware('auth')

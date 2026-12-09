@@ -10,6 +10,6 @@
 if (!Bun.env.STRIPE_SECRET_KEY)
   Bun.env.STRIPE_SECRET_KEY = 'sk_test_fake_key_for_testing'
 
-import { setupTestEnvironment } from '@stacksjs/testing'
+import { bootTestEnvironment } from '@stacksjs/testing'
 
-setupTestEnvironment()
+await bootTestEnvironment()

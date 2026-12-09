@@ -1,7 +1,6 @@
-import type { RouterRequest } from './shared'
+import type { HqRequest } from '@stacksjs/hq/service'
 import { Action } from '@stacksjs/actions/runtime'
 import { hq } from '../../Hq/service'
-import { toHqRequest } from './shared'
 
 export default new Action({
   name: 'PollConnectAction',
@@ -10,7 +9,6 @@ export default new Action({
   apiResponse: false,
 
   async handle(request) {
-    const req = request as unknown as RouterRequest
-    return hq.pollConnect(toHqRequest(req), String(req.params?.code ?? ''))
+    return hq.pollConnect(request as unknown as HqRequest)
   },
 })

@@ -1,7 +1,6 @@
-import type { RouterRequest } from './shared'
+import type { HqRequest } from '@stacksjs/hq/service'
 import { Action } from '@stacksjs/actions/runtime'
 import { hq } from '../../Hq/service'
-import { toHqRequest } from './shared'
 
 export default new Action({
   name: 'UsageAction',
@@ -10,6 +9,6 @@ export default new Action({
   apiResponse: false,
 
   async handle(request) {
-    return hq.usage(toHqRequest(request as unknown as RouterRequest))
+    return hq.usage(request as unknown as HqRequest)
   },
 })

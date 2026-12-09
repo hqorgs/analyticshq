@@ -290,7 +290,7 @@ describe('the schema, the ingest and the dashboard are wired to it', () => {
     const routeTable = read('routes/analytics.ts')
     expect(routeTable).toContain("route.get('/api/sites/{siteId}/cities', topDimensionAction('city', 'cities', { floorRows: true })).middleware('auth')")
     expect(read('app/Analytics/filters.ts')).toContain("city: 'city'")
-    expect(routes).toContain('geoCity: geoHasCities()')
+    expect(routeTable).toContain('geoCity: geoHasCities()')
   })
 
   test('the dashboard filters, groups and floors cities', () => {

@@ -2,10 +2,12 @@ import type { RequestInstance } from '@stacksjs/types'
 import { Action } from '@stacksjs/actions'
 import { Auth, register } from '@stacksjs/auth'
 import { dispatch } from '@stacksjs/events'
+import { authCookie } from '@stacksjs/auth/cookie'
+import { nameContainsLink } from '@stacksjs/forms/spam'
 import { response } from '@stacksjs/router'
 import { schema } from '@stacksjs/validation'
-import { buildAuthCookie } from '../../Support/authCookie'
-import { LINK_IN_NAME_MESSAGE, nameContainsLink } from '../../Support/signup-guard'
+
+const LINK_IN_NAME_MESSAGE = 'A name can’t contain a link. Please enter just your name.'
 
 /**
  * Project override of the framework's default RegisterAction (resolved by the
@@ -80,7 +82,7 @@ export default new Action({
             name: user?.name,
           },
         },
-        { status: 200, headers: { 'Set-Cookie': buildAuthCookie(result.token) } },
+        { status: 200, headers: { 'Set-Cookie': authCookie(result.token) } },
       )
     }
 
