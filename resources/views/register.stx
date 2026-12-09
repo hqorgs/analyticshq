@@ -2,9 +2,19 @@
 // Signed in already? Then this page offers the dashboard rather than a form
 // (see the @auth block below). stx's @auth reads `auth`; the shared helper
 // resolves it from the session cookie (app/Support/session.ts).
+import { connectReturn } from '@stacksjs/hq/connect-return'
 import { sessionFrom } from '../../app/Support/session'
 
 const auth = await sessionFrom(typeof cookies !== 'undefined' ? cookies : {})
+
+// Somebody sent here from the connect approve page who already has an account
+// is handed on to sign-in with the same return, so the approve page is still
+// where they end up. `connectReturn` answers that page and nothing else the
+// address bar names, so no other destination is ever passed on.
+// stx types `query` as `any`; annotated so the value read from it is not.
+const queryParams: Record<string, string | undefined> = typeof query !== 'undefined' ? query : {}
+const returnTo = connectReturn(queryParams.next)
+const signInHref = returnTo ? `/login?next=${encodeURIComponent(returnTo)}` : '/login'
 
 useSeoMeta({
   title: "Create your account - analyticshq",
@@ -146,7 +156,7 @@ async function handleSubmit(e: SubmitEvent): Promise<void> {
 
   <p class="mt-6 text-center text-sm text-text-3">
     Already have an account?
-    <StxLink to="/login" class="font-medium text-accent">Sign in</StxLink>
+    <StxLink to="{{ signInHref }}" class="font-medium text-accent">Sign in</StxLink>
   </p>
 </div>
 @endauth

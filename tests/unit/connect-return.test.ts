@@ -83,4 +83,28 @@ describe('the pages that carry it', () => {
       expect(view).not.toMatch(/navigate\(\s*route\.query/)
     }
   })
+
+  // Somebody sent to sign in who has no account, or to sign up who has one,
+  // changes page. The return has to change page with them.
+  test('sign-in and sign-up hand the return to each other', async () => {
+    for (const [page, other, link] of [
+      ['resources/views/login.stx', '/register', 'registerHref'],
+      ['resources/views/register.stx', '/login', 'signInHref'],
+    ] as const) {
+      const view = await source(page)
+      // Only what `connectReturn` answers is passed on, never the raw query.
+      expect(view).toContain('const returnTo = connectReturn(queryParams.next)')
+      expect(view).toContain(`const ${link} = returnTo ? \`${other}?next=\${encodeURIComponent(returnTo)}\` : '${other}'`)
+      expect(view).toContain(`<StxLink to="{{ ${link} }}"`)
+      // No bare link to the other page is left that would forget the code.
+      expect(view).not.toContain(`to="${other}"`)
+      expect(view).not.toContain(`href="${other}"`)
+    }
+  })
+
+  test('the link they hand on is the one the approve page wrote', () => {
+    const returnTo = connectReturn(new URL(withConnectReturn('/login', CODE), 'https://app.test').searchParams.get('next'))
+    expect(`/register?next=${encodeURIComponent(returnTo)}`).toBe(withConnectReturn('/register', CODE))
+    expect(`/login?next=${encodeURIComponent(returnTo)}`).toBe(withConnectReturn('/login', CODE))
+  })
 })
