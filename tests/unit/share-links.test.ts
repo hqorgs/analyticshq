@@ -23,7 +23,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const dashboard = readFileSync(join(import.meta.dir, '../../resources/views/dashboard.stx'), 'utf8')
-const routes = readFileSync(join(import.meta.dir, '../../routes/analytics.ts'), 'utf8')
+const routes = readFileSync(join(import.meta.dir, '../../app/Analytics/http.ts'), 'utf8')
 
 /** The `?share=` branch of the read gate, bounded by the next branch. */
 function shareBranch(): string {
@@ -83,21 +83,21 @@ describe('share links are revocable, which is what replaces expiry', () => {
   const block = routes.slice(routes.indexOf('/api/sites/{siteId}/share'))
 
   test('POST rotates the token, invalidating any previous link', () => {
-    const mint = block.slice(0, block.indexOf('route.delete'))
+    const mint = block.slice(0, block.indexOf('handlers.delete'))
     expect(mint).toContain('settings.share_token = token')
     // Freshly derived every time — reusing a stored value would leave old links live.
     expect(mint).toMatch(/createHash\('sha256'\)/)
   })
 
   test('DELETE removes it outright', () => {
-    const revoke = block.slice(block.indexOf('route.delete'))
+    const revoke = block.slice(block.indexOf('handlers.delete'))
     expect(revoke).toContain('delete settings.share_token')
   })
 
   test('both are admin-gated', () => {
     // A viewer must not be able to mint a public URL to data they can only read.
-    const mint = block.slice(0, block.indexOf('route.delete'))
-    const revoke = block.slice(block.indexOf('route.delete'))
+    const mint = block.slice(0, block.indexOf('handlers.delete'))
+    const revoke = block.slice(block.indexOf('handlers.delete'))
     for (const [name, b] of [['POST', mint], ['DELETE', revoke]] as const)
       expect({ name, gated: b.includes('requireSiteRole(request, siteId, \'admin\')') }).toEqual({ name, gated: true })
   })

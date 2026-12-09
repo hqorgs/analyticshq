@@ -10,7 +10,13 @@ import { describe, expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const analytics = readFileSync(join(import.meta.dir, '../../routes/analytics.ts'), 'utf8')
+const analytics = readFileSync(join(import.meta.dir, '../../app/Analytics/http.ts'), 'utf8')
+const routeTable = readFileSync(join(import.meta.dir, '../../routes/analytics.ts'), 'utf8')
+
+function routeDecl(verbAndPath: string): string {
+  const line = routeTable.split('\n').find(l => l.includes(verbAndPath))
+  return line ?? ''
+}
 
 /** Isolate a single `route.<verb>('<path>', ...)` block up to the next route. */
 function routeBlock(path: string): string {
@@ -18,7 +24,7 @@ function routeBlock(path: string): string {
   if (start === -1)
     return ''
   const rest = analytics.slice(start)
-  const end = rest.indexOf('\nroute.')
+  const end = rest.indexOf('\nhandlers.')
   return end === -1 ? rest : rest.slice(0, end)
 }
 
@@ -105,53 +111,49 @@ describe('guardrail: site-scoped read endpoints require at least viewer', () => 
       const block = routeBlock(path)
       expect(block).not.toBe('')
       expect(block).toContain('requireSiteRole(request, siteId, \'viewer\')')
-      expect(block).toContain('.middleware(\'auth\')')
+      expect(routeDecl(`route.get('${path}'`)).toContain('.middleware(\'auth\')')
     })
   }
 })
 
 describe('guardrail: top-dimension reports are owner-gated', () => {
   test('the topDimension helper enforces auth + site ownership', () => {
-    const i = analytics.search(/function topDimension[<(]/)
+    const i = analytics.indexOf('export async function handleTopDimension(')
     expect(i).toBeGreaterThan(-1)
 
-    // Bounded by the helper's first registration rather than by a character
-    // count. The window here was `i + 900`, which silently stopped covering
-    // `.middleware('auth')` the moment the handler grew — a guard that reports a
-    // missing gate because the function got longer is one people fix by raising
-    // the number, and the next growth puts them back where they started.
-    const end = analytics.indexOf('\ntopDimension(', i)
-    expect(end, 'topDimension is never registered').toBeGreaterThan(i)
+    const end = analytics.indexOf('\nhandlers.', i)
+    expect(end).toBeGreaterThan(i)
 
     const block = analytics.slice(i, end)
     expect(block).toContain('requireSiteRole(request, siteId, \'viewer\')')
-    expect(block).toContain('.middleware(\'auth\')')
   })
 
   for (const path of TOP_DIMENSIONS) {
     test(`${path} is registered through the gated helper`, () => {
-      expect(analytics).toContain(`topDimension('${path}'`)
+      const line = routeDecl(`route.get('${path}'`)
+      expect(line).toContain('topDimensionAction(')
+      expect(line).toContain('.middleware(\'auth\')')
     })
   }
 })
 
 // Erasure endpoints delete data, so they must be at least as gated as reads.
 const DELETE_DECLS = [
-  'route.delete(\'/api/sites/{siteId}/data\'',
-  'route.delete(\'/api/sites/{siteId}/visitors/{visitorId}\'',
+  'handlers.delete(\'/api/sites/{siteId}/data\'',
+  'handlers.delete(\'/api/sites/{siteId}/visitors/{visitorId}\'',
 ]
 
 // Site management (rename/edit + cascade delete) mutates owner data too.
 const MGMT_DECLS = [
-  'route.patch(\'/api/sites/{siteId}\'',
-  'route.delete(\'/api/sites/{siteId}\'',
+  'handlers.patch(\'/api/sites/{siteId}\'',
+  'handlers.delete(\'/api/sites/{siteId}\'',
 ]
 
 function declBlock(decl: string): string {
   const i = analytics.indexOf(decl)
   expect(i).toBeGreaterThan(-1)
   const rest = analytics.slice(i)
-  const end = rest.indexOf('\nroute.')
+  const end = rest.indexOf('\nhandlers.')
   return end === -1 ? rest : rest.slice(0, end)
 }
 
@@ -159,11 +161,11 @@ describe('guardrail: destroying data stays owner-only', () => {
   // An admin is someone trusted with reports and settings. Erasing a client's
   // history, or deleting the site outright, is not the same trust — and it is not
   // recoverable, so the rank here must never be relaxed to admin for convenience.
-  for (const decl of DELETE_DECLS.concat(['route.delete(\'/api/sites/{siteId}\''])) {
-    test(`${decl.slice(12)} enforces auth + owner`, () => {
+  for (const decl of DELETE_DECLS.concat(['handlers.delete(\'/api/sites/{siteId}\''])) {
+    test(`${decl.slice(9)} enforces auth + owner`, () => {
       const block = declBlock(decl)
       expect(block).toContain('requireSiteOwner(request, siteId)')
-      expect(block).toContain('.middleware(\'auth\')')
+      expect(routeDecl(decl.replace(/^handlers\./, 'route.'))).toContain('.middleware(\'auth\')')
     })
   }
 })
@@ -172,32 +174,24 @@ describe('guardrail: settings and sharing require admin', () => {
   // Writes a viewer must not be able to make. Sharing is here rather than with the
   // reads because a share link hands the data to anyone holding the URL.
   const ADMIN_DECLS = [
-    'route.patch(\'/api/sites/{siteId}\'',
-    'route.post(\'/api/sites/{siteId}/goals\'',
-    'route.post(\'/api/sites/{siteId}/share\'',
-    'route.delete(\'/api/sites/{siteId}/share\'',
-    'route.post(\'/api/sites/{siteId}/members\'',
-    'route.delete(\'/api/sites/{siteId}/members/{userId}\'',
+    'handlers.patch(\'/api/sites/{siteId}\'',
+    'handlers.post(\'/api/sites/{siteId}/goals\'',
+    'handlers.post(\'/api/sites/{siteId}/share\'',
+    'handlers.delete(\'/api/sites/{siteId}/share\'',
+    'handlers.post(\'/api/sites/{siteId}/members\'',
+    'handlers.delete(\'/api/sites/{siteId}/members/{userId}\'',
   ]
   for (const decl of ADMIN_DECLS) {
-    test(`${decl.slice(12)} enforces auth + admin`, () => {
+    test(`${decl.slice(9)} enforces auth + admin`, () => {
       const block = declBlock(decl)
       expect(block).toContain('requireSiteRole(request, siteId, \'admin\')')
-      expect(block).toContain('.middleware(\'auth\')')
+      expect(routeDecl(decl.replace(/^handlers\./, 'route.'))).toContain('.middleware(\'auth\')')
     })
   }
 })
 
 describe('guardrail: no site-scoped endpoint is left ungated', () => {
-  // The failure this exists to catch is a NEW endpoint added without a check —
-  // the one way a site-scoped leak gets introduced now that ranks exist.
-  //
-  // The first version of this test counted gates against routes with a tolerance
-  // for the topDimension helper, and a deliberately ungated endpoint added during
-  // review slipped straight through: the slack absorbed exactly the case it was
-  // meant to detect. It now inspects each route body, which cannot be satisfied by
-  // arithmetic.
-  const decls = [...analytics.matchAll(/^route\.(get|post|patch|put|delete)\('(\/api\/sites\/\{siteId\}[^']*)'/gm)]
+  const decls = [...analytics.matchAll(/^handlers\.(get|post|patch|put|delete)\('(\/api\/sites\/\{siteId\}[^']*)'/gm)]
 
   test('there are site-scoped routes to check, so this cannot pass vacuously', () => {
     expect(decls.length).toBeGreaterThan(15)
@@ -208,7 +202,7 @@ describe('guardrail: no site-scoped endpoint is left ungated', () => {
     test(`${verb.toUpperCase()} ${path} resolves a role`, () => {
       const i = analytics.indexOf(decl)
       const rest = analytics.slice(i)
-      const end = rest.indexOf('\nroute.')
+      const end = rest.indexOf('\nhandlers.')
       const block = end === -1 ? rest : rest.slice(0, end)
       // requireSiteRead counts: it takes a read key issued for this site, and
       // otherwise defers to requireSiteRole(..., 'viewer') — asserted above, so
@@ -222,7 +216,7 @@ describe('guardrail: no site-scoped endpoint is left ungated', () => {
 /**
  * No model may generate its own REST API (#49).
  *
- * Every test above reads `routes/analytics.ts` and asserts a guard is PRESENT.
+ * Every test above reads `app/Analytics/http.ts` and asserts a guard is PRESENT.
  * None of them can see whether it RUNS — and for one endpoint, it did not.
  *
  * `useApi` on a model makes the ORM generate CRUD at `/api/{uri}` from
@@ -231,7 +225,7 @@ describe('guardrail: no site-scoped endpoint is left ungated', () => {
  * precedence: site updates were broken outright for everyone, including the
  * owner, answering 400 "Invalid ID parameter" because the generated handler
  * coerces the id to a number and site ids here are strings. The guard in
- * `routes/analytics.ts` was correct, asserted by the tests above, and never
+ * `app/Analytics/http.ts` was correct, asserted by the tests above, and never
  * executed.
  *
  * The generated routes also apply no row scoping unless the model declares

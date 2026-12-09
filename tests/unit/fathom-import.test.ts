@@ -533,18 +533,15 @@ describe('warnings name what the numbers hide', () => {
 })
 
 describe('the upload endpoint', () => {
-  const routes = code('routes/analytics.ts')
-  const decl = "route.post('/api/sites/{siteId}/import/fathom'"
-  // Bounded by the next registration rather than by a character count: every
-  // assertion below is an indexOf into this slice, and a handler that outgrew a
-  // fixed window would not fail them, it would silently start comparing -1s.
-  const block = routes.slice(routes.indexOf(decl), routes.indexOf('\nroute.', routes.indexOf(decl) + 1))
+  const routes = code('app/Analytics/http.ts')
+  const routeTable = code('routes/analytics.ts')
+  const decl = "handlers.post('/api/sites/{siteId}/import/fathom'"
+  const block = routes.slice(routes.indexOf(decl), routes.indexOf('\nhandlers.', routes.indexOf(decl) + 1))
 
   test('the route exists at column 0, where the authorization sweep can see it', () => {
-    // api-authz.test.ts collects site-scoped routes with a `^`-anchored regex, so
-    // an indented registration does not fail that sweep, it escapes it.
     expect(routes).toContain(`\n${decl}`)
-    expect(routes).toContain("route.options('/api/sites/{siteId}/import/fathom'")
+    expect(routeTable).toContain("\nroute.post('/api/sites/{siteId}/import/fathom'")
+    expect(routeTable).toContain("route.options('/api/sites/{siteId}/import/fathom'")
   })
 
   test('ownership is checked before billing, so an outsider learns nothing', () => {
@@ -554,10 +551,10 @@ describe('the upload endpoint', () => {
   })
 
   test('the endpoint is authenticated and rate limited', () => {
-    const chain = block.slice(block.indexOf('.middleware('), block.indexOf('.middleware(') + 80)
-    expect(chain).toContain(".middleware('auth')")
-    expect(chain).toContain('.skipCsrf()')
-    expect(chain).toContain('.rateLimit(')
+    const line = routeTable.split('\n').find(l => l.includes("route.post('/api/sites/{siteId}/import/fathom'")) ?? ''
+    expect(line).toContain(".middleware('auth')")
+    expect(line).toContain('.skipCsrf()')
+    expect(line).toContain('.rateLimit(')
   })
 
   test('the size and row ceilings are checked before anything is written', () => {
@@ -595,7 +592,7 @@ describe('the upload endpoint', () => {
   test('no browser storage is named, in the code or in the comments', () => {
     // privacy-guardrails.test.ts reads routes/analytics.ts RAW, so a comment
     // saying "nothing is kept in localStorage" would turn the suite red.
-    const rawBlock = read('routes/analytics.ts')
+    const rawBlock = read('app/Analytics/http.ts')
     const start = rawBlock.indexOf('// Fathom import (CSV upload)')
     const region = rawBlock.slice(start, rawBlock.indexOf('// Search Console (#25)', start))
     expect(region.length).toBeGreaterThan(1000)

@@ -57,7 +57,7 @@ describe('assignable roles', () => {
 })
 
 describe('the endpoints ask for the right rank', () => {
-  const analytics = read('routes/analytics.ts')
+  const analytics = read('app/Analytics/http.ts')
 
   test('the site list returns shared sites, not just owned ones', () => {
     // Before #19 this was `WHERE owner_id = ?`, so an invited member authenticated
@@ -71,16 +71,16 @@ describe('the endpoints ask for the right rank', () => {
 
   test('the API and the dashboard switcher read the same site list', () => {
     // Two copies of this query that disagreed is what #19 was.
-    const i = analytics.indexOf(`route.get('/api/sites'`)
-    const block = analytics.slice(i, analytics.indexOf('\nroute.', i + 10))
+    const i = analytics.indexOf(`handlers.get('/api/sites'`)
+    const block = analytics.slice(i, analytics.indexOf('\nhandlers.', i + 10))
     expect(block).toContain('listReachableSites(uid)')
     expect(read('resources/views/dashboard.stx')).toContain('listReachableSites(user.id)')
   })
 
   test('listing members needs only viewer', () => {
     // Knowing who else can see a site is part of knowing whether it is shared.
-    const i = analytics.indexOf(`route.get('/api/sites/{siteId}/members'`)
-    const block = analytics.slice(i, analytics.indexOf('\nroute.', i + 10))
+    const i = analytics.indexOf(`handlers.get('/api/sites/{siteId}/members'`)
+    const block = analytics.slice(i, analytics.indexOf('\nhandlers.', i + 10))
     expect(block).toContain(`requireSiteRole(request, siteId, 'viewer')`)
   })
 
@@ -121,7 +121,7 @@ describe('platform admins', () => {
   test('admin is a flag on the row, never an email match', () => {
     // Registration does not verify addresses. An email rule would make the
     // install belong to whoever registers the address first.
-    for (const file of ['app/Analytics/access.ts', 'routes/analytics.ts', 'resources/views/dashboard.stx', 'app/Gates.ts']) {
+    for (const file of ['app/Analytics/access.ts', 'app/Analytics/http.ts', 'resources/views/dashboard.stx', 'app/Gates.ts']) {
       const code = read(file).replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '')
       expect({ file, emailRule: /stacksjs\.(com|org)/.test(code) }).toEqual({ file, emailRule: false })
     }

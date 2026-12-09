@@ -341,7 +341,7 @@ describe('erasure and retention reach the new table', () => {
     // The visitor_id column exists for this and nothing else. If web_vitals were
     // left out of EVENT_TABLES, "delete everything about this visitor" would
     // quietly not.
-    const src = code('routes/analytics.ts')
+    const src = code('app/Analytics/http.ts')
     const tables = src.match(/const EVENT_TABLES = \[([^\]]+)\]/)
     expect(tables).not.toBeNull()
     expect(tables![1]).toContain('web_vitals')
@@ -375,7 +375,7 @@ describe('erasure and retention reach the new table', () => {
 })
 
 describe('the read routes', () => {
-  const src = code('routes/analytics.ts')
+  const src = code('app/Analytics/http.ts')
 
   test('use percentile_disc, not percentile_cont', () => {
     // _cont interpolates and returns a duration nobody experienced; _disc is
@@ -395,7 +395,7 @@ describe('the read routes', () => {
   })
 
   test('are viewer-gated like every other report', () => {
-    const vitalsRoute = src.slice(src.indexOf(`route.get('/api/sites/{siteId}/vitals'`))
+    const vitalsRoute = src.slice(src.indexOf(`handlers.get('/api/sites/{siteId}/vitals'`))
     expect(vitalsRoute.slice(0, 400)).toContain(`requireSiteRole(request, siteId, 'viewer')`)
   })
 
@@ -586,7 +586,7 @@ describe('the device breakdown', () => {
 })
 
 describe('the device column', () => {
-  const src = code('routes/analytics.ts')
+  const src = code('app/Analytics/http.ts')
   const migration = read('database/migrations/0000000048-add-device-to-web_vitals.sql')
 
   test('is nullable, with no default and no backfill', () => {
@@ -673,9 +673,9 @@ describe('the device column', () => {
 })
 
 describe('the device report routes', () => {
-  const src = code('routes/analytics.ts')
+  const src = code('app/Analytics/http.ts')
   const vitalsRoute = src.slice(
-    src.indexOf(`route.get('/api/sites/{siteId}/vitals'`),
+    src.indexOf(`handlers.get('/api/sites/{siteId}/vitals'`),
     src.indexOf(`route.options('/api/sites/{siteId}/vitals-trends'`),
   )
 
@@ -712,7 +712,7 @@ describe('the device report routes', () => {
   test('the trend series can be scoped too', () => {
     // The natural next click once the breakdown shows mobile is the slow one:
     // has it always been, or did it regress?
-    const trends = src.slice(src.indexOf(`route.get('/api/sites/{siteId}/vitals-trends'`))
+    const trends = src.slice(src.indexOf(`handlers.get('/api/sites/{siteId}/vitals-trends'`))
     expect(trends).toContain('isVitalDevice(request.query?.device)')
     expect(trends).toContain('AND device_type = ?')
   })

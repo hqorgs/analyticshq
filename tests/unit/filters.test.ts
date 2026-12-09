@@ -182,7 +182,7 @@ describe('saved segments', () => {
 })
 
 describe('the wiring a later edit could quietly loosen', () => {
-  const routes = code('routes/analytics.ts')
+  const routes = code('app/Analytics/http.ts')
 
   test('every report endpoint goes through the segment-aware reader', () => {
     // Filters, operators and segments all arrive through one function. An
@@ -200,15 +200,15 @@ describe('the wiring a later edit could quietly loosen', () => {
 
   test('reading segments is a viewer right, writing is admin', () => {
     const gates: Array<[string, string]> = [
-      [`route.get('/api/sites/{siteId}/segments'`, 'viewer'],
-      [`route.post('/api/sites/{siteId}/segments'`, 'admin'],
-      [`route.patch('/api/sites/{siteId}/segments/{segmentId}'`, 'admin'],
-      [`route.delete('/api/sites/{siteId}/segments/{segmentId}'`, 'admin'],
+      [`handlers.get('/api/sites/{siteId}/segments'`, 'viewer'],
+      [`handlers.post('/api/sites/{siteId}/segments'`, 'admin'],
+      [`handlers.patch('/api/sites/{siteId}/segments/{segmentId}'`, 'admin'],
+      [`handlers.delete('/api/sites/{siteId}/segments/{segmentId}'`, 'admin'],
     ]
     for (const [path, rank] of gates) {
       const i = routes.indexOf(path)
       expect(i, `${path} is missing`).toBeGreaterThan(-1)
-      const block = routes.slice(i, routes.indexOf('\nroute.', i + 10))
+      const block = routes.slice(i, routes.indexOf('\nhandlers.', i + 10))
       expect(block, path).toContain(`requireSiteRole(request, siteId, '${rank}')`)
     }
   })

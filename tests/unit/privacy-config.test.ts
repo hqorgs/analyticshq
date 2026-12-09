@@ -78,7 +78,7 @@ describe('the defaults are the posture the comparison pages claim (#11)', () => 
 })
 
 describe('the call sites read the config, not a literal (#11)', () => {
-  const routes = read('routes/analytics.ts')
+  const routes = read('app/Analytics/http.ts')
   const salt = read('app/Analytics/salt.ts')
 
   test('the session window comes from config', () => {

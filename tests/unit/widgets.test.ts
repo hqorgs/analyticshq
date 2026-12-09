@@ -34,7 +34,7 @@ const code = (p: string) => read(p)
  * fails on the sentence saying so.
  */
 function section(marker: string): string {
-  const raw = read('routes/analytics.ts')
+  const raw = read('app/Analytics/http.ts')
   const start = raw.indexOf(marker)
   if (start === -1)
     return ''
@@ -48,7 +48,7 @@ function section(marker: string): string {
 }
 
 describe('the widget token is not the share token', () => {
-  const routes = code('routes/analytics.ts')
+  const routes = code('app/Analytics/http.ts')
 
   test('they are minted from different inputs and stored under different keys', () => {
     // A badge lives in an <img src> in public page source, so its token is public
@@ -70,17 +70,17 @@ describe('the widget token is not the share token', () => {
   })
 
   test('revoking one does not touch the other', () => {
-    const i = routes.indexOf(`route.delete('/api/sites/{siteId}/widget'`)
-    const block = routes.slice(i, routes.indexOf('\nroute.', i + 10))
+    const i = routes.indexOf(`handlers.delete('/api/sites/{siteId}/widget'`)
+    const block = routes.slice(i, routes.indexOf('\nhandlers.', i + 10))
     expect(block).toContain('delete settings.widget_token')
     expect(block).not.toContain('share_token')
   })
 
   test('minting is admin-only', () => {
-    for (const path of [`route.post('/api/sites/{siteId}/widget'`, `route.delete('/api/sites/{siteId}/widget'`]) {
+    for (const path of [`handlers.post('/api/sites/{siteId}/widget'`, `handlers.delete('/api/sites/{siteId}/widget'`]) {
       const i = routes.indexOf(path)
       expect(i, path).toBeGreaterThan(-1)
-      const block = routes.slice(i, routes.indexOf('\nroute.', i + 10))
+      const block = routes.slice(i, routes.indexOf('\nhandlers.', i + 10))
       expect(block, path).toContain(`requireSiteRole(request, siteId, 'admin')`)
     }
   })
@@ -135,14 +135,14 @@ describe('what a public widget may expose', () => {
   test('a missing site, a missing token and a wrong token answer identically', () => {
     // Distinguishing them turns a public site id into a way to enumerate which
     // sites have widgets enabled.
-    const i = widgets.indexOf(`route.get('/api/public/{siteId}/summary'`)
-    const block = widgets.slice(i, widgets.indexOf('\nroute.', i + 10))
+    const i = widgets.indexOf(`handlers.get('/api/public/{siteId}/summary'`)
+    const block = widgets.slice(i, widgets.indexOf('\nhandlers.', i + 10))
     expect(block).toContain(`json({ error: 'Not found' }, 404)`)
   })
 })
 
 describe('token comparison', () => {
-  const routes = code('routes/analytics.ts')
+  const routes = code('app/Analytics/http.ts')
 
   test('is constant-time, and over equal-length inputs', () => {
     // timingSafeEqual throws on a length mismatch, so comparing raw tokens would

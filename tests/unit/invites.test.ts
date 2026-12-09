@@ -24,7 +24,7 @@ import {
 } from '../../app/Analytics/invites'
 
 const ROOT = join(import.meta.dir, '../..')
-const routes = readFileSync(join(ROOT, 'routes/analytics.ts'), 'utf8')
+const routes = readFileSync(join(ROOT, 'app/Analytics/http.ts'), 'utf8')
 
 /**
  * The source of one route declaration, bounded by the NEXT one.
@@ -38,7 +38,7 @@ const routes = readFileSync(join(ROOT, 'routes/analytics.ts'), 'utf8')
 function routeBlock(marker: string): string {
   const start = routes.indexOf(marker)
   expect(start).toBeGreaterThan(-1)
-  const next = routes.indexOf('\nroute.', start + marker.length)
+  const next = routes.indexOf('\nhandlers.', start + marker.length)
   return routes.slice(start, next === -1 ? routes.length : next)
 }
 
@@ -185,13 +185,16 @@ describe('inviteRefusal', () => {
 })
 
 describe('the endpoints that carry all this', () => {
-  const createInvite = routeBlock(`route.post('/api/sites/{siteId}/invites'`)
-  const acceptInvite = routeBlock(`route.post('/api/invites/accept'`)
+  const createInvite = routeBlock(`handlers.post('/api/sites/{siteId}/invites'`)
+  const acceptInvite = routeBlock(`handlers.post('/api/invites/accept'`)
+  const routeTable = readFileSync(join(ROOT, 'routes/analytics.ts'), 'utf8')
+  const createInviteLine = routeTable.split('\n').find(l => l.includes(`route.post('/api/sites/{siteId}/invites'`)) ?? ''
+  const acceptInviteLine = routeTable.split('\n').find(l => l.includes(`route.post('/api/invites/accept'`)) ?? ''
 
   test('creating an invitation requires admin AND a paid plan', () => {
     expect(createInvite).toContain(`requireSiteRole(request, siteId, 'admin')`)
     expect(createInvite).toContain('requirePlanAllows(siteId, \'teammates\'')
-    expect(createInvite).toContain(`.middleware('auth')`)
+    expect(createInviteLine).toContain(`.middleware('auth')`)
   })
 
   test('the role check comes before the plan check', () => {
@@ -202,7 +205,7 @@ describe('the endpoints that carry all this', () => {
 
   test('the direct-grant path is gated too', () => {
     // Otherwise the paywall is a formality: the same access, one endpoint over.
-    expect(routeBlock(`route.post('/api/sites/{siteId}/members'`))
+    expect(routeBlock(`handlers.post('/api/sites/{siteId}/members'`))
       .toContain('requirePlanAllows(siteId, \'teammates\'')
   })
 
@@ -211,7 +214,7 @@ describe('the endpoints that carry all this', () => {
     // access to an identity that already exists, and never mints one.
     expect(acceptInvite).toContain('authUserId(request)')
     expect(acceptInvite).toContain('inviteRefusal(')
-    expect(acceptInvite).toContain(`.middleware('auth')`)
+    expect(acceptInviteLine).toContain(`.middleware('auth')`)
   })
 
   test('redemption never creates a user', () => {
@@ -244,7 +247,7 @@ describe('the endpoints that carry all this', () => {
   test('the pending list never selects the hash', () => {
     const start = routes.indexOf('async function listSiteInvites')
     expect(start).toBeGreaterThan(-1)
-    const block = routes.slice(start, routes.indexOf('\nroute.', start))
+    const block = routes.slice(start, routes.indexOf('\nhandlers.', start))
     expect(block).toContain('accepted_at IS NULL')
     expect(block).not.toContain('token_hash')
   })
@@ -252,32 +255,29 @@ describe('the endpoints that carry all this', () => {
   test('revoking is scoped to the site in the DELETE itself', () => {
     // Scoped lookup, not lookup-then-check: an id from another site matches
     // nothing rather than relying on a separate comparison being remembered.
-    expect(routeBlock(`route.delete('/api/sites/{siteId}/invites/{inviteId}'`))
+    expect(routeBlock(`handlers.delete('/api/sites/{siteId}/invites/{inviteId}'`))
       .toContain('DELETE FROM site_invites WHERE id = ? AND site_id = ?')
   })
 })
 
 describe('sending is bounded (#45)', () => {
-  const createInvite = routeBlock(`route.post('/api/sites/{siteId}/invites'`)
-  const acceptInvite = routeBlock(`route.post('/api/invites/accept'`)
+  const createInvite = routeBlock(`handlers.post('/api/sites/{siteId}/invites'`)
+  const routeTable = readFileSync(join(ROOT, 'routes/analytics.ts'), 'utf8')
+  const createInviteLine = routeTable.split('\n').find(l => l.includes(`route.post('/api/sites/{siteId}/invites'`)) ?? ''
+  const acceptInviteLine = routeTable.split('\n').find(l => l.includes(`route.post('/api/invites/accept'`)) ?? ''
 
   test('the only endpoint that mails a caller-chosen address is rate limited', () => {
-    // This is the one place in the app where a caller names the recipient, so it
-    // is the one that can spend our sending reputation. Deliverability damage is
-    // shared: the mail that stops arriving includes everyone's password resets.
-    expect(createInvite).toMatch(/\.rateLimit\(\d+, 'minute'\)/)
+    expect(createInviteLine).toMatch(/\.rateLimit\(\d+, 'minute'\)/)
   })
 
   test('and is more generous than /password/forgot, but not by much', () => {
-    const limit = Number(createInvite.match(/\.rateLimit\((\d+), 'minute'\)/)?.[1])
+    const limit = Number(createInviteLine.match(/\.rateLimit\((\d+), 'minute'\)/)?.[1])
     expect(limit).toBeGreaterThan(3)
     expect(limit).toBeLessThanOrEqual(20)
   })
 
   test('redeeming is rate limited too, because the token is a bearer capability', () => {
-    // 256 bits makes guessing infeasible on arithmetic alone. A bound that does
-    // not rest on that assumption costs nothing.
-    expect(acceptInvite).toMatch(/\.rateLimit\(\d+, 'minute'\)/)
+    expect(acceptInviteLine).toMatch(/\.rateLimit\(\d+, 'minute'\)/)
   })
 
   test('a standing ceiling on unaccepted invitations exists', () => {

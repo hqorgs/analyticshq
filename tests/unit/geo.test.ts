@@ -309,7 +309,7 @@ describe('the public copy matches how country actually resolves', () => {
 })
 
 describe('the ingest path is wired to all of this', () => {
-  const routes = readFileSync(join(import.meta.dir, '../../routes/analytics.ts'), 'utf8')
+  const routes = readFileSync(join(import.meta.dir, '../../app/Analytics/http.ts'), 'utf8')
 
   test('geoCountry receives the client IP, not just headers', () => {
     // Without the second argument this is the old, permanently-empty behaviour.

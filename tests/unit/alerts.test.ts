@@ -320,22 +320,22 @@ describe('the webhook url shape', () => {
 })
 
 describe('the wiring a later edit could quietly loosen', () => {
-  const routes = read('routes/analytics.ts')
+  const routes = read('app/Analytics/http.ts')
 
   test('every alert endpoint requires admin, including the list', () => {
     // Not viewer, unlike goals and members. `channels` holds a Slack webhook URL,
     // which is a bearer credential: anyone holding one can post to that channel as
     // this app, forever. Reading a site's numbers does not imply that.
     const paths = [
-      `route.get('/api/sites/{siteId}/alerts'`,
-      `route.post('/api/sites/{siteId}/alerts'`,
-      `route.patch('/api/sites/{siteId}/alerts/{alertId}'`,
-      `route.delete('/api/sites/{siteId}/alerts/{alertId}'`,
+      `handlers.get('/api/sites/{siteId}/alerts'`,
+      `handlers.post('/api/sites/{siteId}/alerts'`,
+      `handlers.patch('/api/sites/{siteId}/alerts/{alertId}'`,
+      `handlers.delete('/api/sites/{siteId}/alerts/{alertId}'`,
     ]
     for (const path of paths) {
       const i = routes.indexOf(path)
       expect(i, `${path} is missing`).toBeGreaterThan(-1)
-      const block = routes.slice(i, routes.indexOf('\nroute.', i + 10))
+      const block = routes.slice(i, routes.indexOf('\nhandlers.', i + 10))
       expect(block, path).toContain(`requireSiteRole(request, siteId, 'admin')`)
     }
   })
@@ -347,8 +347,8 @@ describe('the wiring a later edit could quietly loosen', () => {
   })
 
   test('the update path is scoped by site as well as alert id', () => {
-    const i = routes.indexOf(`route.patch('/api/sites/{siteId}/alerts/{alertId}'`)
-    const block = routes.slice(i, routes.indexOf('\nroute.', i + 10))
+    const i = routes.indexOf(`handlers.patch('/api/sites/{siteId}/alerts/{alertId}'`)
+    const block = routes.slice(i, routes.indexOf('\nhandlers.', i + 10))
     expect(block).toContain('WHERE id = ? AND site_id = ?')
   })
 

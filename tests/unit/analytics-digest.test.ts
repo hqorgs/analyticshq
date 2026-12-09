@@ -109,7 +109,7 @@ describe('the wiring holds', () => {
     // If these drift, the email contradicts the dashboard — worse than either
     // being wrong on its own.
     const summary = read('app/Analytics/summary.ts')
-    const routes = read('routes/analytics.ts')
+    const routes = read('app/Analytics/http.ts')
     for (const fragment of ['COUNT(*) AS views', 'COUNT(DISTINCT visitor_id) AS visitors', 'COUNT(DISTINCT session_id) AS sessions']) {
       expect(summary).toContain(fragment)
       expect(routes).toContain(fragment)
@@ -124,7 +124,7 @@ describe('the wiring holds', () => {
   })
 
   test('the opt-in endpoint rejects anything but the three known values', () => {
-    const routes = read('routes/analytics.ts')
+    const routes = read('app/Analytics/http.ts')
     expect(routes).toContain(`['weekly', 'monthly', 'off'].includes(value)`)
     // 'off' must delete the key: absent is what the job reads as off, so storing
     // a falsy value instead would create a second spelling of the same state.

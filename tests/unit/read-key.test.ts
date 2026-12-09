@@ -74,12 +74,12 @@ describe('a read key is the framework\'s token', () => {
       expect({ file, clean: !/getRandomValues|createHash|sameKey\(|\bread_key\b/.test(source) }).toEqual({ file, clean: true })
     }
     expect(read('app/Models/Site.ts')).not.toContain('read_key')
-    expect(read('routes/analytics.ts')).not.toMatch(/UPDATE sites SET read_key|SELECT[^\n]*read_key/)
+    expect(read('app/Analytics/http.ts')).not.toMatch(/UPDATE sites SET read_key|SELECT[^\n]*read_key/)
   })
 
   test('deleting a site revokes its read keys first', () => {
-    const analytics = read('routes/analytics.ts')
-    const handler = analytics.slice(analytics.indexOf('route.delete(\'/api/sites/{siteId}\', async'))
+    const analytics = read('app/Analytics/http.ts')
+    const handler = analytics.slice(analytics.indexOf('handlers.delete(\'/api/sites/{siteId}\', async'))
     expect(handler.indexOf('revokeSiteTokens(String(siteId), SITE_SCOPES.read)')).toBeLessThan(handler.indexOf('DELETE FROM sites WHERE id'))
   })
 })

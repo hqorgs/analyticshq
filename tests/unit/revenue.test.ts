@@ -209,15 +209,15 @@ describe('what a conversion is worth', () => {
 })
 
 describe('the wiring a later edit could quietly loosen', () => {
-  const routes = code('routes/analytics.ts')
+  const routes = code('app/Analytics/http.ts')
 
   test('revenue is reported per currency and never summed across them', () => {
     // Adding dollars to euros needs an exchange rate, and picking one would
     // fabricate the figure — silently, at whatever rate applied that day, in a
     // number the customer would reconcile against their own books.
-    const i = routes.indexOf(`route.get('/api/sites/{siteId}/revenue'`)
+    const i = routes.indexOf(`handlers.get('/api/sites/{siteId}/revenue'`)
     expect(i, 'the revenue endpoint is missing').toBeGreaterThan(-1)
-    const block = routes.slice(i, routes.indexOf('\nroute.', i + 10))
+    const block = routes.slice(i, routes.indexOf('\nhandlers.', i + 10))
     expect(block).toContain('GROUP BY currency')
     // A bare SUM with no currency grouping is the shape of the bug.
     expect(block).not.toMatch(/SUM\(amount_minor\)\s+AS\s+\w+\s+FROM conversions\s+WHERE[^)]*?(?!GROUP BY)/s)
@@ -225,8 +225,8 @@ describe('the wiring a later edit could quietly loosen', () => {
 
   test('rows with an amount but no currency are excluded, not bucketed', () => {
     // Shown under a blank heading they would be read as the site's default.
-    const i = routes.indexOf(`route.get('/api/sites/{siteId}/revenue'`)
-    const block = routes.slice(i, routes.indexOf('\nroute.', i + 10))
+    const i = routes.indexOf(`handlers.get('/api/sites/{siteId}/revenue'`)
+    const block = routes.slice(i, routes.indexOf('\nhandlers.', i + 10))
     expect((block.match(/currency IS NOT NULL/g) ?? []).length).toBe(2)
   })
 

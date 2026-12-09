@@ -52,7 +52,7 @@ describe('the reader\'s zone', () => {
 
 describe('the dashboard wiring', () => {
   const dash = read('resources/views/dashboard.stx')
-  const routes = read('routes/analytics.ts')
+  const routes = read('app/Analytics/http.ts')
 
   test('the chart buckets and fills in the same zone', () => {
     // Filling empty buckets with UTC keys while the query bucketed in local time
@@ -75,8 +75,8 @@ describe('the dashboard wiring', () => {
   })
 
   test('the endpoint validates before it sets anything', () => {
-    const i = routes.indexOf(`route.post('/api/prefs/timezone'`)
-    const b = routes.slice(i, routes.indexOf('\nroute.', i + 10))
+    const i = routes.indexOf(`handlers.post('/api/prefs/timezone'`)
+    const b = routes.slice(i, routes.indexOf('\nhandlers.', i + 10))
     expect(b.indexOf('validTimeZone(body.tz)')).toBeLessThan(b.indexOf('Set-Cookie'))
     expect(b).toContain('}, 400)')
   })

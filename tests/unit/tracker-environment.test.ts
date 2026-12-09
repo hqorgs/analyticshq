@@ -239,7 +239,7 @@ describe('normalizeEnvironment', () => {
 
 describe('/collect stores it on all three paths', () => {
   // Comments stripped, so prose explaining a rule cannot satisfy it.
-  const code = readFileSync(join(ROOT, 'routes/analytics.ts'), 'utf8')
+  const code = readFileSync(join(ROOT, 'app/Analytics/http.ts'), 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/^\s*\/\/.*$/gm, '')
   const collect = code.slice(code.indexOf(`export async function collect(`), code.indexOf('.skipCsrf()', code.indexOf(`export async function collect(`)))

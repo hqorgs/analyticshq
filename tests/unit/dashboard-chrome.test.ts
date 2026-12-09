@@ -18,7 +18,7 @@ const ROOT = join(import.meta.dir, '../..')
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8')
 const view = read('resources/views/dashboard.stx')
 const picker = read('resources/components/DateRangePicker.stx')
-const routes = read('routes/analytics.ts')
+const routes = read('app/Analytics/http.ts')
 
 /** The template part of the view, after the style block, so CSS names do not count. */
 const template = view.slice(view.indexOf("@section('content')"))

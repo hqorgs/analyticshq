@@ -19,7 +19,7 @@ const root = join(import.meta.dir, '../..')
 const read = (p: string) => readFileSync(join(root, p), 'utf8')
 
 // The tracker (`GET /script.js`) and the `/collect` ingest both live here.
-const analytics = read('routes/analytics.ts')
+const analytics = read('app/Analytics/http.ts')
 const pkg = read('package.json')
 
 describe('guardrail: cookieless / no device storage', () => {

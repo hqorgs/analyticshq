@@ -168,23 +168,23 @@ describe('the arithmetic a reader acts on', () => {
 })
 
 describe('the wiring a later edit could quietly loosen', () => {
-  const routes = code('routes/analytics.ts')
+  const routes = code('app/Analytics/http.ts')
 
   test('reading a funnel is a viewer right, writing is admin', () => {
     // Unlike alerts: a funnel definition holds no delivery credential, and its
     // results are the same aggregate numbers a viewer already reaches through the
     // goals report. Matching goals rather than alerts is the right precedent.
     const gates: Array<[string, string]> = [
-      [`route.get('/api/sites/{siteId}/funnels'`, 'viewer'],
-      [`route.get('/api/sites/{siteId}/funnels/{funnelId}/results'`, 'viewer'],
-      [`route.post('/api/sites/{siteId}/funnels'`, 'admin'],
-      [`route.patch('/api/sites/{siteId}/funnels/{funnelId}'`, 'admin'],
-      [`route.delete('/api/sites/{siteId}/funnels/{funnelId}'`, 'admin'],
+      [`handlers.get('/api/sites/{siteId}/funnels'`, 'viewer'],
+      [`handlers.get('/api/sites/{siteId}/funnels/{funnelId}/results'`, 'viewer'],
+      [`handlers.post('/api/sites/{siteId}/funnels'`, 'admin'],
+      [`handlers.patch('/api/sites/{siteId}/funnels/{funnelId}'`, 'admin'],
+      [`handlers.delete('/api/sites/{siteId}/funnels/{funnelId}'`, 'admin'],
     ]
     for (const [path, rank] of gates) {
       const i = routes.indexOf(path)
       expect(i, `${path} is missing`).toBeGreaterThan(-1)
-      const block = routes.slice(i, routes.indexOf('\nroute.', i + 10))
+      const block = routes.slice(i, routes.indexOf('\nhandlers.', i + 10))
       expect(block, path).toContain(`requireSiteRole(request, siteId, '${rank}')`)
     }
   })
@@ -201,11 +201,11 @@ describe('the wiring a later edit could quietly loosen', () => {
 
   test('the update and results paths are scoped by site as well as funnel id', () => {
     for (const path of [
-      `route.patch('/api/sites/{siteId}/funnels/{funnelId}'`,
-      `route.get('/api/sites/{siteId}/funnels/{funnelId}/results'`,
+      `handlers.patch('/api/sites/{siteId}/funnels/{funnelId}'`,
+      `handlers.get('/api/sites/{siteId}/funnels/{funnelId}/results'`,
     ]) {
       const i = routes.indexOf(path)
-      const block = routes.slice(i, routes.indexOf('\nroute.', i + 10))
+      const block = routes.slice(i, routes.indexOf('\nhandlers.', i + 10))
       expect(block, path).toContain('AND site_id = ?')
     }
   })
@@ -222,7 +222,7 @@ describe('the wiring a later edit could quietly loosen', () => {
     // adjacent the moment two sections were inserted between them — the slice
     // then swallowed unrelated endpoints and failed on their legitimate use of
     // visitor_id. A section's end is "wherever the next section starts".
-    const raw = read('routes/analytics.ts')
+    const raw = read('app/Analytics/http.ts')
     const start = raw.indexOf('// Funnels (#21)')
     expect(start, 'the funnel section marker is gone').toBeGreaterThan(-1)
 

@@ -19,10 +19,10 @@ import privacy from '../../config/privacy'
 
 const ROOT = join(import.meta.dir, '../..')
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8')
-const routes = read('routes/analytics.ts')
+const routes = read('app/Analytics/http.ts')
 const block = (start: string) => {
   const i = routes.indexOf(start)
-  return routes.slice(i, routes.indexOf('\nroute.', i + 10))
+  return routes.slice(i, routes.indexOf('\nhandlers.', i + 10))
 }
 
 describe('windows', () => {
@@ -79,7 +79,7 @@ describe('the purge', () => {
 
 describe('who may turn it on, and who may read it', () => {
   test('only the site owner can turn it on, and not above the install ceiling', () => {
-    const patch = block(`route.patch('/api/sites/{siteId}'`)
+    const patch = block(`handlers.patch('/api/sites/{siteId}'`)
     const i = patch.indexOf('body.visitorTimelines !== undefined')
     const section = patch.slice(i, patch.indexOf('if (!sets.length)'))
     expect(section).toContain('requireSiteOwner(request, siteId)')
@@ -88,16 +88,18 @@ describe('who may turn it on, and who may read it', () => {
   })
 
   test('turning it off deletes the site\'s long salts at once', () => {
-    const patch = block(`route.patch('/api/sites/{siteId}'`)
+    const patch = block(`handlers.patch('/api/sites/{siteId}'`)
     expect(patch).toContain('DELETE FROM visitor_salts WHERE site_id = ? AND salt_date < ?')
   })
 
   test('both endpoints need a role on the site and the opt-in', () => {
-    for (const path of [`route.get('/api/sites/{siteId}/visitors'`, `route.get('/api/sites/{siteId}/visitors/{visitorId}'`]) {
+    const routeTable = read('routes/analytics.ts')
+    for (const path of [`handlers.get('/api/sites/{siteId}/visitors'`, `handlers.get('/api/sites/{siteId}/visitors/{visitorId}'`]) {
       const b = block(path)
       expect(b).toContain(`requireSiteRole(request, siteId, 'viewer')`)
       expect(b).toContain('timelinesEnabled(String(siteId))')
-      expect(b).toContain(`.middleware('auth')`)
+      const line = routeTable.split('\n').find(l => l.includes(path.replace(/^handlers\./, 'route.'))) ?? ''
+      expect(line).toContain(`.middleware('auth')`)
     }
   })
 

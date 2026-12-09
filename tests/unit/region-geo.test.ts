@@ -110,7 +110,7 @@ describe('the disclosure floor folds small states into one bucket', () => {
 })
 
 describe('both callers apply the same floor, from the same place', () => {
-  const routes = read('routes/analytics.ts')
+  const routes = read('app/Analytics/http.ts')
   const view = read('resources/views/dashboard.stx')
 
   test('neither one re-implements the fold', () => {
@@ -140,10 +140,11 @@ describe('both callers apply the same floor, from the same place', () => {
   })
 
   test('the endpoint asks for regions with the floor switched on', () => {
-    expect(routes).toContain("topDimension('/api/sites/{siteId}/regions', 'region', 'regions', { floorRows: true })")
+    const routeTable = read('routes/analytics.ts')
+    expect(routeTable).toContain("route.get('/api/sites/{siteId}/regions', topDimensionAction('region', 'regions', { floorRows: true })).middleware('auth')")
     // And only the sub-country dimensions do: country deliberately has no
     // per-row floor, and city is floored for the same reason region is.
-    const floored = [...routes.matchAll(/topDimension\('[^']+', '(\w+)'[^)]*floorRows/g)].map(m => m[1])
+    const floored = [...routeTable.matchAll(/topDimensionAction\('(\w+)'[^)]*floorRows/g)].map(m => m[1])
     expect(floored).toEqual(['region', 'city'])
   })
 })

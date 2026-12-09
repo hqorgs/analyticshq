@@ -128,9 +128,9 @@ describe('reading the host', () => {
 })
 
 describe('the endpoint', () => {
-  const routes = readFileSync(join(ROOT, 'routes/analytics.ts'), 'utf8')
-  const i = routes.indexOf(`route.get('/api/health/capacity'`)
-  const block = routes.slice(i, routes.indexOf('\nroute.', i + 10))
+  const routes = readFileSync(join(ROOT, 'app/Analytics/http.ts'), 'utf8')
+  const i = routes.indexOf(`handlers.get('/api/health/capacity'`)
+  const block = routes.slice(i, routes.indexOf('\nhandlers.', i + 10))
 
   test('is off until a secret is set, and checks it in constant time', () => {
     expect(block).toContain(`if (!secret)\n    return json({ error: 'Not found' }, 404)`)

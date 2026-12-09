@@ -103,38 +103,38 @@ describe('the snippet', () => {
 })
 
 describe('the wiring a later edit could quietly loosen', () => {
-  const routes = code('routes/analytics.ts')
+  const routes = code('app/Analytics/http.ts')
 
   test('declaring a domain never marks it verified', () => {
     // The DNS check is the only evidence of control that exists. A create path
     // that set verified_at would make the check decorative.
-    const i = routes.indexOf(`route.post('/api/sites/{siteId}/domain'`)
+    const i = routes.indexOf(`handlers.post('/api/sites/{siteId}/domain'`)
     expect(i).toBeGreaterThan(-1)
-    const block = routes.slice(i, routes.indexOf('\nroute.', i + 10))
+    const block = routes.slice(i, routes.indexOf('\nhandlers.', i + 10))
     expect(block).toContain('custom_domain_verified_at = NULL')
     expect(block).not.toMatch(/custom_domain_verified_at\s*=\s*\?/)
   })
 
   test('re-declaring an already-verified domain resets verification', () => {
     // Otherwise a domain stays marked verified after being pointed elsewhere.
-    const i = routes.indexOf(`route.post('/api/sites/{siteId}/domain'`)
-    const block = routes.slice(i, routes.indexOf('\nroute.', i + 10))
+    const i = routes.indexOf(`handlers.post('/api/sites/{siteId}/domain'`)
+    const block = routes.slice(i, routes.indexOf('\nhandlers.', i + 10))
     expect(block).toContain('SET custom_domain = ?, custom_domain_verified_at = NULL')
   })
 
   test('a hostname claimed by another site is refused, not stolen', () => {
     // Two sites on one hostname interleave their data with no way to separate it
     // afterwards, so this cannot be resolved after the fact.
-    const i = routes.indexOf(`route.post('/api/sites/{siteId}/domain'`)
-    const block = routes.slice(i, routes.indexOf('\nroute.', i + 10))
+    const i = routes.indexOf(`handlers.post('/api/sites/{siteId}/domain'`)
+    const block = routes.slice(i, routes.indexOf('\nhandlers.', i + 10))
     expect(block).toContain('already in use by another site')
     expect(block).toContain('409')
   })
 
   test('verification only marks success after the DNS check passes', () => {
-    const i = routes.indexOf(`route.post('/api/sites/{siteId}/domain/verify'`)
+    const i = routes.indexOf(`handlers.post('/api/sites/{siteId}/domain/verify'`)
     expect(i).toBeGreaterThan(-1)
-    const block = routes.slice(i, routes.indexOf('\nroute.', i + 10))
+    const block = routes.slice(i, routes.indexOf('\nhandlers.', i + 10))
     const checked = block.indexOf('await verifyDomainDns')
     const marked = block.indexOf('SET custom_domain_verified_at = ?')
     expect(checked).toBeGreaterThan(-1)
@@ -145,15 +145,15 @@ describe('the wiring a later edit could quietly loosen', () => {
 
   test('writing a domain requires admin, reading needs only viewer', () => {
     const gates: Array<[string, string]> = [
-      [`route.get('/api/sites/{siteId}/domain'`, 'viewer'],
-      [`route.post('/api/sites/{siteId}/domain'`, 'admin'],
-      [`route.post('/api/sites/{siteId}/domain/verify'`, 'admin'],
-      [`route.delete('/api/sites/{siteId}/domain'`, 'admin'],
+      [`handlers.get('/api/sites/{siteId}/domain'`, 'viewer'],
+      [`handlers.post('/api/sites/{siteId}/domain'`, 'admin'],
+      [`handlers.post('/api/sites/{siteId}/domain/verify'`, 'admin'],
+      [`handlers.delete('/api/sites/{siteId}/domain'`, 'admin'],
     ]
     for (const [path, rank] of gates) {
       const i = routes.indexOf(path)
       expect(i, `${path} is missing`).toBeGreaterThan(-1)
-      const block = routes.slice(i, routes.indexOf('\nroute.', i + 10))
+      const block = routes.slice(i, routes.indexOf('\nhandlers.', i + 10))
       expect(block, path).toContain(`requireSiteRole(request, siteId, '${rank}')`)
     }
   })

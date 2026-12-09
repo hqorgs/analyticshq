@@ -51,7 +51,7 @@ describe('cleanReferrer strips identifiers', () => {
 })
 
 describe('guardrail: the ingest stores a cleaned referrer', () => {
-  const analytics = readFileSync(join(import.meta.dir, '../../routes/analytics.ts'), 'utf8')
+  const analytics = readFileSync(join(import.meta.dir, '../../app/Analytics/http.ts'), 'utf8')
 
   test('referrer columns are populated via cleanReferrer, never the raw clipper', () => {
     expect(analytics).toContain('referrer: cleanReferrer(body.r)')

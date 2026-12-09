@@ -95,7 +95,7 @@ describe('the stream', () => {
 
 describe('the wiring', () => {
   const hub = read('app/Analytics/realtime.ts')
-  const routes = read('routes/analytics.ts')
+  const routes = read('app/Analytics/http.ts')
   const view = read('resources/views/dashboard.stx')
 
   test('one grouped query per chunk of sites, not one per viewer', () => {
@@ -164,7 +164,7 @@ describe('map points', () => {
     // Coordinates exist only for drawing places. geo.ts and the /collect path
     // must never import them.
     expect(read('app/Analytics/geo.ts')).not.toMatch(/from '[^']*city-points'/)
-    expect(read('routes/analytics.ts')).not.toMatch(/from '[^']*city-points'/)
+    expect(read('app/Analytics/http.ts')).not.toMatch(/from '[^']*city-points'/)
     expect(read('app/Analytics/realtime.ts')).toContain(`import { pointOf } from './city-points'`)
   })
 

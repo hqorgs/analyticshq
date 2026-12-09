@@ -387,24 +387,24 @@ describe('the two importers stay one implementation', () => {
   })
 
   test('the HTTP endpoint uses it too', () => {
-    const src = code('routes/analytics.ts')
+    const src = code('app/Analytics/http.ts')
     expect(src).toContain('synthesizeRecord')
   })
 
   test('the endpoint is owner-gated', () => {
     // It writes history and --replace deletes a prior import; viewer or admin is
     // not enough.
-    const src = code('routes/analytics.ts')
-    const route = src.slice(src.indexOf(`route.post('/api/sites/{siteId}/import/ga4'`))
+    const src = code('app/Analytics/http.ts')
+    const route = src.slice(src.indexOf(`handlers.post('/api/sites/{siteId}/import/ga4'`))
     expect(route.slice(0, 400)).toContain('requireSiteOwner')
   })
 
   test('the endpoint never stores the key', () => {
     // The one thing that must stay true. If a future change wants to remember
     // the connection, that is a stored Google credential and its own decision.
-    const src = code('routes/analytics.ts')
-    const start = src.indexOf(`route.post('/api/sites/{siteId}/import/ga4'`)
-    const route = src.slice(start, src.indexOf('route.', start + 10))
+    const src = code('app/Analytics/http.ts')
+    const start = src.indexOf(`handlers.post('/api/sites/{siteId}/import/ga4'`)
+    const route = src.slice(start, src.indexOf('handlers.', start + 10))
     expect(route).not.toMatch(/INSERT INTO sites|UPDATE sites|settings\s*=/)
     expect(route).not.toContain('console.log')
   })
@@ -413,8 +413,8 @@ describe('the two importers stay one implementation', () => {
     // Pinned as a call, not as a mention of the word "capped" — a grep for that
     // stays green when the branch has been disabled, which is exactly how this
     // test was vacuous on the first pass.
-    const src = code('routes/analytics.ts')
-    const route = src.slice(src.indexOf(`route.post('/api/sites/{siteId}/import/ga4'`))
+    const src = code('app/Analytics/http.ts')
+    const route = src.slice(src.indexOf(`handlers.post('/api/sites/{siteId}/import/ga4'`))
     expect(route).toContain('importWarnings({')
     expect(route).toContain('warnings,')
   })

@@ -202,10 +202,12 @@ describe('the approve step', () => {
 
   test('the route answers the code to the CLI and refuses an approval without it', () => {
     const routes = read('routes/hq.ts')
-    expect(routes).toContain('confirmCode: body.confirmCode ?? await confirmationCode(body.code)')
-    expect(routes).toContain('confirmationMatches(code, request.jsonBody?.confirm)')
+    const startAction = read('app/Actions/Hq/StartConnectAction.ts')
+    const approveAction = read('app/Actions/Hq/ApproveConnectAction.ts')
+    expect(startAction).toContain('confirmCode: body.confirmCode ?? await confirmationCode(body.code)')
+    expect(approveAction).toContain('confirmationMatches(code, req.jsonBody?.confirm)')
     // The check sits before the approval, and the route needs a session.
-    expect(routes.indexOf('confirmationMatches(code')).toBeLessThan(routes.indexOf('hq.approveConnect(code'))
+    expect(approveAction.indexOf('confirmationMatches(code')).toBeLessThan(approveAction.indexOf('hq.approveConnect(code'))
     expect(routes).toMatch(/\/api\/cli\/connect\/\{code\}\/approve[\s\S]*\.middleware\('auth'\)/)
   })
 

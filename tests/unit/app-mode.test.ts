@@ -476,7 +476,7 @@ describe('suppression still applies to app data', () => {
   })
 
   test('no report was given a way around the floor, and no new dimension was added', () => {
-    const routes = read('routes/analytics.ts')
+    const routes = read('app/Analytics/http.ts')
     // App data reaches the reports through the existing columns only, so every
     // report that shows it already runs suppressedResponse.
     expect(Object.keys(FILTER_COLUMNS).filter(k => /app|install|version/i.test(k))).toEqual([])
@@ -489,9 +489,9 @@ describe('suppression still applies to app data', () => {
 })
 
 describe('the wiring', () => {
-  const routes = read('routes/analytics.ts')
+  const routes = read('app/Analytics/http.ts')
   const code = routes.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
-  const handler = code.slice(code.indexOf('export async function collect('), code.indexOf(`route.post('/collect'`))
+  const handler = code.slice(code.indexOf('export async function collect('), code.indexOf(`handlers.post('/collect'`))
 
   test('the app branch is decided before the bot filter, which is otherwise untouched', () => {
     const declared = handler.indexOf('if (declaresApp(body)) {')

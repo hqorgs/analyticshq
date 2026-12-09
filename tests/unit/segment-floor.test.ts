@@ -93,7 +93,7 @@ describe('the configured default', () => {
 })
 
 describe('the wiring a later edit could quietly loosen', () => {
-  const routes = code('routes/analytics.ts')
+  const routes = code('app/Analytics/http.ts')
 
   test('every filtered report endpoint consults the floor', () => {
     // Five aggregate reports read filters; all five must check. One that does
@@ -107,8 +107,8 @@ describe('the wiring a later edit could quietly loosen', () => {
     const guards = (routes.match(/suppressedResponse\(siteId, from, to, flt\)/g) ?? []).length
     expect(reads).toBe(6)
     expect(guards).toBe(reads - 1)
-    const i = routes.indexOf(`route.get('/api/sites/{siteId}/visitors'`)
-    const block = routes.slice(i, routes.indexOf('\nroute.', i + 10))
+    const i = routes.indexOf(`handlers.get('/api/sites/{siteId}/visitors'`)
+    const block = routes.slice(i, routes.indexOf('\nhandlers.', i + 10))
     expect(block).toContain('readFiltersWithSegment(request, siteId)')
     expect(block).toContain('timelinesEnabled(')
   })
@@ -181,7 +181,7 @@ describe('a per-site floor', () => {
   })
 
   test('the withholding check reads the site\'s floor', () => {
-    const routes = read('routes/analytics.ts')
+    const routes = read('app/Analytics/http.ts')
     const i = routes.indexOf('async function suppressedResponse')
     const block = routes.slice(i, routes.indexOf('\n}', i))
     expect(block).toContain('const minimum = await minSegmentSizeFor(String(siteId))')
@@ -190,7 +190,7 @@ describe('a per-site floor', () => {
   test('no endpoint writes the override', () => {
     // Only scripts/account.ts --segment-size sets it. An owner lowering the floor
     // that protects their own visitors is not a dashboard setting.
-    const routes = read('routes/analytics.ts')
+    const routes = read('app/Analytics/http.ts')
     expect(routes).not.toContain('min_segment_size')
     expect(routes).not.toContain('SITE_FLOOR_KEY')
     expect(read('scripts/account.ts')).toContain('settings[SITE_FLOOR_KEY] = Number(size)')

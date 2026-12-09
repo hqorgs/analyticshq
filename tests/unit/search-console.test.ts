@@ -75,9 +75,9 @@ describe('the Google dependency #25 was blocked on', () => {
     // It is used for one token exchange and dropped. An import endpoint that
     // persisted a key to the database would be holding a credential to somebody
     // else's Google property indefinitely.
-    const route = code('routes/analytics.ts')
-    const endpoint = route.slice(route.indexOf(`route.post('/api/sites/{siteId}/import/search-console'`))
-    const block = endpoint.slice(0, endpoint.indexOf('}).middleware'))
+    const route = code('app/Analytics/http.ts')
+    const endpoint = route.slice(route.indexOf(`handlers.post('/api/sites/{siteId}/import/search-console'`))
+    const block = endpoint.slice(0, endpoint.indexOf('\nhandlers.', 10))
     expect(block).not.toMatch(/INSERT INTO sites/i)
     expect(block).not.toMatch(/UPDATE\s+sites/i)
     expect(block).not.toContain('console.log')
@@ -370,15 +370,15 @@ describe('the API request', () => {
 })
 
 describe('the read endpoint', () => {
-  const src = code('routes/analytics.ts')
+  const src = code('app/Analytics/http.ts')
 
   test('is viewer-gated like every other report', () => {
-    const route = src.slice(src.indexOf(`route.get('/api/sites/{siteId}/search'`))
+    const route = src.slice(src.indexOf(`handlers.get('/api/sites/{siteId}/search'`))
     expect(route.slice(0, 400)).toContain(`requireSiteRole(request, siteId, 'viewer')`)
   })
 
   test('importing requires the owner, since it takes a credential', () => {
-    const route = src.slice(src.indexOf(`route.post('/api/sites/{siteId}/import/search-console'`))
+    const route = src.slice(src.indexOf(`handlers.post('/api/sites/{siteId}/import/search-console'`))
     expect(route.slice(0, 400)).toContain('requireSiteOwner(request, siteId)')
   })
 
@@ -386,12 +386,9 @@ describe('the read endpoint', () => {
     // Storing it means two sources for one number that disagree after a partial
     // import, with no way to tell which is right.
     // No query selects a ctr column...
-    const queries = src.slice(src.indexOf(`route.get('/api/sites/{siteId}/search'`))
-    expect(queries.slice(0, queries.indexOf('}).middleware'))).not.toMatch(/SELECT[^;]*\bctr\b/i)
-    // ...and the helpers that shape the response derive it. They sit BELOW the
-    // route, which an earlier version of this test sliced away and so asserted
-    // against a region that could never contain the thing it looked for.
-    const helper = src.slice(src.indexOf('function searchRow('), src.indexOf('route.options(' + JSON.stringify('/api/sites/{siteId}/import/search-console').slice(1, -1)))
+    const queries = src.slice(src.indexOf(`handlers.get('/api/sites/{siteId}/search'`))
+    expect(queries.slice(0, queries.indexOf('\n})\n'))).not.toMatch(/SELECT[^;]*\bctr\b/i)
+    const helper = src.slice(src.indexOf('function searchRow('), src.indexOf(`handlers.post('/api/sites/{siteId}/import/search-console'`))
     expect(helper).toContain('clicks / impressions')
     expect(helper).toContain('impressions > 0')
   })
@@ -399,7 +396,7 @@ describe('the read endpoint', () => {
   test('average position is impression-weighted, not a plain average', () => {
     // A plain AVG treats a query with 2 impressions like one with 20,000 and
     // reports a rank nobody held.
-    const route = src.slice(src.indexOf(`route.get('/api/sites/{siteId}/search'`))
+    const route = src.slice(src.indexOf(`handlers.get('/api/sites/{siteId}/search'`))
     expect(route.slice(0, 2500)).toContain('SUM(position * impressions) / NULLIF(SUM(impressions), 0)')
     expect(route.slice(0, 2500)).not.toMatch(/AVG\(position\)/i)
   })
@@ -407,14 +404,14 @@ describe('the read endpoint', () => {
   test('the date bounds are sliced to a day', () => {
     // `date` is YYYY-MM-DD and the window helper yields ISO timestamps.
     // Comparing them directly drops the last day of every range.
-    const route = src.slice(src.indexOf(`route.get('/api/sites/{siteId}/search'`))
+    const route = src.slice(src.indexOf(`handlers.get('/api/sites/{siteId}/search'`))
     expect(route.slice(0, 1200)).toContain(`String(from).slice(0, 10)`)
     expect(route.slice(0, 1200)).toContain(`String(to).slice(0, 10)`)
   })
 })
 
 describe('the table sits outside the erasure path, deliberately', () => {
-  const route = code('routes/analytics.ts')
+  const route = code('app/Analytics/http.ts')
 
   test('search_queries is not in the visitor erasure list', () => {
     // "Delete everything about this visitor" cannot reach rows that were never

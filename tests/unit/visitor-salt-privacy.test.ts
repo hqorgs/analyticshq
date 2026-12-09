@@ -95,7 +95,7 @@ describe('salt lifecycle (#9)', () => {
 
 describe('DNT / GPC are honored (#8)', () => {
   const tracker = readFileSync(join(ROOT, 'public/script.js'), 'utf8')
-  const routes = readFileSync(join(ROOT, 'routes/analytics.ts'), 'utf8')
+  const routes = readFileSync(join(ROOT, 'app/Analytics/http.ts'), 'utf8')
 
   test('the tracker checks doNotTrack and globalPrivacyControl', () => {
     expect(tracker).toContain('doNotTrack')

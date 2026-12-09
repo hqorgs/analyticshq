@@ -267,13 +267,13 @@ describe('the access decision', () => {
 })
 
 describe('the endpoint', () => {
-  const src = code('routes/analytics.ts')
+  const src = code('app/Analytics/http.ts')
   // Bounded on a CODE anchor. An earlier version ended the slice at the
   // "// Saved segments" comment — which code() strips, so indexOf returned -1,
   // the region silently became the rest of the file, and the assertions below
   // were reading other routes.
   const regionEnd = src.indexOf('function validateSegmentFilters')
-  const regionStart = src.indexOf(`route.get('/api/connect/{siteId}/fields'`)
+  const regionStart = src.indexOf(`handlers.get('/api/connect/{siteId}/fields'`)
   const region = src.slice(regionStart, regionEnd)
 
   test('is gated on the share token', () => {
@@ -284,7 +284,7 @@ describe('the endpoint', () => {
     // A BI tool cannot hold a one-hour bearer token. Asserted so that adding
     // `.middleware('auth')` here — which would look like hardening — fails
     // loudly instead of silently breaking every connected report.
-    const report = region.slice(region.indexOf(`route.get('/api/connect/{siteId}/report'`))
+    const report = region.slice(region.indexOf(`handlers.get('/api/connect/{siteId}/report'`))
     expect(report).not.toContain(`.middleware('auth')`)
   })
 

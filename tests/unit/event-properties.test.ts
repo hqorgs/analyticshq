@@ -58,7 +58,7 @@ describe('event property storage', () => {
   })
 
   test('the collector uses the bounded serializer without URL clipping', () => {
-    const source = readFileSync(join(root, 'routes/analytics.ts'), 'utf8')
+    const source = readFileSync(join(root, 'app/Analytics/http.ts'), 'utf8')
 
     // App events add app_version and os first; a web beacon's properties go in as sent.
     expect(source).toContain('serializeEventProperties(event, app ? withAppProperties(body.p, app.client) : body.p)')

@@ -263,7 +263,7 @@ describe('the city disclosure floor', () => {
 })
 
 describe('the schema, the ingest and the dashboard are wired to it', () => {
-  const routes = read('routes/analytics.ts')
+  const routes = read('app/Analytics/http.ts')
   const view = read('resources/views/dashboard.stx')
 
   test('the migration is idempotent and backfills nothing', () => {
@@ -287,7 +287,8 @@ describe('the schema, the ingest and the dashboard are wired to it', () => {
   })
 
   test('the endpoint and the filter exist', () => {
-    expect(routes).toContain("topDimension('/api/sites/{siteId}/cities', 'city', 'cities', { floorRows: true })")
+    const routeTable = read('routes/analytics.ts')
+    expect(routeTable).toContain("route.get('/api/sites/{siteId}/cities', topDimensionAction('city', 'cities', { floorRows: true })).middleware('auth')")
     expect(read('app/Analytics/filters.ts')).toContain("city: 'city'")
     expect(routes).toContain('geoCity: geoHasCities()')
   })

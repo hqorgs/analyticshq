@@ -117,7 +117,7 @@ describe('the plan catalogue', () => {
     const entitlements = code('app/Analytics/entitlements.ts')
     expect(entitlements).toContain('features: PLAN_FEATURES[plan]!')
     expect(entitlements).toContain('features: SELF_HOSTED_FEATURES')
-    expect(code('routes/analytics.ts')).toContain('if (features[feature] === true)')
+    expect(code('app/Analytics/http.ts')).toContain('if (features[feature] === true)')
   })
 
   test('isUnlimited is true only for a genuinely unbounded value', () => {

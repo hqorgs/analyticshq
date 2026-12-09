@@ -21,7 +21,7 @@ import { join } from 'node:path'
 
 const ROOT = join(import.meta.dir, '../..')
 const tracker = readFileSync(join(ROOT, 'public/script.js'), 'utf8')
-const routes = readFileSync(join(ROOT, 'routes/analytics.ts'), 'utf8')
+const routes = readFileSync(join(ROOT, 'app/Analytics/http.ts'), 'utf8')
 const model = readFileSync(join(ROOT, 'app/Models/PageView.ts'), 'utf8')
 
 /** Strip comments — every one of these fields is *named* in a comment explaining its removal. */
