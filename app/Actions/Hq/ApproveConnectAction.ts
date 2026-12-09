@@ -1,6 +1,7 @@
 import type { RouterRequest } from './shared'
 import { Action } from '@stacksjs/actions/runtime'
 import { confirmationMatches } from '@stacksjs/hq/service'
+import { log } from '@stacksjs/logging'
 import { rateLimit } from '../../Hq/limits'
 import { hq } from '../../Hq/service'
 import { sameOrigin } from '../../Support/origin'
@@ -60,7 +61,7 @@ export default new Action({
       return json({ ok: true, project: result.project })
     }
     catch (error) {
-      console.error('[hq] could not approve connect:', error instanceof Error ? error.message : error)
+      log.error(`[hq] could not approve connect: ${error instanceof Error ? error.message : String(error)}`)
       return json({ error: 'Could not approve the connection. Please try again.' }, 500)
     }
   },
