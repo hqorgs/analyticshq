@@ -8,6 +8,7 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { authCookieName } from '@stacksjs/auth/cookie'
 import { sessionFrom } from '../../app/Support/session'
 
 const ROOT = join(import.meta.dir, '../..')
@@ -18,6 +19,14 @@ describe('sessionFrom', () => {
     expect(await sessionFrom({})).toEqual({ check: false, user: null })
     expect(await sessionFrom(null)).toEqual({ check: false, user: null })
     expect(await sessionFrom({ 'auth-token': '' })).toEqual({ check: false, user: null })
+  })
+
+  // Sign-in is the framework's, so the cookie is read under the framework's
+  // own name for it and never under a second spelling kept here.
+  test('reads the cookie under the name the framework writes it under', async () => {
+    expect(authCookieName()).toBe('auth-token')
+    expect(read('app/Support/session.ts')).toContain('cookies?.[authCookieName()]')
+    expect(await sessionFrom({ 'some-other-cookie': 'a'.repeat(80) })).toEqual({ check: false, user: null })
   })
 
   test('exposes the name and email and nothing else', () => {
