@@ -56,7 +56,7 @@ import {
   randomId,
   referrerSource,
 } from './tracking'
-import { cityFromIp, countryFromIp, geoPermits, regionFromIp } from './geo'
+import { cityFromIp, geoPermits, regionFromIp } from './geo'
 import { minSegmentSizeFor } from './segment-floor'
 import { tzCookie, validTimeZone } from '../Support/timezone'
 import { listVisitors, timelinesEnabled, VISITOR_LIST_LIMIT, visitorTimeline } from './visitors'
