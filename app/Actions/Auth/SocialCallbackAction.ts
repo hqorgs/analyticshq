@@ -1,8 +1,7 @@
 import type { RequestInstance } from '@stacksjs/types'
 import { createHmac } from 'node:crypto'
 import { Action } from '@stacksjs/actions'
-import { Auth, register } from '@stacksjs/auth'
-import { authCookie } from '@stacksjs/auth/cookie'
+import { Auth, authCookieForBrowserSession, register } from '@stacksjs/auth'
 import { db } from '@stacksjs/database'
 import { response } from '@stacksjs/router'
 import { isSocialProvider, socialConfigured, socialDriver, verifyState } from '../../Support/social'
@@ -88,15 +87,16 @@ export default new Action({
       return fail('We could not sign you in.')
 
     // Uniform HQ auth: mirror the issued bearer into the HttpOnly `auth-token`
-    // cookie the SSR dashboard authenticates from (buildAuthCookie), then land
-    // on /dashboard as a normal navigation so the server reads the fresh cookie.
+    // cookie the SSR dashboard authenticates from, written by the framework from
+    // config/auth.ts exactly as a password sign-in writes it, then land on
+    // /dashboard as a normal navigation so the server reads the fresh cookie.
     // No localStorage, no bearer in the response, no `?token=` in the URL. The
     // baseline session tier applies - the OAuth path has no "remember me" box.
     return new Response(null, {
       status: 302,
       headers: {
         'Location': '/dashboard',
-        'Set-Cookie': authCookie(result.token, result.expiresIn ? { maxAge: result.expiresIn } : undefined),
+        'Set-Cookie': authCookieForBrowserSession(result.token, result.expiresIn),
       },
     })
   },

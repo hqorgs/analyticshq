@@ -1,14 +1,22 @@
 import { route } from '@stacksjs/router'
 
 /**
- * Auth endpoints, re-registered at the root with `.skipCsrf()`.
+ * Signing in and signing up, at the root with `.skipCsrf()`.
  *
- * These use the framework's default Auth actions (resolved by string), but the
- * defaults are CSRF-gated — which blocks the same-origin `fetch()` from the
- * login/register pages. Token auth is CSRF-immune (bearer tokens aren't sent
- * automatically by the browser the way cookies are), so skipping CSRF here is
- * safe; the rate limits are kept. User route files load before the framework
- * defaults, so these win on the duplicate method+path.
+ * Every action named here is the framework's own, resolved by string from
+ * @stacksjs/defaults: this app keeps no copy of LoginAction, RegisterAction,
+ * VerifyTwoFactorLoginAction or LogoutAction. What they issue is decided in
+ * config/auth.ts: `browserSession` (a week, or 30 days with "keep me signed
+ * in") and `cookie` (the HttpOnly `auth-token` cookie a server-rendered page
+ * identifies the caller from). There is no refresh exchange: the cookie IS the
+ * session.
+ *
+ * `.skipCsrf()` because the same-origin `fetch()` the login and register pages
+ * make carries no CSRF token; the cookie is `SameSite=Lax`, which is what
+ * guards these posts against cross-site abuse. The rate limits are kept, and
+ * they are the point: this is the unauthenticated surface that touches the
+ * user table. User route files load before the framework defaults, so these
+ * win on the duplicate method and path.
  */
 route.post('/login', 'Actions/Auth/LoginAction').skipCsrf().rateLimit(5, 'minute')
 // `honeypot:strict`: the page sends the trap and timing fields (register.stx),
