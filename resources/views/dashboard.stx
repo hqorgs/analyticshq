@@ -2499,8 +2499,8 @@ function copyShare() {
     shareCopied.set(true)
     shareCopiedReset.start()
   }
-  if (window.navigator.clipboard && window.navigator.clipboard.writeText)
-    window.navigator.clipboard.writeText(text).then(done, () => {})
+  if (navigator.clipboard && navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(done, () => {})
   else
     done()
 }
@@ -4198,7 +4198,7 @@ onMount(() => {
         const base = host.getAttribute('data-filter-base') || '?'
         const q = new URLSearchParams(base.slice(1))
         q.set('country', code)
-        window.stx.navigate(`?${q.toString()}`)
+        navigate(`?${q.toString()}`)
       })
     }
   })
