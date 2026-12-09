@@ -33,6 +33,8 @@ export default {
   // Hidden-field trap and time-on-form checks for public forms (the
   // framework's Honeypot middleware, from @stacksjs/defaults). On POST /register.
   'honeypot': 'Honeypot',
+  // Refuses a link in the signup name (app/Middleware/SignupGuard.ts). On POST /register.
+  'signup-guard': 'SignupGuard',
   // Add more middleware aliases here
   // Note: Use ! prefix for negation (e.g., '!auth', '!env:development')
 } satisfies Middleware

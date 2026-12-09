@@ -1,9 +1,13 @@
 // Signup spam reached a sibling app: names like "Rekor 70.000 TL bonus!
 // https://bit.ly/..." registered against victims' addresses, so the welcome
 // email delivered the link. These pin the layers that stop it here: the app's
-// own name check, and the wiring that puts the framework honeypot on signup.
+// own name check, and the wiring that puts it and the framework honeypot ahead
+// of the framework's RegisterAction.
 import { describe, expect, it } from 'bun:test'
+import { HttpError } from '@stacksjs/error-handling'
+import signupGuard from '../../app/Middleware/SignupGuard'
 import { nameContainsLink } from '@stacksjs/forms/spam'
+import { LINK_IN_NAME_MESSAGE } from '../../app/Middleware/SignupGuard'
 import { createHoneypot } from '../../resources/data/honeypot'
 
 const spamNames = [
@@ -28,15 +32,34 @@ describe('signup spam', () => {
     expect(honeypot.fields()._hp).toBe('http://spam.example')
   })
 
-  it('guards POST /register and registers the middleware alias', async () => {
-    expect(await Bun.file('routes/auth.ts').text()).toContain('route.post(\'/register\', \'Actions/Auth/RegisterAction\').middleware(\'honeypot:strict\')')
-    expect(await Bun.file('app/Middleware.ts').text()).toContain('\'honeypot\': \'Honeypot\'')
+  it('guards POST /register and registers the middleware aliases', async () => {
+    expect(await Bun.file('routes/auth.ts').text()).toContain('route.post(\'/register\', \'Actions/Auth/RegisterAction\').middleware(\'honeypot:strict\').middleware(\'signup-guard\')')
+    const aliases = await Bun.file('app/Middleware.ts').text()
+    expect(aliases).toContain('\'honeypot\': \'Honeypot\'')
+    expect(aliases).toContain('\'signup-guard\': \'SignupGuard\'')
   })
 
-  it('checks the name before registering, so no welcome email goes out', async () => {
-    const action = await Bun.file('app/Actions/Auth/RegisterAction.ts').text()
-    expect(action.indexOf('nameContainsLink(name)')).toBeGreaterThan(-1)
-    expect(action.indexOf('nameContainsLink(name)')).toBeLessThan(action.indexOf('await register('))
+  // Registering is the framework's own action, so the check cannot sit inside
+  // it. As route middleware it throws before the action is reached: nothing is
+  // written and no welcome email goes out.
+  it('refuses a link in the name before the framework registers anyone', async () => {
+    expect(await Bun.file('app/Actions/Auth/RegisterAction.ts').exists()).toBe(false)
+    const asked = (name: unknown) => ({ get: (key: string) => key === 'name' ? name : undefined }) as unknown as Parameters<typeof signupGuard.handle>[0]
+
+    for (const name of spamNames) {
+      let refused: unknown
+      try {
+        await signupGuard.handle(asked(name))
+      }
+      catch (error) {
+        refused = error
+      }
+      expect(refused).toBeInstanceOf(HttpError)
+      expect((refused as HttpError).status).toBe(422)
+      expect((refused as HttpError).message).toBe(LINK_IN_NAME_MESSAGE)
+    }
+    for (const name of [...realNames, undefined, null, 42])
+      expect(await signupGuard.handle(asked(name))).toBeUndefined()
   })
 
   it('sends the trap and timing fields from the signup page', async () => {
