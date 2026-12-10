@@ -106,3 +106,6 @@ storage/framework/cache/
 # never content to commit, and `git add -A` otherwise stages one as an embedded
 # git repository.
 .claude/worktrees/
+
+# Local performance measurements
+/storage/benchmarks/

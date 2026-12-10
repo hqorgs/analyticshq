@@ -79,7 +79,10 @@
     "account:list": "bun scripts/account.ts --list",
     "account:rotate": "bun scripts/account.ts --rotate",
     "serve:validate": "bun scripts/validate-serve.ts",
-    "typecheck:app": "bun x --bun tsc --noEmit -p tsconfig.json --pretty false"
+    "typecheck:app": "bun x --bun tsc --noEmit -p tsconfig.json --pretty false",
+    "bench": "bun --no-env-file --config=scripts/performance/bunfig.toml scripts/performance/run.ts",
+    "bench:compare": "bun --no-env-file --config=scripts/performance/bunfig.toml scripts/performance/compare.ts",
+    "bench:test": "bun --no-env-file --config=scripts/performance/bunfig.toml test ./scripts/performance/compare.test.ts"
   },
   "system": {
     "bun": "^1.3.0",
