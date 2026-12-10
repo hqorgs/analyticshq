@@ -407,6 +407,6 @@ describe('the map talks to nothing but this origin', () => {
     const s = mapScript()
     expect(s).toContain('data-filter-base')
     expect(s).toMatch(/q\.set\('country',\s*code\)/)
-    expect(s).toContain('window.stx.navigate')
+    expect(s).toContain('navigate(`?${q.toString()}`)')
   })
 })
