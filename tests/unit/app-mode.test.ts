@@ -28,7 +28,7 @@ import {
   withAppProperties,
 } from '../../app/Analytics/app-mode'
 import { buildFilterSql, collectFilters, FILTER_COLUMNS, segmentPopulation, shouldSuppress } from '../../app/Analytics/filters'
-import { collect, type CollectIo, resetAppSiteCache, resetRegionSiteCache } from '../../routes/analytics'
+import { collect, type CollectIo, resetAppSiteCache, resetRegionSiteCache } from '../../app/Analytics/http'
 
 const ROOT = join(import.meta.dir, '../..')
 const read = (rel: string): string => readFileSync(join(ROOT, rel), 'utf8')
@@ -481,10 +481,11 @@ describe('suppression still applies to app data', () => {
     // report that shows it already runs suppressedResponse.
     expect(Object.keys(FILTER_COLUMNS).filter(k => /app|install|version/i.test(k))).toEqual([])
     expect(Object.keys(FILTER_COLUMNS)).toHaveLength(14)
-    const top = routes.slice(routes.indexOf('function topDimension'), routes.indexOf(`topDimension('/api/sites/{siteId}/countries'`))
+    const top = routes.slice(routes.indexOf('export async function handleTopDimension'), routes.indexOf("handlers.get('/api/sites/{siteId}/events'"))
+    const routeTable = read('routes/analytics.ts')
     expect(top).toContain('await suppressedResponse(siteId, from, to, flt)')
-    expect(routes).toContain(`topDimension('/api/sites/{siteId}/browsers', 'browser', 'browsers')`)
-    expect(routes).toContain(`topDimension('/api/sites/{siteId}/operating-systems', 'os', 'operating_systems')`)
+    expect(routeTable).toContain(`route.get('/api/sites/{siteId}/browsers', topDimensionAction('browser', 'browsers'))`)
+    expect(routeTable).toContain(`route.get('/api/sites/{siteId}/operating-systems', topDimensionAction('os', 'operating_systems'))`)
   })
 })
 

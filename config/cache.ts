@@ -1,6 +1,10 @@
 import type { CacheConfig } from '@stacksjs/types'
 import { env } from '@stacksjs/env'
 
+const driver = env.CACHE_DRIVER || 'memory'
+if (driver !== 'memory' && driver !== 'redis')
+  throw new Error('AnalyticsHQ CACHE_DRIVER must be memory or redis')
+
 /**
  * **Cache Configuration**
  *
@@ -14,7 +18,7 @@ export default {
   /**
    * The cache driver to use ('memory' | 'redis')
    */
-  driver: env.CACHE_DRIVER || 'memory',
+  driver,
 
   /**
    * Key prefix for cache namespacing

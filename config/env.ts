@@ -14,7 +14,12 @@ export default {
     default: 'Stacks',
   },
 
-  // Read by config/cache.ts, and never declared here, so it was untyped.
+  DB_VERBOSE: {
+    validation: schema.boolean(),
+    default: false,
+  },
+
+  // Read by config/cache.ts.
   CACHE_DRIVER: {
     validation: schema.enum(['memory', 'redis']),
     default: 'memory',

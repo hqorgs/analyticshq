@@ -130,7 +130,9 @@ const CORS = {
 }
 
 
-type AnalyticsHandler = (request: EnhancedRequest) => Response | Promise<Response>
+type AnalyticsRequest = Pick<EnhancedRequest, 'url' | 'headers' | 'params' | 'query' | 'jsonBody' | '_authenticatedUser'>
+
+type AnalyticsHandler = (request: AnalyticsRequest) => Response | Promise<Response>
 const ANALYTICS_HANDLERS = new Map<string, AnalyticsHandler>()
 
 const handlers = {
@@ -144,7 +146,7 @@ export function corsPreflight(): Response {
   return new Response(null, { status: 204, headers: CORS })
 }
 
-export async function handleAnalyticsRoute(key: string, request: EnhancedRequest): Promise<Response> {
+export async function handleAnalyticsRoute(key: string, request: AnalyticsRequest): Promise<Response> {
   const handler = ANALYTICS_HANDLERS.get(key)
   if (!handler)
     return new Response(JSON.stringify({ error: 'Not found' }), { status: 404, headers: { 'Content-Type': 'application/json' } })
@@ -3962,7 +3964,7 @@ handlers.get('/api/sites/{siteId}/referrers', async (request) => {
  * "Other" — the traffic still counts, and nobody can point at where it came
  * from.
  */
-export async function handleTopDimension(request: EnhancedRequest, column: string, key: string, opts: { floorRows?: boolean } = {}): Promise<Response> {
+export async function handleTopDimension(request: AnalyticsRequest, column: string, key: string, opts: { floorRows?: boolean } = {}): Promise<Response> {
     const siteId = request.params.siteId
     const denied = await requireSiteRole(request, siteId, 'viewer')
     if (denied)
