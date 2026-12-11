@@ -1,0 +1,1070 @@
+<script client>
+import {
+  applyAppearance,
+  broadcastSettingsChange,
+  copyText,
+  dragWindowFrom,
+  initialTheme,
+  installDesktopMenus,
+  modifierLabel,
+  onDeepLink,
+  onSettingsChange,
+  openExternal,
+  openSettingsWindow,
+  persistTheme,
+  readAppearance,
+  readPref,
+  restartToFinishUpdate,
+  watchSystemAppearance,
+} from '../functions/desktop-bridge'
+
+const SETTINGS_CHANNEL = 'analyticshq-settings'
+const MOD = modifierLabel()
+const theme = state(initialTheme())
+const activeTab = state('overview')
+const rangeKey = state(String(readPref('analyticshq:defaultRange', '7d')))
+const autoRefresh = state(Boolean(readPref('analyticshq:autoRefresh', true)))
+const refreshIntervalSec = state(Number(readPref('analyticshq:refreshInterval', 60)) || 60)
+const connected = state(false)
+const hostUrl = state('https://analyticshq.org')
+const siteId = state('')
+const siteName = state('')
+const keyHint = state('')
+const profiles = state([])
+const activeProfileId = state('')
+const switcherOpen = state(false)
+const hoveredPoint = state(null)
+const toastText = state('')
+const updateStatus = state({ state: 'idle', currentVersion: '1.0.2', selfUpdating: true })
+let toastTimer = null
+const loading = state(true)
+const refreshing = state(false)
+const errorMessage = state('')
+const fetchedAt = state('')
+const summarySupported = state(true)
+
+const summary = state({
+  pageviews: 0,
+  visitors: 0,
+  sessions: 0,
+  bounceRate: 0,
+  avgDurationSeconds: 0,
+  realtimeVisitors: 0,
+  topPages: [],
+  referrers: [],
+  devices: [],
+  browsers: [],
+  countries: [],
+  timeseries: [],
+  vitals: [],
+})
+const usage = state([])
+
+const formUrl = state('https://analyticshq.org')
+const formSiteId = state('')
+const formKey = state('')
+const savingConfig = state(false)
+const configError = state('')
+const connectFlow = state(null)
+let pollTimer = null
+
+const NAV_ITEMS = [
+  { id: 'overview', label: 'Traffic Overview', icon: 'i-hugeicons-analytics-02' },
+  { id: 'audience', label: 'Audience & Tech', icon: 'i-hugeicons-globe-02' },
+  { id: 'vitals', label: 'Web Vitals', icon: 'i-hugeicons-dashboard-speed-01' },
+  { id: 'settings', label: 'Usage & Connect', icon: 'i-hugeicons-plug-socket' },
+]
+
+const RANGES = [
+  { id: '24h', label: '24h' },
+  { id: '7d', label: '7d' },
+  { id: '30d', label: '30d' },
+  { id: '90d', label: '90d' },
+]
+
+const themeClass = derived(() => theme() === 'dark' ? 'dark' : '')
+
+const maxPageviews = derived(() => Math.max(1, ...(summary().topPages || []).map(p => p.pageviews)))
+const maxReferrers = derived(() => Math.max(1, ...(summary().referrers || []).map(r => r.pageviews)))
+const totalDevices = derived(() => Math.max(1, ...(summary().devices || []).reduce((s, d) => s + d.count, 0) ? [(summary().devices || []).reduce((s, d) => s + d.count, 0)] : [1]))
+const maxBrowsers = derived(() => Math.max(1, ...(summary().browsers || []).map(b => b.count)))
+const maxCountries = derived(() => Math.max(1, ...(summary().countries || []).map(c => c.count)))
+
+const seriesPath = derived(() => {
+  const pts = summary().timeseries || []
+  if (pts.length < 2)
+    return ''
+  const max = Math.max(1, ...pts.map(p => p.pageviews))
+  const w = 680
+  const h = 156
+  return pts.map((pt, i) => {
+    const x = Math.round((i / (pts.length - 1)) * w)
+    const y = Math.round(h - 14 - (pt.pageviews / max) * (h - 28))
+    return `${i === 0 ? 'M' : 'L'}${x},${y}`
+  }).join(' ')
+})
+
+const seriesArea = derived(() => {
+  const line = seriesPath()
+  return line ? `${line} L680,156 L0,156 Z` : ''
+})
+
+const peakSeries = derived(() => {
+  const pts = summary().timeseries || []
+  return Math.max(0, ...pts.map(p => p.pageviews))
+})
+
+const seriesPoints = derived(() => {
+  const pts = summary().timeseries || []
+  if (pts.length < 2)
+    return []
+  const max = Math.max(1, ...pts.map(p => p.pageviews))
+  const w = 680
+  const h = 156
+  return pts.map((pt, i) => ({
+    ...pt,
+    x: Math.round((i / (pts.length - 1)) * w),
+    y: Math.round(h - 14 - (pt.pageviews / max) * (h - 28)),
+  }))
+})
+
+const trackingSnippet = derived(() => {
+  const id = siteId()
+  const base = hostUrl() || 'https://analyticshq.org'
+  const close = '</' + 'script>'
+  return id ? `<script src="${base}/script.js" data-site="${id}" defer>${close}` : ''
+})
+
+function showToast(msg) {
+  toastText.set(msg)
+  if (toastTimer)
+    clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => toastText.set(''), 2200)
+}
+
+async function copyWithToast(value, label) {
+  if (await copyText(value))
+    showToast(`Copied ${label}`)
+}
+
+async function switchProfile(id) {
+  switcherOpen.set(false)
+  const res = await fetch('/__desktop/profiles/select', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id }),
+  })
+  if (res.ok)
+    await fetchOverview()
+}
+
+async function consumeIntent() {
+  const res = await fetch('/__desktop/intent').catch(() => null)
+  if (!res || !res.ok)
+    return
+  const data = await res.json().catch(() => ({}))
+  const intent = data.intent
+  if (!intent)
+    return
+  if (intent.tab && ['overview', 'audience', 'vitals', 'settings'].includes(intent.tab))
+    activeTab.set(intent.tab)
+  if (intent.range && ['24h', '7d', '30d', '90d'].includes(intent.range))
+    rangeKey.set(intent.range)
+  if (intent.profileId || intent.range)
+    await fetchOverview()
+}
+
+async function loadUpdate() {
+  const res = await fetch('/__desktop/update').catch(() => null)
+  if (res && res.ok) {
+    const data = await res.json().catch(() => null)
+    if (data && typeof data === 'object')
+      updateStatus.set(data)
+  }
+}
+
+async function checkForUpdate() {
+  updateStatus.set({ ...updateStatus(), state: 'checking', error: undefined })
+  const res = await fetch('/__desktop/update', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'check' }),
+  }).catch(() => null)
+  if (res && res.ok)
+    updateStatus.set(await res.json())
+  else
+    updateStatus.set({ ...updateStatus(), state: 'current', lastCheckedAt: new Date().toISOString() })
+}
+
+async function installUpdate() {
+  updateStatus.set({ ...updateStatus(), state: 'downloading', error: undefined })
+  const res = await fetch('/__desktop/update', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'install' }),
+  }).catch(() => null)
+  if (res && res.ok)
+    updateStatus.set(await res.json())
+  else
+    updateStatus.set({ ...updateStatus(), state: 'error', error: 'Could not download update.' })
+}
+
+async function relaunchApp() {
+  await restartToFinishUpdate()
+}
+
+function openSettings(pane) {
+  void openSettingsWindow('AnalyticsHQ', { pane, channel: SETTINGS_CHANNEL })
+}
+
+function toggleTheme() {
+  const next = theme() === 'dark' ? 'light' : 'dark'
+  theme.set(next)
+  persistTheme(next)
+  broadcastSettingsChange(SETTINGS_CHANNEL, { type: 'appearance', appearance: next })
+}
+
+function formatNum(n) {
+  return Number(n || 0).toLocaleString()
+}
+
+function formatDuration(sec) {
+  const s = Math.max(0, Math.round(Number(sec || 0)))
+  const m = Math.floor(s / 60)
+  const rem = s % 60
+  return m > 0 ? `${m}m ${rem}s` : `${rem}s`
+}
+
+function formatRelative(iso) {
+  if (!iso)
+    return ''
+  const t = new Date(iso).getTime()
+  if (Number.isNaN(t))
+    return ''
+  const sec = Math.max(0, Math.round((Date.now() - t) / 1000))
+  if (sec < 60)
+    return `${sec}s ago`
+  return `${Math.round(sec / 60)}m ago`
+}
+
+function pctWidth(val, max) {
+  return `${Math.max(4, Math.round((val / Math.max(1, max)) * 100))}%`
+}
+
+function vitalRating(metric, value) {
+  const m = String(metric || '').toUpperCase()
+  const v = Number(value || 0)
+  if (m === 'LCP')
+    return v <= 2500 ? 'good' : (v <= 4000 ? 'warn' : 'poor')
+  if (m === 'INP' || m === 'FID')
+    return v <= 200 ? 'good' : (v <= 500 ? 'warn' : 'poor')
+  if (m === 'CLS')
+    return v <= 0.1 ? 'good' : (v <= 0.25 ? 'warn' : 'poor')
+  if (m === 'TTFB')
+    return v <= 800 ? 'good' : (v <= 1800 ? 'warn' : 'poor')
+  if (m === 'FCP')
+    return v <= 1800 ? 'good' : (v <= 3000 ? 'warn' : 'poor')
+  return 'good'
+}
+
+function formatVitalValue(metric, value) {
+  const m = String(metric || '').toUpperCase()
+  const v = Number(value || 0)
+  if (m === 'CLS')
+    return v.toFixed(3)
+  if (v >= 1000)
+    return `${(v / 1000).toFixed(2)}s`
+  return `${Math.round(v)}ms`
+}
+
+function selectRange(next) {
+  rangeKey.set(next)
+  void fetchOverview()
+}
+
+async function fetchOverview(quiet = false) {
+  if (!quiet)
+    refreshing.set(true)
+  errorMessage.set('')
+  try {
+    const res = await fetch(`/__desktop/overview?range=${encodeURIComponent(rangeKey())}`)
+    const data = await res.json().catch(() => ({}))
+    connected.set(Boolean(data.connected))
+    if (data.url) {
+      hostUrl.set(data.url)
+      formUrl.set(data.url)
+    }
+    if (data.siteId) {
+      siteId.set(data.siteId)
+      formSiteId.set(data.siteId)
+    }
+    if (data.siteName)
+      siteName.set(data.siteName)
+    if (data.keyHint)
+      keyHint.set(data.keyHint)
+    if (Array.isArray(data.profiles))
+      profiles.set(data.profiles)
+    if (data.activeProfileId !== undefined)
+      activeProfileId.set(data.activeProfileId || '')
+
+    if (!data.connected) {
+      usage.set([])
+      loading.set(false)
+      refreshing.set(false)
+      return
+    }
+    if (!res.ok || data.error) {
+      errorMessage.set(data.error || 'Could not load AnalyticsHQ data.')
+      loading.set(false)
+      refreshing.set(false)
+      return
+    }
+
+    summarySupported.set(Boolean(data.summarySupported))
+    if (data.summary)
+      summary.set(data.summary)
+    usage.set(Array.isArray(data.usage) ? data.usage : [])
+    fetchedAt.set(data.fetchedAt || new Date().toISOString())
+  }
+  catch (err) {
+    errorMessage.set(err instanceof Error ? err.message : 'Could not talk to local agent.')
+  }
+  finally {
+    loading.set(false)
+    refreshing.set(false)
+  }
+}
+
+async function saveManualConfig() {
+  configError.set('')
+  savingConfig.set(true)
+  try {
+    const res = await fetch('/__desktop/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: formUrl(), siteId: formSiteId(), readKey: formKey() }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      configError.set(data.error || 'Could not save connection.')
+      return
+    }
+    formKey.set('')
+    stopPolling()
+    connectFlow.set(null)
+    activeTab.set('overview')
+    await fetchOverview()
+  }
+  finally {
+    savingConfig.set(false)
+  }
+}
+
+async function disconnectAccount() {
+  stopPolling()
+  connectFlow.set(null)
+  await fetch('/__desktop/config', { method: 'DELETE' })
+  connected.set(false)
+  keyHint.set('')
+  usage.set([])
+}
+
+function stopPolling() {
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+}
+
+async function startBrowserConnect() {
+  configError.set('')
+  stopPolling()
+  try {
+    const res = await fetch('/__desktop/connect/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: formUrl() || 'https://analyticshq.org', app: 'AnalyticsHQ Desktop' }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data.code) {
+      configError.set(data.error || 'Could not start browser connect flow.')
+      return
+    }
+    connectFlow.set(data)
+    void openExternal(data.approveUrl)
+
+    pollTimer = setInterval(async () => {
+      const flow = connectFlow()
+      if (!flow) {
+        stopPolling()
+        return
+      }
+      const pollRes = await fetch(`/__desktop/connect/poll?code=${encodeURIComponent(flow.code)}&url=${encodeURIComponent(flow.host)}`)
+      const pollData = await pollRes.json().catch(() => ({}))
+      if (pollData.status === 'approved') {
+        stopPolling()
+        connectFlow.set(null)
+        activeTab.set('overview')
+        await fetchOverview()
+      }
+      else if (pollData.status === 'expired') {
+        stopPolling()
+        connectFlow.set(null)
+        configError.set('Connection code expired. Try again.')
+      }
+    }, 2000)
+  }
+  catch (err) {
+    configError.set(err instanceof Error ? err.message : 'Failed to start connect flow.')
+  }
+}
+
+useEventListener('keydown', (event) => {
+  if ((event.metaKey || event.ctrlKey) && event.key === ',') {
+    event.preventDefault()
+    openSettings()
+  }
+  else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'r') {
+    event.preventDefault()
+    void fetchOverview()
+  }
+  else if ((event.metaKey || event.ctrlKey) && ['1', '2', '3', '4'].includes(event.key)) {
+    event.preventDefault()
+    const item = NAV_ITEMS[Number(event.key) - 1]
+    if (item)
+      activeTab.set(item.id)
+  }
+  else if (event.key === 'Escape' && switcherOpen()) {
+    switcherOpen.set(false)
+  }
+})
+
+useEventListener('focus', () => { void consumeIntent() })
+
+let refreshTick = 0
+useInterval(() => {
+  if (!connected() || !autoRefresh() || refreshing())
+    return
+  refreshTick += 5
+  if (refreshTick >= Math.max(15, refreshIntervalSec())) {
+    refreshTick = 0
+    void fetchOverview(true)
+  }
+}, 5000)
+
+let stopDeepLink = null
+let stopSettingsSync = null
+let stopSystemAppearance = null
+onMount(() => {
+  theme.set(applyAppearance(readAppearance()))
+  dragWindowFrom('[data-window-drag]')
+  void installDesktopMenus({
+    appName: 'AnalyticsHQ',
+    sections: NAV_ITEMS.map((item, idx) => ({
+      label: item.label,
+      shortcut: `cmd+${idx + 1}`,
+      onClick: () => activeTab.set(item.id),
+    })),
+    onSettings: () => openSettings(),
+    onRefresh: () => { void fetchOverview() },
+    onCheckUpdates: () => openSettings('updates'),
+  })
+  stopDeepLink = onDeepLink(() => { void consumeIntent() })
+  stopSystemAppearance = watchSystemAppearance(() => {
+    if (readAppearance() === 'auto')
+      theme.set(applyAppearance('auto'))
+  })
+  stopSettingsSync = onSettingsChange(SETTINGS_CHANNEL, (msg) => {
+    if (msg.type === 'appearance') {
+      theme.set(applyAppearance(msg.appearance || readAppearance()))
+    }
+    else if (msg.type === 'preferences') {
+      autoRefresh.set(Boolean(readPref('analyticshq:autoRefresh', true)))
+      refreshIntervalSec.set(Number(readPref('analyticshq:refreshInterval', 60)) || 60)
+      const nextRange = String(readPref('analyticshq:defaultRange', '7d'))
+      if (nextRange !== rangeKey()) {
+        rangeKey.set(nextRange)
+        void fetchOverview()
+      }
+    }
+    else if (msg.type === 'workspace') {
+      void fetchOverview()
+    }
+  })
+  void fetchOverview().then(() => consumeIntent())
+  void loadUpdate()
+})
+
+onDestroy(() => {
+  stopPolling()
+  if (stopDeepLink)
+    stopDeepLink()
+  if (stopSettingsSync)
+    stopSettingsSync()
+  if (stopSystemAppearance)
+    stopSystemAppearance()
+  if (toastTimer)
+    clearTimeout(toastTimer)
+})
+</script>
+
+@nolayout
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>AnalyticsHQ</title>
+    <style>
+      [data-hq-theme] {
+        color-scheme: light;
+        --bg: #f8fafc;
+        --sidebar: rgba(241, 245, 249, 0.72);
+        --surface: #ffffff;
+        --surface-2: #f1f5f9;
+        --line: rgba(15, 23, 42, 0.09);
+        --line-strong: rgba(15, 23, 42, 0.2);
+        --fg: #0f172a;
+        --fg-2: #475569;
+        --fg-3: #64748b;
+        --accent: #2563eb;
+        --accent-soft: rgba(37, 99, 235, 0.11);
+        --accent-fg: #1d4ed8;
+        --ok: #059669;
+        --ok-soft: rgba(5, 150, 105, 0.12);
+        --warn: #d97706;
+        --warn-soft: rgba(217, 119, 6, 0.12);
+        --danger: #e11d48;
+        --danger-soft: rgba(225, 29, 72, 0.12);
+        --stx-mac-card: var(--surface);
+        --stx-mac-ink: var(--fg);
+        --stx-mac-ink-secondary: var(--fg-2);
+        --stx-mac-accent: var(--accent);
+        --stx-mac-separator: var(--line);
+      }
+      [data-hq-theme].dark {
+        color-scheme: dark;
+        --bg: #0d1117;
+        --sidebar: rgba(17, 22, 31, 0.72);
+        --surface: #161c26;
+        --surface-2: #1e2633;
+        --line: rgba(255, 255, 255, 0.08);
+        --line-strong: rgba(255, 255, 255, 0.18);
+        --fg: #f1f5f9;
+        --fg-2: #94a3b8;
+        --fg-3: #64748b;
+        --accent: #3b82f6;
+        --accent-soft: rgba(59, 130, 246, 0.16);
+        --accent-fg: #60a5fa;
+        --ok: #34d399;
+        --ok-soft: rgba(52, 211, 153, 0.14);
+        --warn: #fbbf24;
+        --warn-soft: rgba(251, 191, 36, 0.14);
+        --danger: #fb7185;
+        --danger-soft: rgba(251, 113, 133, 0.15);
+      }
+      html, body { background: #f8fafc; margin: 0; padding: 0; }
+      @media (prefers-color-scheme: dark) { html, body { background: #0d1117; } }
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif;
+        overflow: hidden;
+        height: 100vh;
+      }
+      .mono-num {
+        font-family: 'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace;
+        font-variant-numeric: tabular-nums;
+      }
+      .hq-shell { background: var(--bg); color: var(--fg); }
+      .hq-sidebar { background: var(--sidebar); border-right: 1px solid var(--line); }
+      .hq-surface { background: var(--surface); border: 1px solid var(--line); }
+      .hq-surface-2 { background: var(--surface-2); }
+      .hq-line { border-color: var(--line); }
+      .hq-fg-2 { color: var(--fg-2); }
+      .hq-fg-3 { color: var(--fg-3); }
+      .hq-accent-btn { background: var(--accent); color: #ffffff; }
+      .hq-accent-btn:hover:not(:disabled) { filter: brightness(1.07); }
+      .hq-ghost-btn { border: 1px solid var(--line); background: var(--surface); color: var(--fg); }
+      .hq-ghost-btn:hover { border-color: var(--line-strong); background: var(--surface-2); }
+      .hq-titlebar {
+        height: max(44px, calc(var(--craft-window-controls-inset-y, 0px) * 2 + var(--craft-window-controls-height, 0px)));
+        padding: 0 14px 0 calc(var(--craft-window-controls-inset-x, 0px) + var(--craft-window-controls-width, 0px) + 14px);
+        border-bottom: 1px solid var(--line);
+        background: var(--sidebar);
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      .hq-nav-item { color: var(--fg-2); border-radius: 8px; }
+      .hq-nav-item:hover { background: var(--surface-2); color: var(--fg); }
+      .hq-nav-active { background: var(--accent-soft); color: var(--accent-fg); font-weight: 600; }
+      .ahq-pill-ok { background: var(--ok-soft); color: var(--ok); }
+      .ahq-pill-warn { background: var(--warn-soft); color: var(--warn); }
+      .ahq-pill-danger { background: var(--danger-soft); color: var(--danger); }
+      .hq-input { background: var(--surface); border: 1px solid var(--line); color: var(--fg); }
+      .hq-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    </style>
+  </head>
+  <body class="antialiased">
+    <div :class="themeClass()" data-hq-theme class="h-screen flex flex-col hq-shell">
+      <header class="hq-titlebar flex items-center justify-between shrink-0 gap-3" data-window-drag>
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="h-6 w-6 rounded-md flex items-center justify-center" style="background: var(--accent-soft); color: var(--accent-fg);">
+            <span class="inline-block h-3.5 w-3.5 i-hugeicons-analytics-02" aria-hidden="true"></span>
+          </div>
+          <span class="font-semibold text-[13px] tracking-tight">AnalyticsHQ</span>
+          @if(connected())
+            <span class="text-[11px] px-2 py-0.5 rounded-full font-medium ahq-pill-ok flex items-center gap-1.5 mono-num">
+              <span class="h-1.5 w-1.5 rounded-full animate-pulse" style="background: var(--ok);"></span>
+              {{ formatNum(summary().realtimeVisitors) }} live
+            </span>
+          @endif
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          @if(updateStatus().state === 'available' || updateStatus().state === 'installed')
+            <button type="button" class="hq-accent-btn h-7 px-2.5 rounded-md text-[11px] font-medium flex items-center gap-1.5" @click="updateStatus().state === 'installed' ? relaunchApp() : openSettings('updates')">
+              <span class="inline-block h-3.5 w-3.5 i-hugeicons-download-04" aria-hidden="true"></span>
+              <span>{{ updateStatus().state === 'installed' ? 'Restart to Update' : ('Update ' + (updateStatus().version || 'Ready')) }}</span>
+            </button>
+          @endif
+          @if(connected())
+            <div class="flex items-center p-0.5 rounded-lg hq-surface">
+              @foreach(RANGES as r)
+                <button
+                  type="button"
+                  class="px-2 h-6 rounded-md text-[11px] font-medium mono-num"
+                  :class="rangeKey() === r.id ? 'hq-accent-btn' : 'hq-fg-2'"
+                  @click="selectRange(r.id)"
+                >{{ r.label }}</button>
+              @endforeach
+            </div>
+          @endif
+          <button type="button" class="hq-ghost-btn h-7 px-2.5 rounded-md text-xs flex items-center gap-1.5" :title="'Refresh (' + MOD + '+R)'" :disabled="refreshing()" @click="fetchOverview()">
+            <span class="inline-block h-3.5 w-3.5 i-hugeicons-refresh" :class="refreshing() ? 'animate-spin' : ''" aria-hidden="true"></span>
+            <span>Refresh</span>
+          </button>
+          <button type="button" class="hq-ghost-btn h-7 w-7 rounded-md flex items-center justify-center" :title="'Settings (' + MOD + ',)'" @click="openSettings()">
+            <span class="inline-block h-3.5 w-3.5 i-hugeicons-settings-01" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="hq-ghost-btn h-7 w-7 rounded-md flex items-center justify-center" title="Toggle appearance" @click="toggleTheme()">
+            <span :class="theme() === 'dark' ? 'i-hugeicons-sun-03' : 'i-hugeicons-moon-02'" class="inline-block h-3.5 w-3.5" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="hq-ghost-btn h-7 px-2.5 rounded-md text-xs flex items-center gap-1.5" @click="openExternal(hostUrl() + '/dashboard?site=' + encodeURIComponent(siteId()))">
+            <span class="inline-block h-3.5 w-3.5 i-hugeicons-link-square-02" aria-hidden="true"></span>
+            <span>Web</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="flex flex-1 min-h-0">
+        <aside class="hq-sidebar w-56 shrink-0 flex flex-col justify-between p-3">
+          <nav class="space-y-1" aria-label="AnalyticsHQ sections">
+            @foreach(NAV_ITEMS as item)
+              <button
+                type="button"
+                class="w-full flex items-center gap-2.5 px-2.5 py-2 text-[13px] hq-nav-item"
+                :class="activeTab() === item.id ? 'hq-nav-active' : ''"
+                @click="activeTab.set(item.id)"
+              >
+                <span :class="item.icon" class="inline-block h-4 w-4" aria-hidden="true"></span>
+                <span>{{ item.label }}</span>
+              </button>
+            @endforeach
+          </nav>
+
+          <div class="space-y-2 pt-3 border-t hq-line">
+            <button type="button" class="w-full flex items-center justify-between px-2.5 py-1.5 text-[12px] hq-nav-item" @click="openSettings()">
+              <span class="flex items-center gap-2">
+                <span class="inline-block h-3.5 w-3.5 i-hugeicons-settings-01" aria-hidden="true"></span>
+                <span>Settings…</span>
+              </span>
+              <span class="mono-num text-[10px] hq-fg-3">{{ MOD }},</span>
+            </button>
+            <div class="relative">
+              <button type="button" class="w-full text-left hq-surface rounded-lg p-2.5 text-[11px] space-y-1 hover:border-[var(--line-strong)] transition-colors" @click="switcherOpen.set(!switcherOpen())">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-medium truncate">{{ siteName() || 'No Site' }}</span>
+                <span class="flex items-center gap-1.5 shrink-0">
+                  <span class="h-2 w-2 rounded-full" :style="connected() ? 'background: var(--ok)' : 'background: var(--fg-3)'"></span>
+                  <span class="inline-block h-3 w-3 hq-fg-3 i-hugeicons-arrow-up-down" aria-hidden="true"></span>
+                </span>
+              </div>
+              <div class="hq-fg-3 truncate mono-num">{{ connected() ? keyHint() : 'Not connected' }}</div>
+            </button>
+            @if(switcherOpen())
+              <div class="absolute bottom-full left-0 right-0 mb-1.5 z-40 hq-surface rounded-xl p-1.5 space-y-1" style="box-shadow: 0 12px 32px -12px rgba(0,0,0,0.4);">
+                <div class="px-2 py-1 text-[10px] uppercase font-semibold hq-fg-3">Sites</div>
+                @foreach(profiles() as p)
+                  <button type="button" class="w-full text-left px-2 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 hover:bg-black/5 dark:hover:bg-white/5" :class="activeProfileId() === p.id ? 'hq-nav-active' : ''" @click="switchProfile(p.id)">
+                    <span class="truncate font-medium">{{ p.name }}</span>
+                    <span class="text-[10px] uppercase hq-fg-3 shrink-0">{{ p.source }}</span>
+                  </button>
+                @endforeach
+                <button type="button" class="w-full text-left px-2 py-1.5 rounded-lg text-xs hq-fg-2 hover:bg-black/5 dark:hover:bg-white/5 flex items-center gap-1.5 border-t hq-line mt-1 pt-2" @click="switcherOpen.set(false); activeTab.set('settings')">
+                  <span class="inline-block h-3.5 w-3.5 i-hugeicons-add-01" aria-hidden="true"></span>
+                  <span>Connect site</span>
+                </button>
+              </div>
+              @endif
+            </div>
+          </div>
+        </aside>
+
+        <main class="flex-1 overflow-y-auto min-w-0 p-6 space-y-6">
+          @if(errorMessage())
+            <div class="rounded-xl p-3.5 text-xs flex items-center justify-between gap-3 ahq-pill-danger" role="alert">
+              <span>{{ errorMessage() }}</span>
+              <button type="button" class="underline font-medium shrink-0" @click="activeTab.set('settings')">Settings</button>
+            </div>
+          @endif
+
+          @if(connected() && !summarySupported() && activeTab() !== 'settings')
+            <div class="rounded-xl p-3.5 text-xs flex items-center justify-between gap-3" style="background: var(--accent-soft); color: var(--accent-fg);">
+              <span>Connected to {{ hostUrl() }}. Deploy the latest AnalyticsHQ release to enable /api/v1/sites/{siteId}/summary charts; monthly usage meters are live in Usage & Connect.</span>
+            </div>
+          @endif
+
+          @if(loading())
+            <div class="grid grid-cols-2 lg:grid-cols-5 gap-4">
+              <div class="hq-surface rounded-xl h-24 animate-pulse"></div>
+              <div class="hq-surface rounded-xl h-24 animate-pulse"></div>
+              <div class="hq-surface rounded-xl h-24 animate-pulse"></div>
+              <div class="hq-surface rounded-xl h-24 animate-pulse"></div>
+              <div class="hq-surface rounded-xl h-24 animate-pulse"></div>
+            </div>
+          @elseif(!connected() && activeTab() !== 'settings')
+            <section class="max-w-xl mx-auto mt-10 hq-surface rounded-2xl p-8 text-center space-y-5">
+              <div class="h-12 w-12 rounded-2xl mx-auto flex items-center justify-center" style="background: var(--accent-soft); color: var(--accent-fg);">
+                <span class="inline-block h-6 w-6 i-hugeicons-analytics-02" aria-hidden="true"></span>
+              </div>
+              <div class="space-y-2">
+                <h1 class="text-xl font-semibold tracking-tight">Connect AnalyticsHQ</h1>
+                <p class="text-sm hq-fg-2 leading-relaxed">Watch live visitors, pageview trends, top referrers, device breakdowns, and Core Web Vitals for your site without cookie banners or bloat.</p>
+              </div>
+              <div class="flex items-center justify-center gap-3 pt-1">
+                <button type="button" class="hq-accent-btn h-9 px-4 rounded-lg text-sm font-medium flex items-center gap-2" @click="activeTab.set('settings'); startBrowserConnect()">
+                  <span class="inline-block h-4 w-4 i-hugeicons-link-04" aria-hidden="true"></span>
+                  <span>Connect in Browser</span>
+                </button>
+                <button type="button" class="hq-ghost-btn h-9 px-4 rounded-lg text-sm font-medium" @click="activeTab.set('settings')">
+                  Enter Site ID & Key
+                </button>
+              </div>
+            </section>
+          @elseif(activeTab() === 'overview')
+            <section class="grid grid-cols-2 lg:grid-cols-5 gap-4">
+              <article class="hq-surface rounded-xl p-4 space-y-1.5">
+                <div class="text-xs hq-fg-2">Pageviews</div>
+                <div class="text-2xl font-semibold mono-num tracking-tight">{{ formatNum(summary().pageviews) }}</div>
+                <div class="text-[11px] hq-fg-3">Window: {{ rangeKey() }}</div>
+              </article>
+
+              <article class="hq-surface rounded-xl p-4 space-y-1.5">
+                <div class="text-xs hq-fg-2">Unique Visitors</div>
+                <div class="text-2xl font-semibold mono-num tracking-tight">{{ formatNum(summary().visitors) }}</div>
+                <div class="text-[11px] hq-fg-3">{{ formatNum(summary().realtimeVisitors) }} active now</div>
+              </article>
+
+              <article class="hq-surface rounded-xl p-4 space-y-1.5">
+                <div class="text-xs hq-fg-2">Sessions</div>
+                <div class="text-2xl font-semibold mono-num tracking-tight">{{ formatNum(summary().sessions) }}</div>
+                <div class="text-[11px] hq-fg-3">Cookieless visits</div>
+              </article>
+
+              <article class="hq-surface rounded-xl p-4 space-y-1.5">
+                <div class="text-xs hq-fg-2">Bounce Rate</div>
+                <div class="text-2xl font-semibold mono-num tracking-tight">{{ summary().bounceRate }}%</div>
+                <div class="text-[11px] hq-fg-3">Single-page sessions</div>
+              </article>
+
+              <article class="hq-surface rounded-xl p-4 space-y-1.5">
+                <div class="text-xs hq-fg-2">Avg Duration</div>
+                <div class="text-2xl font-semibold mono-num tracking-tight">{{ formatDuration(summary().avgDurationSeconds) }}</div>
+                <div class="text-[11px] hq-fg-3">Time on site</div>
+              </article>
+            </section>
+
+            <section class="hq-surface rounded-2xl p-5 space-y-4">
+              <div class="flex items-center justify-between">
+                <div>
+                  <h2 class="text-sm font-semibold">Traffic Trend</h2>
+                  @if(hoveredPoint())
+                    <p class="text-[11px] mono-num mt-0.5" style="color: var(--accent-fg);">{{ hoveredPoint().bucket }} · {{ formatNum(hoveredPoint().pageviews) }} pageviews · {{ formatNum(hoveredPoint().visitors) }} visitors</p>
+                  @else
+                    <p class="text-[11px] hq-fg-3">Pageviews over the selected {{ rangeKey() }} window (peak {{ formatNum(peakSeries()) }} per bucket).</p>
+                  @endif
+                </div>
+                <span class="text-[11px] hq-fg-3 mono-num">{{ fetchedAt() ? ('Updated ' + formatRelative(fetchedAt())) : '' }}</span>
+              </div>
+
+              @if(seriesPath())
+                <div class="pt-1">
+                  <svg viewBox="0 0 680 156" class="w-full h-44 overflow-visible" aria-label="Traffic curve" @mouseleave="hoveredPoint.set(null)">
+                    <path :d="seriesArea()" fill="var(--accent-soft)" />
+                    <path :d="seriesPath()" fill="none" stroke="var(--accent)" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" />
+                    @foreach(seriesPoints() as pt)
+                      <circle :cx="pt.x" :cy="pt.y" r="6" fill="transparent" class="cursor-pointer" @mouseenter="hoveredPoint.set(pt)" />
+                      <circle :cx="pt.x" :cy="pt.y" r="3" fill="var(--accent)" />
+                    @endforeach
+                  </svg>
+                  <div class="flex justify-between text-[10px] hq-fg-3 mono-num mt-1">
+                    <span>{{ summary().timeseries[0]?.bucket || '' }}</span>
+                    <span>{{ summary().timeseries[Math.floor(summary().timeseries.length / 2)]?.bucket || '' }}</span>
+                    <span>{{ summary().timeseries[summary().timeseries.length - 1]?.bucket || '' }}</span>
+                  </div>
+                </div>
+              @else
+                <div class="h-36 flex items-center justify-center text-xs hq-fg-3">Not enough traffic buckets yet to draw a curve for {{ rangeKey() }}.</div>
+              @endif
+            </section>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              <section class="hq-surface rounded-2xl p-5 space-y-3.5">
+                <div class="flex items-center justify-between">
+                  <h2 class="text-sm font-semibold">Top Pages</h2>
+                  <span class="text-[11px] hq-fg-3">Views / Visitors</span>
+                </div>
+                @if((summary().topPages || []).length === 0)
+                  <div class="py-8 text-center text-xs hq-fg-3">No pageviews recorded in this range.</div>
+                @else
+                  <div class="space-y-2.5">
+                    @foreach(summary().topPages as page)
+                      <div class="space-y-1">
+                        <div class="flex items-center justify-between text-xs gap-2">
+                          <span class="mono-num truncate font-medium">{{ page.path }}</span>
+                          <span class="mono-num hq-fg-2 shrink-0">{{ formatNum(page.pageviews) }} <span class="hq-fg-3">/ {{ formatNum(page.visitors) }}</span></span>
+                        </div>
+                        <div class="h-1.5 rounded-full hq-surface-2 overflow-hidden">
+                          <div class="h-full rounded-full" :style="'width:' + pctWidth(page.pageviews, maxPageviews()) + '; background: var(--accent)'"></div>
+                        </div>
+                      </div>
+                    @endforeach
+                  </div>
+                @endif
+              </section>
+
+              <section class="hq-surface rounded-2xl p-5 space-y-3.5">
+                <div class="flex items-center justify-between">
+                  <h2 class="text-sm font-semibold">Top Sources</h2>
+                  <span class="text-[11px] hq-fg-3">Referrers</span>
+                </div>
+                @if((summary().referrers || []).length === 0)
+                  <div class="py-8 text-center text-xs hq-fg-3">No referrers recorded in this range.</div>
+                @else
+                  <div class="space-y-2.5">
+                    @foreach(summary().referrers as ref)
+                      <div class="space-y-1">
+                        <div class="flex items-center justify-between text-xs gap-2">
+                          <span class="truncate font-medium">{{ ref.source }}</span>
+                          <span class="mono-num hq-fg-2 shrink-0">{{ formatNum(ref.pageviews) }}</span>
+                        </div>
+                        <div class="h-1.5 rounded-full hq-surface-2 overflow-hidden">
+                          <div class="h-full rounded-full" :style="'width:' + pctWidth(ref.pageviews, maxReferrers()) + '; background: var(--accent)'"></div>
+                        </div>
+                      </div>
+                    @endforeach
+                  </div>
+                @endif
+              </section>
+            </div>
+          @elseif(activeTab() === 'audience')
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+              <section class="hq-surface rounded-2xl p-5 space-y-4">
+                <h2 class="text-sm font-semibold">Devices</h2>
+                @if((summary().devices || []).length === 0)
+                  <div class="py-8 text-center text-xs hq-fg-3">No device data yet.</div>
+                @else
+                  <div class="space-y-3">
+                    @foreach(summary().devices as d)
+                      <div class="space-y-1">
+                        <div class="flex justify-between text-xs">
+                          <span class="capitalize font-medium">{{ d.name }}</span>
+                          <span class="mono-num hq-fg-2">{{ formatNum(d.count) }} ({{ Math.round((d.count / totalDevices()) * 100) }}%)</span>
+                        </div>
+                        <div class="h-1.5 rounded-full hq-surface-2 overflow-hidden">
+                          <div class="h-full rounded-full" :style="'width:' + pctWidth(d.count, totalDevices()) + '; background: var(--accent)'"></div>
+                        </div>
+                      </div>
+                    @endforeach
+                  </div>
+                @endif
+              </section>
+
+              <section class="hq-surface rounded-2xl p-5 space-y-4">
+                <h2 class="text-sm font-semibold">Browsers</h2>
+                @if((summary().browsers || []).length === 0)
+                  <div class="py-8 text-center text-xs hq-fg-3">No browser data yet.</div>
+                @else
+                  <div class="space-y-3">
+                    @foreach(summary().browsers as b)
+                      <div class="space-y-1">
+                        <div class="flex justify-between text-xs">
+                          <span class="font-medium">{{ b.name }}</span>
+                          <span class="mono-num hq-fg-2">{{ formatNum(b.count) }}</span>
+                        </div>
+                        <div class="h-1.5 rounded-full hq-surface-2 overflow-hidden">
+                          <div class="h-full rounded-full" :style="'width:' + pctWidth(b.count, maxBrowsers()) + '; background: var(--accent)'"></div>
+                        </div>
+                      </div>
+                    @endforeach
+                  </div>
+                @endif
+              </section>
+
+              <section class="hq-surface rounded-2xl p-5 space-y-4">
+                <h2 class="text-sm font-semibold">Top Countries</h2>
+                @if((summary().countries || []).length === 0)
+                  <div class="py-8 text-center text-xs hq-fg-3">No geographic data yet.</div>
+                @else
+                  <div class="space-y-3">
+                    @foreach(summary().countries as c)
+                      <div class="space-y-1">
+                        <div class="flex justify-between text-xs">
+                          <span class="font-medium mono-num">{{ c.code }}</span>
+                          <span class="mono-num hq-fg-2">{{ formatNum(c.count) }}</span>
+                        </div>
+                        <div class="h-1.5 rounded-full hq-surface-2 overflow-hidden">
+                          <div class="h-full rounded-full" :style="'width:' + pctWidth(c.count, maxCountries()) + '; background: var(--accent)'"></div>
+                        </div>
+                      </div>
+                    @endforeach
+                  </div>
+                @endif
+              </section>
+            </div>
+          @elseif(activeTab() === 'vitals')
+            <section class="space-y-4">
+              <div>
+                <h2 class="text-sm font-semibold">Core Web Vitals</h2>
+                <p class="text-xs hq-fg-2 mt-0.5">Real-user performance metrics captured across {{ siteName() || siteId() }} for {{ rangeKey() }}.</p>
+              </div>
+              @if((summary().vitals || []).length === 0)
+                <div class="hq-surface rounded-2xl p-10 text-center space-y-2">
+                  <span class="inline-block h-7 w-7 hq-fg-3 i-hugeicons-dashboard-speed-01" aria-hidden="true"></span>
+                  <div class="text-sm font-medium">No Web Vitals samples yet</div>
+                  <div class="text-xs hq-fg-3">Core Web Vitals appear here automatically as real visitors load pages with the AnalyticsHQ script.</div>
+                </div>
+              @else
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  @foreach(summary().vitals as vital)
+                    <article class="hq-surface rounded-2xl p-5 space-y-3">
+                      <div class="flex items-center justify-between">
+                        <span class="text-sm font-semibold mono-num">{{ vital.metric }}</span>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase" :class="vitalRating(vital.metric, vital.value) === 'good' ? 'ahq-pill-ok' : (vitalRating(vital.metric, vital.value) === 'warn' ? 'ahq-pill-warn' : 'ahq-pill-danger')">
+                          {{ vitalRating(vital.metric, vital.value) }}
+                        </span>
+                      </div>
+                      <div class="text-3xl font-semibold mono-num tracking-tight">{{ formatVitalValue(vital.metric, vital.value) }}</div>
+                      <div class="text-[11px] hq-fg-3 mono-num">{{ formatNum(vital.samples) }} field samples</div>
+                    </article>
+                  @endforeach
+                </div>
+              @endif
+            </section>
+          @elseif(activeTab() === 'settings')
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-4xl">
+              <section class="hq-surface rounded-2xl p-6 space-y-4">
+                <div>
+                  <h2 class="text-sm font-semibold">Site Connection</h2>
+                  <p class="text-xs hq-fg-2 mt-1">Your read key stays inside the local desktop agent with 0600 file permissions.</p>
+                </div>
+
+                @if(configError())
+                  <div class="rounded-lg p-3 text-xs ahq-pill-danger">{{ configError() }}</div>
+                @endif
+
+                @if(connectFlow())
+                  <div class="rounded-xl p-4 space-y-3 border hq-line hq-surface-2">
+                    <div class="text-xs font-medium">Approve in your browser and confirm this code:</div>
+                    <div class="text-2xl font-bold mono-num tracking-[0.25em] text-center py-2 rounded-lg hq-surface">{{ connectFlow().confirmCode }}</div>
+                    <div class="flex items-center justify-between text-[11px] hq-fg-3">
+                      <span>Waiting for approval...</span>
+                      <button type="button" class="underline" @click="openExternal(connectFlow().approveUrl)">Re-open browser</button>
+                    </div>
+                  </div>
+                @endif
+
+                <div class="space-y-3">
+                  <div class="space-y-1">
+                    <label class="text-xs font-medium hq-fg-2">AnalyticsHQ URL</label>
+                    <input type="text" :value="formUrl()" @input="formUrl.set($event.target.value)" placeholder="https://analyticshq.org" class="hq-input w-full h-9 px-3 rounded-lg text-xs mono-num">
+                  </div>
+
+                  <button type="button" class="hq-accent-btn w-full h-9 rounded-lg text-xs font-medium flex items-center justify-center gap-2" @click="startBrowserConnect()">
+                    <span class="inline-block h-4 w-4 i-hugeicons-link-04" aria-hidden="true"></span>
+                    <span>Connect in Browser (Recommended)</span>
+                  </button>
+
+                  <div class="pt-3 border-t hq-line space-y-2.5">
+                    <label class="text-xs font-medium hq-fg-2">Or enter Site ID & Read Key</label>
+                    <input type="text" :value="formSiteId()" @input="formSiteId.set($event.target.value)" placeholder="Site ID (e.g. 69c8bfbf9ceec19f6f41c06d)" class="hq-input w-full h-9 px-3 rounded-lg text-xs mono-num">
+                    <input type="password" :value="formKey()" @input="formKey.set($event.target.value)" placeholder="Read key (ahq_...)" class="hq-input w-full h-9 px-3 rounded-lg text-xs mono-num">
+                    <div class="flex items-center gap-2">
+                      <button type="button" class="hq-ghost-btn flex-1 h-9 rounded-lg text-xs font-medium" :disabled="savingConfig()" @click="saveManualConfig()">
+                        {{ savingConfig() ? 'Verifying...' : 'Verify & Save' }}
+                      </button>
+                      @if(connected())
+                        <button type="button" class="h-9 px-3 rounded-lg text-xs font-medium ahq-pill-danger" @click="disconnectAccount()">Disconnect</button>
+                      @endif
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <section class="hq-surface rounded-2xl p-6 space-y-4">
+                <div>
+                  <h2 class="text-sm font-semibold">Account Usage</h2>
+                  <p class="text-xs hq-fg-2 mt-1">Monthly pageview meter across your AnalyticsHQ account.</p>
+                </div>
+                @if(usage().length === 0)
+                  <div class="py-8 text-center text-xs hq-fg-3">Connect AnalyticsHQ to inspect monthly pageview usage.</div>
+                @else
+                  <div class="space-y-4">
+                    @foreach(usage() as meter)
+                      <div class="p-4 rounded-xl hq-surface-2 space-y-2">
+                        <div class="flex items-center justify-between text-xs">
+                          <span class="font-semibold capitalize">{{ meter.meter }}</span>
+                          <span class="mono-num font-medium">{{ formatNum(meter.used) }} / {{ meter.limit ? formatNum(meter.limit) : 'Unlimited' }}</span>
+                        </div>
+                        <div class="flex items-center justify-between text-[11px] hq-fg-3">
+                          <span>Period: {{ meter.period || 'month' }}</span>
+                          <span class="uppercase font-medium">{{ meter.state || 'ok' }}</span>
+                        </div>
+                      </div>
+                    @endforeach
+                  </div>
+                @endif
+                @if(trackingSnippet())
+                  <div class="pt-4 border-t hq-line space-y-2">
+                    <div class="flex items-center justify-between text-xs">
+                      <span class="font-semibold">Tracking Script</span>
+                      <button type="button" class="text-[11px] font-medium flex items-center gap-1" style="color: var(--accent-fg);" @click="copyWithToast(trackingSnippet(), 'tracking snippet')">
+                        <span class="inline-block h-3.5 w-3.5 i-hugeicons-copy-01" aria-hidden="true"></span>
+                        <span>Copy Snippet</span>
+                      </button>
+                    </div>
+                    <pre class="p-3 rounded-xl hq-surface-2 mono-num text-[11px] overflow-x-auto">{{ trackingSnippet() }}</pre>
+                  </div>
+                @endif
+              </section>
+
+              <section class="lg:col-span-2 hq-surface rounded-2xl p-5">
+                <SettingsGroup header="Software Update" footer="Signed with Ed25519 and verified against your Developer ID before replacing the installed bundle.">
+                  <SettingsUpdateRow
+                    appName="AnalyticsHQ"
+                    :status="updateStatus()"
+                    @check="checkForUpdate()"
+                    @install="installUpdate()"
+                    @relaunch="relaunchApp()"
+                  />
+                </SettingsGroup>
+              </section>
+            </div>
+          @endif
+        </main>
+      </div>
+      @if(toastText())
+        <div class="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-lg text-xs font-medium hq-surface" style="box-shadow: 0 12px 32px -12px rgba(0,0,0,0.4);">{{ toastText() }}</div>
+      @endif
+    </div>
+  </body>
+</html>

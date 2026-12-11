@@ -1,0 +1,284 @@
+<script client>
+import type { AnalyticsProfile, AnalyticsSummary, AnalyticsUsageMeter } from '../analytics-client'
+import {
+  activeProfile,
+  DEFAULT_ANALYTICS_URL,
+  fetchAnalyticsDashboard,
+  formatCount,
+  loadProfiles,
+  maskAnalyticsKey,
+  openExternalUrl,
+  pollBrowserConnect,
+  readEventText,
+  removeProfile,
+  selectProfile,
+  startBrowserConnect,
+  verifyAndSaveKey,
+} from '../analytics-client'
+
+const activeSection = state<'overview' | 'pages' | 'quotas' | 'settings'>('overview')
+const range = state<'24h' | '7d' | '30d'>('7d')
+const profile = state<AnalyticsProfile | null>(activeProfile())
+const profiles = state<AnalyticsProfile[]>(loadProfiles().profiles)
+const loading = state(false)
+const errorText = state('')
+const fetchedAt = state('')
+const summary = state<AnalyticsSummary>({
+  pageviews: 0,
+  visitors: 0,
+  sessions: 0,
+  bounceRate: 0,
+  avgDurationSeconds: 0,
+  realtimeVisitors: 0,
+  topPages: [],
+  referrers: [],
+  countries: [],
+})
+const usage = state<AnalyticsUsageMeter[]>([])
+
+const formUrl = state(profile()?.url || DEFAULT_ANALYTICS_URL)
+const formSiteId = state(profile()?.siteId || '')
+const formKey = state('')
+const formNotice = state('')
+let pollTimer: ReturnType<typeof setInterval> | null = null
+
+const sidebarSections = derived(() => [
+  {
+    id: 'workspace',
+    title: 'AnalyticsHQ',
+    items: [
+      { id: 'overview', title: 'Overview', symbol: 'chart.bar.fill' },
+      { id: 'pages', title: 'Pages & Sources', symbol: 'globe' },
+      { id: 'quotas', title: 'Quotas', symbol: 'gauge.with.dots.needle.67percent' },
+      { id: 'settings', title: 'Connection', symbol: 'gearshape.fill' },
+    ],
+  },
+])
+
+function stopPolling(): void {
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+}
+
+async function refresh(): Promise<void> {
+  const current = activeProfile()
+  profile.set(current)
+  profiles.set(loadProfiles().profiles)
+  if (!current)
+    return
+  loading.set(true)
+  errorText.set('')
+  try {
+    const data = await fetchAnalyticsDashboard(current, range())
+    summary.set(data.summary)
+    usage.set(data.usage)
+    fetchedAt.set(data.fetchedAt)
+  }
+  catch (err) {
+    errorText.set(err instanceof Error ? err.message : 'Failed to load analytics.')
+  }
+  finally {
+    loading.set(false)
+  }
+}
+
+function setRange(next: '24h' | '7d' | '30d'): void {
+  range.set(next)
+  void refresh()
+}
+
+async function saveManualKey(): Promise<void> {
+  formNotice.set('')
+  try {
+    const res = await verifyAndSaveKey(formUrl(), formSiteId(), formKey())
+    profile.set(res.profile)
+    profiles.set(loadProfiles().profiles)
+    formKey.set('')
+    formNotice.set(`Connected to ${res.profile.siteId}`)
+    activeSection.set('overview')
+    await refresh()
+  }
+  catch (err) {
+    formNotice.set(err instanceof Error ? err.message : 'Could not connect.')
+  }
+}
+
+async function beginConnect(): Promise<void> {
+  formNotice.set('')
+  stopPolling()
+  try {
+    const session = await startBrowserConnect(formUrl(), 'AnalyticsHQ macOS')
+    openExternalUrl(session.approveUrl)
+    formNotice.set(`Opened browser approval (code ${session.code})...`)
+    pollTimer = setInterval(async () => {
+      const res = await pollBrowserConnect(session)
+      if (res.status === 'approved' && res.profile) {
+        stopPolling()
+        profile.set(res.profile)
+        profiles.set(loadProfiles().profiles)
+        formNotice.set(`Connected to ${res.profile.siteId}`)
+        activeSection.set('overview')
+        await refresh()
+      }
+      else if (res.status === 'expired') {
+        stopPolling()
+        formNotice.set('Browser sign-in expired. Try again.')
+      }
+    }, 2500)
+  }
+  catch (err) {
+    formNotice.set(err instanceof Error ? err.message : 'Could not start browser sign-in.')
+  }
+}
+
+function pickSection(event: unknown): void {
+  const val = readEventText(event)
+  if (val === 'overview' || val === 'pages' || val === 'quotas' || val === 'settings')
+    activeSection.set(val)
+}
+
+function chooseProfile(id: string): void {
+  selectProfile(id)
+  void refresh()
+}
+
+function disconnectProfile(id: string): void {
+  removeProfile(id)
+  profile.set(activeProfile())
+  profiles.set(loadProfiles().profiles)
+  if (profile())
+    void refresh()
+}
+
+onMount(() => {
+  if (profile())
+    void refresh()
+  return () => stopPolling()
+})
+</script>
+
+<View class="flex-1 flex-row" testID="analyticshq-main">
+  <View class="flex-col shrink-0 w-[224px] border-r" style="border-color: separator" material="sidebar">
+    <View class="flex-row gap-[8px] items-center px-[16px] pt-[16px] pb-[8px]">
+      <Icon symbol="chart.bar.fill" class="h-[18px] w-[18px]" style="color: #2563eb" />
+      <Text class="font-bold text-[15px]" :text="'AnalyticsHQ'" />
+    </View>
+    <NativeSidebar class="flex-1" rowHeight="28" labelFontSize="14" :sections="sidebarSections()" :selected="activeSection()" @change="pickSection($event)" />
+    <View class="flex-row items-center px-[12px] h-[40px] border-t" style="border-color: separator">
+      <Text class="flex-1 text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="profile() ? profile()!.siteId : 'Not connected'" />
+      <Button title="Refresh" symbol="arrow.clockwise" variant="ghost" class="text-[12px]" @click="refresh()" />
+    </View>
+  </View>
+
+  <ScrollView class="flex-1">
+    <View class="flex-col gap-[16px] p-[28px]">
+      <View class="flex-row items-center justify-between">
+        <View class="flex-col gap-[2px]">
+          <Text class="font-bold text-[22px]" :text="activeSection() === 'overview' ? 'Traffic Overview' : activeSection() === 'pages' ? 'Top Pages & Sources' : activeSection() === 'quotas' ? 'Quotas' : 'Connection'" />
+          <Text class="text-[12px]" style="color: secondaryLabel" :text="fetchedAt() ? ('Updated ' + fetchedAt()) : (profile() ? profile()!.url : 'Connect your AnalyticsHQ site')" />
+        </View>
+        <View class="flex-row gap-[8px]">
+          <Button :if="profile()" title="24h" :variant="range() === '24h' ? 'primary' : 'ghost'" @click="setRange('24h')" />
+          <Button :if="profile()" title="7d" :variant="range() === '7d' ? 'primary' : 'ghost'" @click="setRange('7d')" />
+          <Button :if="profile()" title="30d" :variant="range() === '30d' ? 'primary' : 'ghost'" @click="setRange('30d')" />
+        </View>
+      </View>
+
+      <View :if="errorText()" class="p-[12px] border rounded-[10px]" style="border-color: #ef4444">
+        <Text class="text-[13px]" style="color: #ef4444" :text="errorText()" />
+      </View>
+
+      <View :if="!profile() && activeSection() !== 'settings'" class="flex-col gap-[10px] p-[20px] border rounded-[12px]" style="border-color: separator">
+        <Text class="font-semibold text-[15px]" :text="'Connect your AnalyticsHQ site'" />
+        <Text class="text-[13px]" style="color: secondaryLabel" :text="'Sign in with your browser or enter your site ID and read key for realtime traffic and Core Web Vitals.'" />
+        <View class="flex-row gap-[8px] pt-[4px]">
+          <Button title="Sign In with Browser" symbol="safari" @click="beginConnect()" />
+          <Button title="Enter Read Key" symbol="key.fill" variant="ghost" @click="activeSection.set('settings')" />
+        </View>
+      </View>
+
+      <View :if="profile() && activeSection() === 'overview'" class="flex-col gap-[14px]">
+        <View class="flex-row gap-[12px]">
+          <View class="flex-1 flex-col gap-[4px] p-[16px] border rounded-[12px]" style="border-color: separator">
+            <Text class="text-[12px]" style="color: secondaryLabel" :text="'Realtime'" />
+            <Text class="font-bold text-[24px]" style="color: #10b981" :text="formatCount(summary().realtimeVisitors)" />
+          </View>
+          <View class="flex-1 flex-col gap-[4px] p-[16px] border rounded-[12px]" style="border-color: separator">
+            <Text class="text-[12px]" style="color: secondaryLabel" :text="'Visitors'" />
+            <Text class="font-bold text-[24px]" :text="formatCount(summary().visitors)" />
+          </View>
+          <View class="flex-1 flex-col gap-[4px] p-[16px] border rounded-[12px]" style="border-color: separator">
+            <Text class="text-[12px]" style="color: secondaryLabel" :text="'Pageviews'" />
+            <Text class="font-bold text-[24px]" :text="formatCount(summary().pageviews)" />
+          </View>
+          <View class="flex-1 flex-col gap-[4px] p-[16px] border rounded-[12px]" style="border-color: separator">
+            <Text class="text-[12px]" style="color: secondaryLabel" :text="'Bounce Rate'" />
+            <Text class="font-bold text-[24px]" :text="summary().bounceRate + '%'" />
+          </View>
+        </View>
+
+        <View class="flex-col gap-[8px] p-[16px] border rounded-[12px]" style="border-color: separator">
+          <Text class="font-semibold text-[14px]" :text="'Top Pages'" />
+          <Text :if="summary().topPages.length === 0" class="text-[13px]" style="color: secondaryLabel" :text="'No pageviews recorded in this range.'" />
+          <View :for="pg in summary().topPages" :key="pg.path" class="flex-row items-center justify-between py-[6px] border-t" style="border-color: separator">
+            <Text class="font-medium text-[13px] flex-1" :numberOfLines="1" :text="pg.path" />
+            <Text class="text-[12px]" style="color: secondaryLabel" :text="formatCount(pg.visitors) + ' visitors · ' + formatCount(pg.pageviews) + ' views'" />
+          </View>
+        </View>
+      </View>
+
+      <View :if="profile() && activeSection() === 'pages'" class="flex-col gap-[12px]">
+        <View class="flex-col gap-[8px] p-[16px] border rounded-[12px]" style="border-color: separator">
+          <Text class="font-semibold text-[14px]" :text="'Top Referrers'" />
+          <Text :if="summary().referrers.length === 0" class="text-[13px]" style="color: secondaryLabel" :text="'No referrers recorded in this range.'" />
+          <View :for="ref in summary().referrers" :key="ref.source" class="flex-row items-center justify-between py-[8px] border-t" style="border-color: separator">
+            <Text class="font-medium text-[13px]" :text="ref.source" />
+            <Text class="text-[12px]" style="color: secondaryLabel" :text="formatCount(ref.visitors) + ' visitors'" />
+          </View>
+        </View>
+      </View>
+
+      <View :if="profile() && activeSection() === 'quotas'" class="flex-col gap-[8px] p-[16px] border rounded-[12px]" style="border-color: separator">
+        <Text class="font-semibold text-[14px]" :text="'Workspace Quotas'" />
+        <Text :if="usage().length === 0" class="text-[13px]" style="color: secondaryLabel" :text="'No usage meters reported yet.'" />
+        <View :for="m in usage()" :key="m.label" class="flex-row items-center justify-between py-[8px] border-t" style="border-color: separator">
+          <Text class="font-medium text-[13px]" :text="m.label" />
+          <Text class="text-[13px]" style="color: secondaryLabel" :text="m.limit !== null ? (formatCount(m.used) + ' / ' + formatCount(m.limit)) : formatCount(m.used)" />
+        </View>
+      </View>
+
+      <View :if="activeSection() === 'settings'" class="flex-col gap-[14px]">
+        <View class="flex-col gap-[10px] p-[16px] border rounded-[12px]" style="border-color: separator">
+          <Text class="font-semibold text-[14px]" :text="'Connect AnalyticsHQ Site'" />
+          <Text class="text-[12px]" style="color: secondaryLabel" :text="'Host URL'" />
+          <TextInput class="h-[32px] text-[13px]" placeholder="https://analyticshq.org" :value="formUrl()" @input="formUrl.set(readEventText($event))" />
+          <Text class="text-[12px]" style="color: secondaryLabel" :text="'Site ID'" />
+          <TextInput class="h-[32px] text-[13px]" placeholder="site_..." :value="formSiteId()" @input="formSiteId.set(readEventText($event))" />
+          <Text class="text-[12px]" style="color: secondaryLabel" :text="'Read Key'" />
+          <TextInput class="h-[32px] text-[13px]" placeholder="ahq_read_..." :value="formKey()" @input="formKey.set(readEventText($event))" />
+          <View class="flex-row gap-[8px] pt-[6px]">
+            <Button title="Save Key" symbol="checkmark.circle.fill" @click="saveManualKey()" />
+            <Button title="Browser Sign-In" symbol="safari" variant="ghost" @click="beginConnect()" />
+          </View>
+          <Text :if="formNotice()" class="text-[12px]" style="color: secondaryLabel" :text="formNotice()" />
+        </View>
+
+        <View :if="profiles().length > 0" class="flex-col gap-[8px] p-[16px] border rounded-[12px]" style="border-color: separator">
+          <Text class="font-semibold text-[14px]" :text="'Saved Sites'" />
+          <View :for="item in profiles()" :key="item.id" class="flex-row items-center justify-between py-[8px] border-t" style="border-color: separator">
+            <View class="flex-col">
+              <Text class="font-medium text-[13px]" :text="item.name" />
+              <Text class="text-[11px]" style="color: secondaryLabel" :text="item.siteId + ' · ' + maskAnalyticsKey(item.readKey)" />
+            </View>
+            <View class="flex-row gap-[8px]">
+              <Button title="Use" variant="ghost" @click="chooseProfile(item.id)" />
+              <Button title="Remove" variant="ghost" @click="disconnectProfile(item.id)" />
+            </View>
+          </View>
+        </View>
+      </View>
+    </View>
+  </ScrollView>
+</View>
