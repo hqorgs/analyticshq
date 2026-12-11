@@ -4,7 +4,7 @@ import { corsPreflight, handleAnalyticsRoute, handleTopDimension } from '../../A
 export function analyticsCorsAction() {
   return new Action({
     name: 'Analytics CORS Preflight',
-    method: 'OPTIONS',
+    // The route.options registration supplies the HTTP method.
     apiResponse: false,
     handle: () => corsPreflight(),
   })
