@@ -16,13 +16,16 @@ import {
   verifyAndSaveKey,
 } from '../analytics-client'
 
-const activeSection = state<'overview' | 'pages' | 'quotas' | 'settings'>('overview')
+type Section = 'overview' | 'pages' | 'sources' | 'quotas' | 'settings'
+
+const activeSection = state<Section>('overview')
 const range = state<'24h' | '7d' | '30d'>('7d')
 const profile = state<AnalyticsProfile | null>(activeProfile())
 const profiles = state<AnalyticsProfile[]>(loadProfiles().profiles)
 const loading = state(false)
 const errorText = state('')
 const fetchedAt = state('')
+const usage = state<AnalyticsUsageMeter[]>([])
 const summary = state<AnalyticsSummary>({
   pageviews: 0,
   visitors: 0,
@@ -34,32 +37,86 @@ const summary = state<AnalyticsSummary>({
   referrers: [],
   countries: [],
 })
-const usage = state<AnalyticsUsageMeter[]>([])
 
+const pageSearch = state('')
 const formUrl = state(profile()?.url || DEFAULT_ANALYTICS_URL)
-const formSiteId = state(profile()?.siteId || '')
+const formSite = state(profile()?.siteId || '')
 const formKey = state('')
+const formName = state('')
 const formNotice = state('')
+const showQuickKey = state(false)
+const connectCode = state('')
 let pollTimer: ReturnType<typeof setInterval> | null = null
 
-const sidebarSections = derived(() => [
-  {
-    id: 'workspace',
-    title: 'AnalyticsHQ',
-    items: [
-      { id: 'overview', title: 'Overview', symbol: 'chart.bar.fill' },
-      { id: 'pages', title: 'Pages & Sources', symbol: 'globe' },
-      { id: 'quotas', title: 'Quotas', symbol: 'gauge.with.dots.needle.67percent' },
-      { id: 'settings', title: 'Connection', symbol: 'gearshape.fill' },
-    ],
-  },
-])
+const profileName = derived(() => profile()?.name || 'AnalyticsHQ Site')
+const profileSite = derived(() => profile()?.siteId || 'Connect')
+const profileHost = derived(() => {
+  const p = profile()
+  return p ? p.url.replace(/^https?:\/\//, '') : 'Sign in to sync AnalyticsHQ'
+})
+const profileDashboardUrl = derived(() => `${profile()?.url || DEFAULT_ANALYTICS_URL}/dashboard`)
+
+const engagementScore = derived(() => {
+  const b = summary().bounceRate
+  if (b <= 0)
+    return 100
+  return Math.max(5, Math.min(100, Math.round(100 - b)))
+})
+
+const formattedDuration = derived(() => {
+  const sec = Math.round(summary().avgDurationSeconds || 0)
+  const min = Math.floor(sec / 60)
+  const rem = sec % 60
+  return min > 0 ? `${min}m ${rem}s` : `${rem}s`
+})
+
+const rankedPages = derived(() => {
+  const q = pageSearch().trim().toLowerCase()
+  const list = summary().topPages.filter(p => !q || p.path.toLowerCase().includes(q))
+  const max = Math.max(1, list[0]?.pageviews ?? 1)
+  return list.map(p => ({ ...p, pct: Math.max(6, Math.round((p.pageviews / max) * 100)) }))
+})
+
+const rankedReferrers = derived(() => {
+  const list = summary().referrers
+  const max = Math.max(1, list[0]?.visitors ?? list[0]?.pageviews ?? 1)
+  return list.map(r => ({ ...r, pct: Math.max(6, Math.round(((r.visitors || r.pageviews) / max) * 100)) }))
+})
+
+const rankedCountries = derived(() => {
+  const list = summary().countries
+  const max = Math.max(1, list[0]?.count ?? 1)
+  return list.map(c => ({ ...c, pct: Math.max(6, Math.round((c.count / max) * 100)) }))
+})
+
+const primaryQuota = derived(() => {
+  const m = usage()[0]
+  if (!m)
+    return { label: 'Live visitors', value: formatCount(summary().realtimeVisitors), pct: engagementScore() }
+  const pct = m.limit ? Math.min(100, Math.round((m.used / m.limit) * 100)) : 25
+  const val = m.limit ? `${formatCount(m.used)} / ${formatCount(m.limit)}` : formatCount(m.used)
+  return { label: m.label, value: val, pct }
+})
+
+function sectionTitle(): string {
+  const s = activeSection()
+  if (s === 'overview')
+    return 'Overview'
+  if (s === 'pages')
+    return 'Top Pages'
+  if (s === 'sources')
+    return 'Sources & Geo'
+  if (s === 'quotas')
+    return 'Quotas'
+  return 'Settings'
+}
 
 function stopPolling(): void {
   if (pollTimer) {
     clearInterval(pollTimer)
     pollTimer = null
   }
+  connectCode.set('')
 }
 
 async function refresh(): Promise<void> {
@@ -77,14 +134,14 @@ async function refresh(): Promise<void> {
     fetchedAt.set(data.fetchedAt)
   }
   catch (err) {
-    errorText.set(err instanceof Error ? err.message : 'Failed to load analytics.')
+    errorText.set(err instanceof Error ? err.message : 'Failed to load AnalyticsHQ metrics.')
   }
   finally {
     loading.set(false)
   }
 }
 
-function setRange(next: '24h' | '7d' | '30d'): void {
+function switchRange(next: '24h' | '7d' | '30d'): void {
   range.set(next)
   void refresh()
 }
@@ -92,10 +149,11 @@ function setRange(next: '24h' | '7d' | '30d'): void {
 async function saveManualKey(): Promise<void> {
   formNotice.set('')
   try {
-    const res = await verifyAndSaveKey(formUrl(), formSiteId(), formKey())
+    const res = await verifyAndSaveKey(formUrl(), formSite(), formKey(), formName())
     profile.set(res.profile)
     profiles.set(loadProfiles().profiles)
     formKey.set('')
+    showQuickKey.set(false)
     formNotice.set(`Connected to ${res.profile.siteId}`)
     activeSection.set('overview')
     await refresh()
@@ -110,8 +168,9 @@ async function beginConnect(): Promise<void> {
   stopPolling()
   try {
     const session = await startBrowserConnect(formUrl(), 'AnalyticsHQ macOS')
+    connectCode.set(session.code)
     openExternalUrl(session.approveUrl)
-    formNotice.set(`Opened browser approval (code ${session.code})...`)
+    formNotice.set(`Approve code ${session.code} in your browser to finish signing in.`)
     pollTimer = setInterval(async () => {
       const res = await pollBrowserConnect(session)
       if (res.status === 'approved' && res.profile) {
@@ -124,23 +183,18 @@ async function beginConnect(): Promise<void> {
       }
       else if (res.status === 'expired') {
         stopPolling()
-        formNotice.set('Browser sign-in expired. Try again.')
+        formNotice.set('Browser sign-in expired. Click Sign In to try again.')
       }
-    }, 2500)
+    }, 2200)
   }
   catch (err) {
     formNotice.set(err instanceof Error ? err.message : 'Could not start browser sign-in.')
   }
 }
 
-function pickSection(event: unknown): void {
-  const val = readEventText(event)
-  if (val === 'overview' || val === 'pages' || val === 'quotas' || val === 'settings')
-    activeSection.set(val)
-}
-
 function chooseProfile(id: string): void {
   selectProfile(id)
+  activeSection.set('overview')
   void refresh()
 }
 
@@ -159,126 +213,542 @@ onMount(() => {
 })
 </script>
 
-<View class="flex-1 flex-row" testID="analyticshq-main">
-  <View class="flex-col shrink-0 w-[224px] border-r" style="border-color: separator" material="sidebar">
-    <View class="flex-row gap-[8px] items-center px-[16px] pt-[16px] pb-[8px]">
-      <Icon symbol="chart.bar.fill" class="h-[18px] w-[18px]" style="color: #2563eb" />
-      <Text class="font-bold text-[15px]" :text="'AnalyticsHQ'" />
+<View class="flex-1 flex-row bg-gradient-to-br from-[#1d4ed8] via-[#143288] to-[#081642]" testID="analyticshq-main">
+  <!-- SystemCleaner-style Single-Color Deep Cobalt Sidebar -->
+  <View class="w-[220px] shrink-0 flex-col justify-between pt-[48px] pb-[14px] px-[12px]">
+    <View class="flex-col">
+      <Pressable
+        class="flex-row items-center gap-[10px] h-[40px] px-[10px] rounded-[10px]"
+        :style="activeSection() === 'overview' ? 'background-color: #ffffff2e' : 'background-color: transparent'"
+        @click="activeSection.set('overview')"
+      >
+        <View class="w-[28px] h-[28px] rounded-[8px] items-center justify-center bg-gradient-to-br from-[#60a5fa] to-[#2563eb] shadow-sm">
+          <Icon symbol="sparkles" class="w-[14px] h-[14px]" style="color: #ffffff" />
+        </View>
+        <Text class="flex-1 text-[13px] font-semibold" style="color: #ffffff" :text="'Overview'" />
+      </Pressable>
+
+      <View class="h-[1px] my-[10px] mx-[4px]" style="background-color: #ffffff22" />
+
+      <View class="flex-col gap-[3px]">
+        <Pressable
+          class="flex-row items-center gap-[10px] h-[40px] px-[10px] rounded-[10px]"
+          :style="activeSection() === 'pages' ? 'background-color: #ffffff2e' : 'background-color: transparent'"
+          @click="activeSection.set('pages')"
+        >
+          <View class="w-[28px] h-[28px] rounded-[8px] items-center justify-center bg-gradient-to-br from-[#60a5fa] to-[#2563eb] shadow-sm">
+            <Icon symbol="doc.richtext.fill" class="w-[14px] h-[14px]" style="color: #ffffff" />
+          </View>
+          <Text class="flex-1 text-[13px] font-medium" style="color: #ffffff" :text="'Top Pages'" />
+          <View :if="summary().realtimeVisitors > 0" class="px-[6px] h-[18px] rounded-full items-center justify-center" style="background-color: #ffffff">
+            <Text class="text-[10px] font-bold" style="color: #143288" :text="formatCount(summary().realtimeVisitors) + ' live'" />
+          </View>
+        </Pressable>
+
+        <Pressable
+          class="flex-row items-center gap-[10px] h-[40px] px-[10px] rounded-[10px]"
+          :style="activeSection() === 'sources' ? 'background-color: #ffffff2e' : 'background-color: transparent'"
+          @click="activeSection.set('sources')"
+        >
+          <View class="w-[28px] h-[28px] rounded-[8px] items-center justify-center bg-gradient-to-br from-[#60a5fa] to-[#2563eb] shadow-sm">
+            <Icon symbol="globe.americas.fill" class="w-[14px] h-[14px]" style="color: #ffffff" />
+          </View>
+          <Text class="flex-1 text-[13px] font-medium" style="color: #ffffff" :text="'Sources'" />
+        </Pressable>
+
+        <Pressable
+          class="flex-row items-center gap-[10px] h-[40px] px-[10px] rounded-[10px]"
+          :style="activeSection() === 'quotas' ? 'background-color: #ffffff2e' : 'background-color: transparent'"
+          @click="activeSection.set('quotas')"
+        >
+          <View class="w-[28px] h-[28px] rounded-[8px] items-center justify-center bg-gradient-to-br from-[#60a5fa] to-[#2563eb] shadow-sm">
+            <Icon symbol="gauge.with.dots.needle.67percent" class="w-[14px] h-[14px]" style="color: #ffffff" />
+          </View>
+          <Text class="flex-1 text-[13px] font-medium" style="color: #ffffff" :text="'Quotas'" />
+        </Pressable>
+      </View>
     </View>
-    <NativeSidebar class="flex-1" rowHeight="28" labelFontSize="14" :sections="sidebarSections()" :selected="activeSection()" @change="pickSection($event)" />
-    <View class="flex-row items-center px-[12px] h-[40px] border-t" style="border-color: separator">
-      <Text class="flex-1 text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="profile() ? profile()!.siteId : 'Not connected'" />
-      <Button title="Refresh" symbol="arrow.clockwise" variant="ghost" class="text-[12px]" @click="refresh()" />
+
+    <!-- Sidebar Footer -->
+    <View class="flex-col gap-[8px]">
+      <Pressable
+        class="flex-row items-center gap-[10px] h-[34px] px-[10px] rounded-[9px]"
+        :style="activeSection() === 'settings' ? 'background-color: #ffffff2e' : 'background-color: transparent'"
+        @click="activeSection.set('settings')"
+      >
+        <View class="w-[28px] items-center justify-center">
+          <Icon symbol="gearshape.fill" class="w-[14px] h-[14px]" style="color: #ffffffc8" />
+        </View>
+        <Text class="flex-1 text-[13px] font-medium" style="color: #ffffffe0" :text="'Settings'" />
+      </Pressable>
+
+      <View class="h-[1px] mx-[4px]" style="background-color: #ffffff20" />
+
+      <Pressable class="flex-col gap-[6px] p-[10px] rounded-[12px]" style="background-color: #ffffff18" @click="activeSection.set('settings')">
+        <View class="flex-row items-center justify-between gap-[6px]">
+          <Text class="flex-1 text-[11px] font-semibold" style="color: #ffffff" :numberOfLines="1" :text="profileName()" />
+          <Text class="text-[10px]" style="color: #ffffffb8" :text="profile() ? primaryQuota().value : 'Offline'" />
+        </View>
+        <View class="h-[4px] rounded-full overflow-hidden" style="background-color: #ffffff26">
+          <View class="h-[4px] rounded-full" :style="'background-color: #ffffff; width: ' + (profile() ? Math.max(8, primaryQuota().pct) : 0) + '%'" />
+        </View>
+      </Pressable>
+
+      <View class="flex-row items-center gap-[6px] px-[8px] pt-[2px]">
+        <Icon symbol="lock.fill" class="w-[10px] h-[10px]" style="color: #ffffff99" />
+        <Text class="flex-1 text-[11px]" style="color: #ffffff99" :numberOfLines="1" :text="profileHost()" />
+      </View>
     </View>
   </View>
 
-  <ScrollView class="flex-1">
-    <View class="flex-col gap-[16px] p-[28px]">
-      <View class="flex-row items-center justify-between">
-        <View class="flex-col gap-[2px]">
-          <Text class="font-bold text-[22px]" :text="activeSection() === 'overview' ? 'Traffic Overview' : activeSection() === 'pages' ? 'Top Pages & Sources' : activeSection() === 'quotas' ? 'Quotas' : 'Connection'" />
-          <Text class="text-[12px]" style="color: secondaryLabel" :text="fetchedAt() ? ('Updated ' + fetchedAt()) : (profile() ? profile()!.url : 'Connect your AnalyticsHQ site')" />
+  <!-- MODE A: Overview Hub -->
+  <View :if="activeSection() === 'overview'" class="flex-1 flex-col min-w-0">
+    <View class="h-[48px] px-[24px] flex-row items-center justify-between">
+      <View class="flex-row items-center gap-[6px]">
+        <Text class="text-[12px] font-medium" style="color: #ffffffb0" :text="fetchedAt() ? ('Synced ' + fetchedAt()) : 'AnalyticsHQ'" />
+      </View>
+      <Text class="text-[13px] font-semibold" style="color: #ffffffe8" :text="'Overview'" />
+      <View class="flex-row items-center gap-[6px]">
+        <View :if="profile()" class="flex-row items-center gap-[2px] p-[2px] rounded-full" style="background-color: #ffffff18">
+          <Pressable class="px-[9px] h-[24px] rounded-full items-center justify-center" :style="range() === '24h' ? 'background-color: #ffffff' : 'background-color: transparent'" @click="switchRange('24h')">
+            <Text class="text-[11px] font-semibold" :style="range() === '24h' ? 'color: #143288' : 'color: #ffffff'" :text="'24h'" />
+          </Pressable>
+          <Pressable class="px-[9px] h-[24px] rounded-full items-center justify-center" :style="range() === '7d' ? 'background-color: #ffffff' : 'background-color: transparent'" @click="switchRange('7d')">
+            <Text class="text-[11px] font-semibold" :style="range() === '7d' ? 'color: #143288' : 'color: #ffffff'" :text="'7d'" />
+          </Pressable>
+          <Pressable class="px-[9px] h-[24px] rounded-full items-center justify-center" :style="range() === '30d' ? 'background-color: #ffffff' : 'background-color: transparent'" @click="switchRange('30d')">
+            <Text class="text-[11px] font-semibold" :style="range() === '30d' ? 'color: #143288' : 'color: #ffffff'" :text="'30d'" />
+          </Pressable>
         </View>
-        <View class="flex-row gap-[8px]">
-          <Button :if="profile()" title="24h" :variant="range() === '24h' ? 'primary' : 'ghost'" @click="setRange('24h')" />
-          <Button :if="profile()" title="7d" :variant="range() === '7d' ? 'primary' : 'ghost'" @click="setRange('7d')" />
-          <Button :if="profile()" title="30d" :variant="range() === '30d' ? 'primary' : 'ghost'" @click="setRange('30d')" />
+        <Pressable class="flex-row items-center gap-[6px] h-[28px] px-[12px] rounded-full" style="background-color: #ffffff1c" @click="activeSection.set('settings')">
+          <Icon symbol="person.crop.circle.fill" class="w-[13px] h-[13px]" style="color: #ffffff" />
+          <Text class="text-[12px] font-medium" style="color: #ffffff" :text="profileSite()" />
+        </Pressable>
+      </View>
+    </View>
+
+    <ScrollView class="flex-1">
+      <View class="flex-col gap-[24px] px-[32px] pt-[12px] pb-[32px]">
+        <View :if="errorText()" class="flex-row items-center justify-between p-[12px] rounded-[12px] border" style="background-color: #00000033; border-color: #ffffff38">
+          <Text class="text-[12px] flex-1" style="color: #ffffff" :text="errorText()" />
+          <Pressable class="px-[10px] py-[4px] rounded-full" style="background-color: #ffffff24" @click="activeSection.set('settings')">
+            <Text class="text-[11px] font-semibold" style="color: #ffffff" :text="'Settings'" />
+          </Pressable>
+        </View>
+
+        <!-- Unconnected Onboarding -->
+        <View :if="!profile()" class="flex-col gap-[24px] pt-[24px]">
+          <View class="flex-col items-center gap-[18px]">
+            <View class="w-[108px] h-[108px] rounded-full items-center justify-center bg-gradient-to-br from-[#60a5fa] to-[#2563eb] shadow-lg border-[2px]" style="border-color: #ffffff44">
+              <Icon symbol="chart.xyaxis.line" class="w-[46px] h-[46px]" style="color: #ffffff" />
+            </View>
+            <View class="flex-col items-center gap-[8px] max-w-[560px]">
+              <Text class="text-[30px] font-bold text-center" style="color: #ffffff" :text="'Welcome to AnalyticsHQ'" />
+              <Text class="text-[14px] text-center" style="color: #ffffffcc" :text="'Privacy-first realtime traffic, top pages, referrers, and audience insights on your Mac.'" />
+            </View>
+            <View class="flex-row items-center gap-[12px] pt-[4px]">
+              <Pressable class="flex-row items-center gap-[8px] h-[40px] px-[20px] rounded-full shadow-md" style="background-color: #ffffff" @click="beginConnect()">
+                <Icon symbol="safari.fill" class="w-[15px] h-[15px]" style="color: #143288" />
+                <Text class="text-[13px] font-bold" style="color: #143288" :text="'Sign In with Browser'" />
+              </Pressable>
+              <Pressable class="flex-row items-center gap-[8px] h-[40px] px-[18px] rounded-full border" style="background-color: #ffffff14; border-color: #ffffff38" @click="showQuickKey.set(!showQuickKey())">
+                <Icon symbol="key.fill" class="w-[14px] h-[14px]" style="color: #ffffff" />
+                <Text class="text-[13px] font-semibold" style="color: #ffffff" :text="'Enter Read Key'" />
+              </Pressable>
+            </View>
+
+            <View :if="connectCode() || formNotice()" class="px-[16px] py-[10px] rounded-[12px] border" style="background-color: #ffffff16; border-color: #ffffff2e">
+              <Text class="text-[12px] font-medium" style="color: #ffffff" :text="formNotice()" />
+            </View>
+
+            <View :if="showQuickKey()" class="w-[540px] flex-col gap-[10px] p-[20px] rounded-[18px] border" style="background-color: #ffffff16; border-color: #ffffff2c">
+              <Text class="text-[14px] font-semibold" style="color: #ffffff" :text="'Quick Connect with Read Key'" />
+              <View class="flex-row gap-[10px]">
+                <View class="flex-1 flex-col gap-[4px]">
+                  <Text class="text-[11px]" style="color: #ffffffb8" :text="'Host URL'" />
+                  <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" style="background-color: windowBackground" placeholder="https://analyticshq.org" :value="formUrl()" @input="formUrl.set(readEventText($event))" />
+                </View>
+                <View class="flex-1 flex-col gap-[4px]">
+                  <Text class="text-[11px]" style="color: #ffffffb8" :text="'Site ID'" />
+                  <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" style="background-color: windowBackground" placeholder="site-slug" :value="formSite()" @input="formSite.set(readEventText($event))" />
+                </View>
+              </View>
+              <View class="flex-col gap-[4px]">
+                <Text class="text-[11px]" style="color: #ffffffb8" :text="'Read Key'" />
+                <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" style="background-color: windowBackground" placeholder="ahq_read_..." :value="formKey()" @input="formKey.set(readEventText($event))" />
+              </View>
+              <View class="flex-row justify-end gap-[8px] pt-[4px]">
+                <Pressable class="h-[34px] px-[14px] rounded-full items-center justify-center" style="background-color: #ffffff1c" @click="showQuickKey.set(false)">
+                  <Text class="text-[12px] font-semibold" style="color: #ffffff" :text="'Cancel'" />
+                </Pressable>
+                <Pressable class="h-[34px] px-[16px] rounded-full items-center justify-center" style="background-color: #ffffff" @click="saveManualKey()">
+                  <Text class="text-[12px] font-bold" style="color: #143288" :text="'Connect Site'" />
+                </Pressable>
+              </View>
+            </View>
+          </View>
+
+          <View class="flex-row gap-[14px] pt-[8px]">
+            <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" style="background-color: #ffffff12; border-color: #ffffff22" @click="activeSection.set('pages')">
+              <View class="flex-row items-center justify-between">
+                <Text class="text-[13px] font-semibold" style="color: #ffffff" :text="'Top Pages'" />
+                <View class="w-[36px] h-[36px] rounded-full items-center justify-center bg-gradient-to-br from-[#60a5fa] to-[#2563eb]">
+                  <Icon symbol="doc.richtext.fill" class="w-[16px] h-[16px]" style="color: #ffffff" />
+                </View>
+              </View>
+              <Text class="text-[12px] pt-[12px]" style="color: #ffffffb8" :text="'Compare pageviews, unique visitors, and trends across 24h, 7d, and 30d ranges.'" />
+            </Pressable>
+
+            <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" style="background-color: #ffffff12; border-color: #ffffff22" @click="activeSection.set('sources')">
+              <View class="flex-row items-center justify-between">
+                <Text class="text-[13px] font-semibold" style="color: #ffffff" :text="'Referrers & Geo'" />
+                <View class="w-[36px] h-[36px] rounded-full items-center justify-center bg-gradient-to-br from-[#60a5fa] to-[#2563eb]">
+                  <Icon symbol="globe.americas.fill" class="w-[16px] h-[16px]" style="color: #ffffff" />
+                </View>
+              </View>
+              <Text class="text-[12px] pt-[12px]" style="color: #ffffffb8" :text="'See where visitors discover your product and which regions drive engagement.'" />
+            </Pressable>
+
+            <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" style="background-color: #ffffff12; border-color: #ffffff22" @click="activeSection.set('quotas')">
+              <View class="flex-row items-center justify-between">
+                <Text class="text-[13px] font-semibold" style="color: #ffffff" :text="'Usage & Quotas'" />
+                <View class="w-[36px] h-[36px] rounded-full items-center justify-center bg-gradient-to-br from-[#60a5fa] to-[#2563eb]">
+                  <Icon symbol="gauge.with.dots.needle.67percent" class="w-[16px] h-[16px]" style="color: #ffffff" />
+                </View>
+              </View>
+              <Text class="text-[12px] pt-[12px]" style="color: #ffffffb8" :text="'Monitor monthly event allowances across all connected sites in one view.'" />
+            </Pressable>
+          </View>
+        </View>
+
+        <!-- Connected Overview Hub -->
+        <View :if="profile()" class="flex-col gap-[24px]">
+          <View class="flex-row items-center gap-[28px] pt-[6px]">
+            <View class="w-[132px] h-[132px] rounded-full items-center justify-center border-[10px]" style="background-color: #00000028; border-color: #ffffff44">
+              <Text class="text-[32px] font-bold" style="color: #ffffff" :text="formatCount(summary().realtimeVisitors)" />
+              <Text class="text-[9px] font-bold" style="color: #ffffffc8" :text="'LIVE NOW'" />
+            </View>
+            <View class="flex-1 flex-col gap-[10px]">
+              <Text class="text-[28px] font-bold" style="color: #ffffff" :text="formatCount(summary().pageviews) + ' pageviews in the last ' + range()" />
+              <Text class="text-[13px]" style="color: #ffffffcc" :text="'Cookieless web analytics and live audience metrics synced from ' + profileHost() + '.'" />
+              <View class="flex-row items-center gap-[8px] pt-[2px]">
+                <View class="flex-row items-center gap-[6px] px-[10px] py-[5px] rounded-full" style="background-color: #ffffff1c">
+                  <Icon symbol="person.2.fill" class="w-[11px] h-[11px]" style="color: #ffffff" />
+                  <Text class="text-[11px] font-medium" style="color: #ffffff" :text="formatCount(summary().visitors) + ' visitors'" />
+                </View>
+                <View class="flex-row items-center gap-[6px] px-[10px] py-[5px] rounded-full" style="background-color: #ffffff1c">
+                  <Icon symbol="clock.fill" class="w-[11px] h-[11px]" style="color: #ffffff" />
+                  <Text class="text-[11px] font-medium" style="color: #ffffff" :text="formattedDuration() + ' avg'" />
+                </View>
+                <View class="flex-row items-center gap-[6px] px-[10px] py-[5px] rounded-full" style="background-color: #ffffff1c">
+                  <Icon symbol="arrow.uturn.left" class="w-[11px] h-[11px]" style="color: #ffffff" />
+                  <Text class="text-[11px] font-medium" style="color: #ffffff" :text="Math.round(summary().bounceRate) + '% bounce'" />
+                </View>
+              </View>
+              <View class="flex-row items-center gap-[10px] pt-[4px]">
+                <Pressable class="flex-row items-center gap-[6px] h-[34px] px-[16px] rounded-full" style="background-color: #ffffff" @click="activeSection.set('pages')">
+                  <Icon symbol="doc.richtext.fill" class="w-[13px] h-[13px]" style="color: #143288" />
+                  <Text class="text-[12px] font-bold" style="color: #143288" :text="'Explore Pages'" />
+                </Pressable>
+                <Pressable class="flex-row items-center gap-[6px] h-[34px] px-[14px] rounded-full border" style="background-color: #ffffff14; border-color: #ffffff30" @click="openExternalUrl(profileDashboardUrl())">
+                  <Icon symbol="safari" class="w-[13px] h-[13px]" style="color: #ffffff" />
+                  <Text class="text-[12px] font-semibold" style="color: #ffffff" :text="'Open Web Dashboard'" />
+                </Pressable>
+              </View>
+            </View>
+          </View>
+
+          <View class="flex-col gap-[14px]">
+            <View class="flex-row gap-[14px]">
+              <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" style="background-color: #ffffff14; border-color: #ffffff24" @click="activeSection.set('pages')">
+                <View class="flex-row items-center justify-between">
+                  <View class="flex-row items-center gap-[8px]">
+                    <View class="w-[24px] h-[24px] rounded-[7px] items-center justify-center bg-gradient-to-br from-[#60a5fa] to-[#2563eb]">
+                      <Icon symbol="eye.fill" class="w-[12px] h-[12px]" style="color: #ffffff" />
+                    </View>
+                    <Text class="text-[13px] font-semibold" style="color: #ffffff" :text="'Pageviews'" />
+                  </View>
+                  <View class="w-[44px] h-[44px] rounded-full items-center justify-center bg-gradient-to-br from-[#60a5fa] to-[#2563eb] shadow-md">
+                    <Icon symbol="chart.xyaxis.line" class="w-[20px] h-[20px]" style="color: #ffffff" />
+                  </View>
+                </View>
+                <View class="flex-row items-end justify-between pt-[16px]">
+                  <View class="flex-col gap-[2px]">
+                    <Text class="text-[26px] font-bold" style="color: #ffffff" :text="formatCount(summary().pageviews)" />
+                    <Text class="text-[12px]" style="color: #ffffffb8" :text="formatCount(summary().sessions) + ' sessions'" />
+                  </View>
+                  <View class="px-[12px] py-[5px] rounded-full" style="background-color: #ffffff22">
+                    <Text class="text-[11px] font-semibold" style="color: #ffffff" :text="'Pages'" />
+                  </View>
+                </View>
+              </Pressable>
+
+              <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" style="background-color: #ffffff14; border-color: #ffffff24" @click="activeSection.set('sources')">
+                <View class="flex-row items-center justify-between">
+                  <View class="flex-row items-center gap-[8px]">
+                    <View class="w-[24px] h-[24px] rounded-[7px] items-center justify-center bg-gradient-to-br from-[#60a5fa] to-[#2563eb]">
+                      <Icon symbol="person.2.fill" class="w-[12px] h-[12px]" style="color: #ffffff" />
+                    </View>
+                    <Text class="text-[13px] font-semibold" style="color: #ffffff" :text="'Unique Visitors'" />
+                  </View>
+                  <View class="w-[44px] h-[44px] rounded-full items-center justify-center bg-gradient-to-br from-[#60a5fa] to-[#2563eb] shadow-md">
+                    <Icon symbol="globe.americas.fill" class="w-[20px] h-[20px]" style="color: #ffffff" />
+                  </View>
+                </View>
+                <View class="flex-row items-end justify-between pt-[16px]">
+                  <View class="flex-col gap-[2px]">
+                    <Text class="text-[26px] font-bold" style="color: #ffffff" :text="formatCount(summary().visitors)" />
+                    <Text class="text-[12px]" style="color: #ffffffb8" :text="summary().referrers.length + ' active referrers'" />
+                  </View>
+                  <View class="px-[12px] py-[5px] rounded-full" style="background-color: #ffffff22">
+                    <Text class="text-[11px] font-semibold" style="color: #ffffff" :text="'Sources'" />
+                  </View>
+                </View>
+              </Pressable>
+            </View>
+
+            <View class="flex-row gap-[14px]">
+              <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" style="background-color: #ffffff14; border-color: #ffffff24" @click="activeSection.set('pages')">
+                <View class="flex-row items-center justify-between">
+                  <View class="flex-row items-center gap-[8px]">
+                    <View class="w-[24px] h-[24px] rounded-[7px] items-center justify-center bg-gradient-to-br from-[#60a5fa] to-[#2563eb]">
+                      <Icon symbol="timer" class="w-[12px] h-[12px]" style="color: #ffffff" />
+                    </View>
+                    <Text class="text-[13px] font-semibold" style="color: #ffffff" :text="'Engagement'" />
+                  </View>
+                  <View class="w-[44px] h-[44px] rounded-full items-center justify-center bg-gradient-to-br from-[#60a5fa] to-[#2563eb] shadow-md">
+                    <Icon symbol="clock.fill" class="w-[20px] h-[20px]" style="color: #ffffff" />
+                  </View>
+                </View>
+                <View class="flex-row items-end justify-between pt-[16px]">
+                  <View class="flex-col gap-[2px]">
+                    <Text class="text-[26px] font-bold" style="color: #ffffff" :text="formattedDuration()" />
+                    <Text class="text-[12px]" style="color: #ffffffb8" :text="Math.round(summary().bounceRate) + '% bounce rate'" />
+                  </View>
+                  <View class="px-[12px] py-[5px] rounded-full" style="background-color: #ffffff22">
+                    <Text class="text-[11px] font-semibold" style="color: #ffffff" :text="'Inspect'" />
+                  </View>
+                </View>
+              </Pressable>
+
+              <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" style="background-color: #ffffff14; border-color: #ffffff24" @click="activeSection.set('quotas')">
+                <View class="flex-row items-center justify-between">
+                  <View class="flex-row items-center gap-[8px]">
+                    <View class="w-[24px] h-[24px] rounded-[7px] items-center justify-center bg-gradient-to-br from-[#60a5fa] to-[#2563eb]">
+                      <Icon symbol="gauge.with.dots.needle.67percent" class="w-[12px] h-[12px]" style="color: #ffffff" />
+                    </View>
+                    <Text class="text-[13px] font-semibold" style="color: #ffffff" :text="'Plan Quotas'" />
+                  </View>
+                  <View class="w-[44px] h-[44px] rounded-full items-center justify-center bg-gradient-to-br from-[#60a5fa] to-[#2563eb] shadow-md">
+                    <Icon symbol="chart.bar.fill" class="w-[20px] h-[20px]" style="color: #ffffff" />
+                  </View>
+                </View>
+                <View class="flex-row items-end justify-between pt-[16px]">
+                  <View class="flex-col gap-[2px]">
+                    <Text class="text-[26px] font-bold" style="color: #ffffff" :text="primaryQuota().value" />
+                    <Text class="text-[12px]" style="color: #ffffffb8" :text="primaryQuota().label" />
+                  </View>
+                  <View class="px-[12px] py-[5px] rounded-full" style="background-color: #ffffff22">
+                    <Text class="text-[11px] font-semibold" style="color: #ffffff" :text="'Meters'" />
+                  </View>
+                </View>
+              </Pressable>
+            </View>
+          </View>
+
+          <View class="flex-col gap-[8px] p-[18px] rounded-[18px] border" style="background-color: #ffffff12; border-color: #ffffff22">
+            <View class="flex-row items-center justify-between pb-[4px]">
+              <Text class="text-[14px] font-semibold" style="color: #ffffff" :text="'Top Pages'" />
+              <Pressable class="px-[10px] py-[4px] rounded-full" style="background-color: #ffffff18" @click="activeSection.set('pages')">
+                <Text class="text-[11px] font-semibold" style="color: #ffffff" :text="'View All'" />
+              </Pressable>
+            </View>
+            <Text :if="rankedPages().length === 0" class="text-[13px] py-[12px]" style="color: #ffffffa8" :text="'No pageviews recorded in this range.'" />
+            <View :for="p in rankedPages().slice(0, 5)" :key="p.path" class="flex-col gap-[5px] py-[6px]">
+              <View class="flex-row items-center justify-between">
+                <Text class="text-[13px] font-medium flex-1 pr-[12px]" style="color: #ffffff" :numberOfLines="1" :text="p.path" />
+                <Text class="text-[12px] font-semibold" style="color: #ffffff" :text="formatCount(p.pageviews) + ' views'" />
+              </View>
+              <View class="h-[4px] rounded-full overflow-hidden" style="background-color: #ffffff20">
+                <View class="h-[4px] rounded-full" :style="'background-color: #ffffff; width: ' + p.pct + '%'" />
+              </View>
+            </View>
+          </View>
         </View>
       </View>
+    </ScrollView>
+  </View>
 
-      <View :if="errorText()" class="p-[12px] border rounded-[10px]" style="border-color: #ef4444">
-        <Text class="text-[13px]" style="color: #ef4444" :text="errorText()" />
+  <!-- MODE B: Inset Rounded Sheet -->
+  <View :if="activeSection() !== 'overview'" class="flex-1 flex-col min-w-0 m-[8px] ml-0 rounded-[14px] overflow-hidden shadow-lg" style="background-color: windowBackground">
+    <View class="h-[52px] px-[20px] flex-row items-center justify-between border-b shrink-0" style="border-color: separator">
+      <View class="flex-row items-center gap-[8px]">
+        <Text class="text-[13px]" style="color: secondaryLabel" :text="'AnalyticsHQ'" />
+        <Text class="text-[12px]" style="color: secondaryLabel" :text="'›'" />
+        <Text class="text-[13px] font-semibold" style="color: label" :text="sectionTitle()" />
       </View>
-
-      <View :if="!profile() && activeSection() !== 'settings'" class="flex-col gap-[10px] p-[20px] border rounded-[12px]" style="border-color: separator">
-        <Text class="font-semibold text-[15px]" :text="'Connect your AnalyticsHQ site'" />
-        <Text class="text-[13px]" style="color: secondaryLabel" :text="'Sign in with your browser or enter your site ID and read key for realtime traffic and Core Web Vitals.'" />
-        <View class="flex-row gap-[8px] pt-[4px]">
-          <Button title="Sign In with Browser" symbol="safari" @click="beginConnect()" />
-          <Button title="Enter Read Key" symbol="key.fill" variant="ghost" @click="activeSection.set('settings')" />
+      <View class="flex-row items-center gap-[8px]">
+        <View :if="profile()" class="flex-row items-center gap-[4px]">
+          <Pressable class="px-[10px] h-[26px] rounded-full items-center justify-center" :style="range() === '24h' ? 'background-color: #2563eb' : 'background-color: controlBackground'" @click="switchRange('24h')">
+            <Text class="text-[11px] font-semibold" :style="range() === '24h' ? 'color: #ffffff' : 'color: label'" :text="'24h'" />
+          </Pressable>
+          <Pressable class="px-[10px] h-[26px] rounded-full items-center justify-center" :style="range() === '7d' ? 'background-color: #2563eb' : 'background-color: controlBackground'" @click="switchRange('7d')">
+            <Text class="text-[11px] font-semibold" :style="range() === '7d' ? 'color: #ffffff' : 'color: label'" :text="'7d'" />
+          </Pressable>
+          <Pressable class="px-[10px] h-[26px] rounded-full items-center justify-center" :style="range() === '30d' ? 'background-color: #2563eb' : 'background-color: controlBackground'" @click="switchRange('30d')">
+            <Text class="text-[11px] font-semibold" :style="range() === '30d' ? 'color: #ffffff' : 'color: label'" :text="'30d'" />
+          </Pressable>
         </View>
+        <Pressable :if="profile()" class="flex-row items-center gap-[6px] h-[28px] px-[12px] rounded-[8px] border" style="border-color: separator" @click="refresh()">
+          <Icon symbol="arrow.clockwise" class="w-[12px] h-[12px]" style="color: #2563eb" />
+          <Text class="text-[12px] font-medium" style="color: label" :text="loading() ? 'Syncing...' : 'Refresh'" />
+        </Pressable>
       </View>
+    </View>
 
-      <View :if="profile() && activeSection() === 'overview'" class="flex-col gap-[14px]">
-        <View class="flex-row gap-[12px]">
-          <View class="flex-1 flex-col gap-[4px] p-[16px] border rounded-[12px]" style="border-color: separator">
-            <Text class="text-[12px]" style="color: secondaryLabel" :text="'Realtime'" />
-            <Text class="font-bold text-[24px]" style="color: #10b981" :text="formatCount(summary().realtimeVisitors)" />
-          </View>
-          <View class="flex-1 flex-col gap-[4px] p-[16px] border rounded-[12px]" style="border-color: separator">
-            <Text class="text-[12px]" style="color: secondaryLabel" :text="'Visitors'" />
-            <Text class="font-bold text-[24px]" :text="formatCount(summary().visitors)" />
-          </View>
-          <View class="flex-1 flex-col gap-[4px] p-[16px] border rounded-[12px]" style="border-color: separator">
-            <Text class="text-[12px]" style="color: secondaryLabel" :text="'Pageviews'" />
-            <Text class="font-bold text-[24px]" :text="formatCount(summary().pageviews)" />
-          </View>
-          <View class="flex-1 flex-col gap-[4px] p-[16px] border rounded-[12px]" style="border-color: separator">
-            <Text class="text-[12px]" style="color: secondaryLabel" :text="'Bounce Rate'" />
-            <Text class="font-bold text-[24px]" :text="summary().bounceRate + '%'" />
-          </View>
+    <!-- PAGES SECTION -->
+    <ScrollView :if="activeSection() === 'pages'" class="flex-1">
+      <View class="flex-col gap-[16px] p-[24px]">
+        <View class="flex-row items-center justify-between">
+          <Text class="text-[15px] font-semibold" style="color: label" :text="'Top Pages (' + range() + ')'" />
+          <TextInput class="w-[240px] h-[30px] px-[10px] rounded-[8px] text-[12px]" placeholder="Filter page path..." :value="pageSearch()" @input="pageSearch.set(readEventText($event))" />
         </View>
-
-        <View class="flex-col gap-[8px] p-[16px] border rounded-[12px]" style="border-color: separator">
-          <Text class="font-semibold text-[14px]" :text="'Top Pages'" />
-          <Text :if="summary().topPages.length === 0" class="text-[13px]" style="color: secondaryLabel" :text="'No pageviews recorded in this range.'" />
-          <View :for="pg in summary().topPages" :key="pg.path" class="flex-row items-center justify-between py-[6px] border-t" style="border-color: separator">
-            <Text class="font-medium text-[13px] flex-1" :numberOfLines="1" :text="pg.path" />
-            <Text class="text-[12px]" style="color: secondaryLabel" :text="formatCount(pg.visitors) + ' visitors · ' + formatCount(pg.pageviews) + ' views'" />
-          </View>
-        </View>
-      </View>
-
-      <View :if="profile() && activeSection() === 'pages'" class="flex-col gap-[12px]">
-        <View class="flex-col gap-[8px] p-[16px] border rounded-[12px]" style="border-color: separator">
-          <Text class="font-semibold text-[14px]" :text="'Top Referrers'" />
-          <Text :if="summary().referrers.length === 0" class="text-[13px]" style="color: secondaryLabel" :text="'No referrers recorded in this range.'" />
-          <View :for="ref in summary().referrers" :key="ref.source" class="flex-row items-center justify-between py-[8px] border-t" style="border-color: separator">
-            <Text class="font-medium text-[13px]" :text="ref.source" />
-            <Text class="text-[12px]" style="color: secondaryLabel" :text="formatCount(ref.visitors) + ' visitors'" />
+        <View class="flex-col gap-[10px] p-[18px] rounded-[12px] border" style="background-color: controlBackground; border-color: separator">
+          <Text :if="rankedPages().length === 0" class="text-[13px]" style="color: secondaryLabel" :text="profile() ? 'No pageviews recorded for this filter.' : 'Connect a site in Settings to view traffic.'" />
+          <View :for="p in rankedPages()" :key="p.path" class="flex-col gap-[5px] py-[6px]">
+            <View class="flex-row items-center justify-between">
+              <Text class="text-[13px] font-medium flex-1 pr-[12px]" style="color: label" :numberOfLines="1" :text="p.path" />
+              <Text class="text-[12px] font-semibold" style="color: #2563eb" :text="formatCount(p.pageviews) + ' views · ' + formatCount(p.visitors) + ' visitors'" />
+            </View>
+            <View class="h-[6px] rounded-full overflow-hidden" style="background-color: windowBackground">
+              <View class="h-[6px] rounded-full" :style="'background-color: #2563eb; width: ' + p.pct + '%'" />
+            </View>
           </View>
         </View>
       </View>
+    </ScrollView>
 
-      <View :if="profile() && activeSection() === 'quotas'" class="flex-col gap-[8px] p-[16px] border rounded-[12px]" style="border-color: separator">
-        <Text class="font-semibold text-[14px]" :text="'Workspace Quotas'" />
-        <Text :if="usage().length === 0" class="text-[13px]" style="color: secondaryLabel" :text="'No usage meters reported yet.'" />
-        <View :for="m in usage()" :key="m.label" class="flex-row items-center justify-between py-[8px] border-t" style="border-color: separator">
-          <Text class="font-medium text-[13px]" :text="m.label" />
-          <Text class="text-[13px]" style="color: secondaryLabel" :text="m.limit !== null ? (formatCount(m.used) + ' / ' + formatCount(m.limit)) : formatCount(m.used)" />
+    <!-- SOURCES SECTION -->
+    <ScrollView :if="activeSection() === 'sources'" class="flex-1">
+      <View class="flex-col gap-[16px] p-[24px]">
+        <View class="flex-row gap-[16px]">
+          <View class="flex-1 flex-col gap-[10px] p-[18px] rounded-[12px] border" style="background-color: controlBackground; border-color: separator">
+            <Text class="text-[14px] font-semibold" style="color: label" :text="'Top Referrers'" />
+            <Text :if="rankedReferrers().length === 0" class="text-[13px]" style="color: secondaryLabel" :text="'No referrer traffic yet.'" />
+            <View :for="r in rankedReferrers()" :key="r.source" class="flex-col gap-[5px] py-[6px]">
+              <View class="flex-row items-center justify-between">
+                <Text class="text-[13px] font-medium flex-1 pr-[8px]" style="color: label" :numberOfLines="1" :text="r.source || 'Direct'" />
+                <Text class="text-[12px] font-semibold" style="color: #2563eb" :text="formatCount(r.visitors || r.pageviews)" />
+              </View>
+              <View class="h-[6px] rounded-full overflow-hidden" style="background-color: windowBackground">
+                <View class="h-[6px] rounded-full" :style="'background-color: #2563eb; width: ' + r.pct + '%'" />
+              </View>
+            </View>
+          </View>
+
+          <View class="flex-1 flex-col gap-[10px] p-[18px] rounded-[12px] border" style="background-color: controlBackground; border-color: separator">
+            <Text class="text-[14px] font-semibold" style="color: label" :text="'Top Countries'" />
+            <Text :if="rankedCountries().length === 0" class="text-[13px]" style="color: secondaryLabel" :text="'No country breakdown yet.'" />
+            <View :for="c in rankedCountries()" :key="c.code" class="flex-col gap-[5px] py-[6px]">
+              <View class="flex-row items-center justify-between">
+                <Text class="text-[13px] font-medium" style="color: label" :text="c.code" />
+                <Text class="text-[12px] font-semibold" style="color: #2563eb" :text="formatCount(c.count)" />
+              </View>
+              <View class="h-[6px] rounded-full overflow-hidden" style="background-color: windowBackground">
+                <View class="h-[6px] rounded-full" :style="'background-color: #2563eb; width: ' + c.pct + '%'" />
+              </View>
+            </View>
+          </View>
         </View>
       </View>
+    </ScrollView>
 
-      <View :if="activeSection() === 'settings'" class="flex-col gap-[14px]">
-        <View class="flex-col gap-[10px] p-[16px] border rounded-[12px]" style="border-color: separator">
-          <Text class="font-semibold text-[14px]" :text="'Connect AnalyticsHQ Site'" />
-          <Text class="text-[12px]" style="color: secondaryLabel" :text="'Host URL'" />
-          <TextInput class="h-[32px] text-[13px]" placeholder="https://analyticshq.org" :value="formUrl()" @input="formUrl.set(readEventText($event))" />
-          <Text class="text-[12px]" style="color: secondaryLabel" :text="'Site ID'" />
-          <TextInput class="h-[32px] text-[13px]" placeholder="site_..." :value="formSiteId()" @input="formSiteId.set(readEventText($event))" />
-          <Text class="text-[12px]" style="color: secondaryLabel" :text="'Read Key'" />
-          <TextInput class="h-[32px] text-[13px]" placeholder="ahq_read_..." :value="formKey()" @input="formKey.set(readEventText($event))" />
-          <View class="flex-row gap-[8px] pt-[6px]">
-            <Button title="Save Key" symbol="checkmark.circle.fill" @click="saveManualKey()" />
-            <Button title="Browser Sign-In" symbol="safari" variant="ghost" @click="beginConnect()" />
+    <!-- QUOTAS SECTION -->
+    <ScrollView :if="activeSection() === 'quotas'" class="flex-1">
+      <View class="flex-col gap-[14px] p-[24px]">
+        <View class="flex-col gap-[12px] p-[18px] rounded-[12px] border" style="background-color: controlBackground; border-color: separator">
+          <Text class="text-[15px] font-semibold" style="color: label" :text="'Site Quotas & Events'" />
+          <Text :if="usage().length === 0" class="text-[13px]" style="color: secondaryLabel" :text="'Connect a site to view usage meters.'" />
+          <View :for="m in usage()" :key="m.label" class="flex-col gap-[6px] py-[8px] border-t" style="border-color: separator">
+            <View class="flex-row items-center justify-between">
+              <Text class="text-[13px] font-semibold" style="color: label" :text="m.label" />
+              <Text class="text-[12px] font-semibold" style="color: #2563eb" :text="m.limit !== null ? (formatCount(m.used) + ' / ' + formatCount(m.limit)) : formatCount(m.used)" />
+            </View>
+            <View class="h-[7px] rounded-full overflow-hidden" style="background-color: windowBackground">
+              <View class="h-[7px] rounded-full" :style="'background-color: #2563eb; width: ' + (m.limit ? Math.min(100, Math.max(4, Math.round((m.used / m.limit) * 100))) : 20) + '%'" />
+            </View>
           </View>
-          <Text :if="formNotice()" class="text-[12px]" style="color: secondaryLabel" :text="formNotice()" />
+        </View>
+      </View>
+    </ScrollView>
+
+    <!-- SETTINGS SECTION -->
+    <ScrollView :if="activeSection() === 'settings'" class="flex-1">
+      <View class="flex-col gap-[16px] p-[24px] max-w-[740px]">
+        <View class="flex-row items-center justify-between p-[18px] rounded-[12px] border" style="background-color: controlBackground; border-color: separator">
+          <View class="flex-col gap-[3px] flex-1 pr-[16px]">
+            <Text class="text-[14px] font-semibold" style="color: label" :text="'Browser Sign-In'" />
+            <Text class="text-[12px]" style="color: secondaryLabel" :text="'Approve AnalyticsHQ Desktop in your browser with one click, no keys to copy.'" />
+          </View>
+          <Pressable class="flex-row items-center gap-[6px] h-[34px] px-[16px] rounded-full" style="background-color: #2563eb" @click="beginConnect()">
+            <Icon symbol="safari.fill" class="w-[13px] h-[13px]" style="color: #ffffff" />
+            <Text class="text-[12px] font-semibold" style="color: #ffffff" :text="connectCode() ? ('Code: ' + connectCode()) : 'Sign In with Browser'" />
+          </Pressable>
         </View>
 
-        <View :if="profiles().length > 0" class="flex-col gap-[8px] p-[16px] border rounded-[12px]" style="border-color: separator">
-          <Text class="font-semibold text-[14px]" :text="'Saved Sites'" />
-          <View :for="item in profiles()" :key="item.id" class="flex-row items-center justify-between py-[8px] border-t" style="border-color: separator">
-            <View class="flex-col">
-              <Text class="font-medium text-[13px]" :text="item.name" />
+        <View class="flex-col gap-[10px] p-[18px] rounded-[12px] border" style="background-color: controlBackground; border-color: separator">
+          <Text class="text-[14px] font-semibold" style="color: label" :text="'Manual Site Connection'" />
+          <View class="flex-row gap-[12px]">
+            <View class="flex-1 flex-col gap-[4px]">
+              <Text class="text-[11px] font-medium" style="color: secondaryLabel" :text="'Host URL'" />
+              <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" placeholder="https://analyticshq.org" :value="formUrl()" @input="formUrl.set(readEventText($event))" />
+            </View>
+            <View class="flex-1 flex-col gap-[4px]">
+              <Text class="text-[11px] font-medium" style="color: secondaryLabel" :text="'Site ID'" />
+              <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" placeholder="my-site" :value="formSite()" @input="formSite.set(readEventText($event))" />
+            </View>
+          </View>
+          <View class="flex-row gap-[12px]">
+            <View class="flex-1 flex-col gap-[4px]">
+              <Text class="text-[11px] font-medium" style="color: secondaryLabel" :text="'Read Key'" />
+              <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" placeholder="ahq_read_..." :value="formKey()" @input="formKey.set(readEventText($event))" />
+            </View>
+            <View class="flex-1 flex-col gap-[4px]">
+              <Text class="text-[11px] font-medium" style="color: secondaryLabel" :text="'Display Label (optional)'" />
+              <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" placeholder="Marketing Site" :value="formName()" @input="formName.set(readEventText($event))" />
+            </View>
+          </View>
+          <View class="flex-row items-center justify-between pt-[6px]">
+            <Text class="text-[12px]" style="color: #2563eb" :text="formNotice()" />
+            <Pressable class="h-[34px] px-[18px] rounded-full items-center justify-center" style="background-color: #2563eb" @click="saveManualKey()">
+              <Text class="text-[12px] font-semibold" style="color: #ffffff" :text="'Save & Connect'" />
+            </Pressable>
+          </View>
+        </View>
+
+        <View :if="profiles().length > 0" class="flex-col gap-[8px] p-[18px] rounded-[12px] border" style="background-color: controlBackground; border-color: separator">
+          <Text class="text-[14px] font-semibold" style="color: label" :text="'Saved Sites'" />
+          <View :for="item in profiles()" :key="item.id" class="flex-row items-center justify-between py-[10px] border-t" style="border-color: separator">
+            <View class="flex-col gap-[2px]">
+              <View class="flex-row items-center gap-[8px]">
+                <Text class="text-[13px] font-semibold" style="color: label" :text="item.name" />
+                <View :if="profile()?.id === item.id" class="px-[7px] py-[2px] rounded-full" style="background-color: #2563eb1e">
+                  <Text class="text-[10px] font-bold" style="color: #2563eb" :text="'ACTIVE'" />
+                </View>
+              </View>
               <Text class="text-[11px]" style="color: secondaryLabel" :text="item.siteId + ' · ' + maskAnalyticsKey(item.readKey)" />
             </View>
             <View class="flex-row gap-[8px]">
-              <Button title="Use" variant="ghost" @click="chooseProfile(item.id)" />
-              <Button title="Remove" variant="ghost" @click="disconnectProfile(item.id)" />
+              <Pressable :if="profile()?.id !== item.id" class="px-[12px] h-[28px] rounded-[7px] border items-center justify-center" style="border-color: separator" @click="chooseProfile(item.id)">
+                <Text class="text-[12px] font-medium" style="color: label" :text="'Switch'" />
+              </Pressable>
+              <Pressable class="px-[12px] h-[28px] rounded-[7px] items-center justify-center" style="background-color: #2563eb18" @click="disconnectProfile(item.id)">
+                <Text class="text-[12px] font-medium" style="color: #2563eb" :text="'Remove'" />
+              </Pressable>
             </View>
           </View>
         </View>
       </View>
-    </View>
-  </ScrollView>
+    </ScrollView>
+  </View>
 </View>
