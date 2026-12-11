@@ -109,3 +109,7 @@ storage/framework/cache/
 
 # Local performance measurements
 /storage/benchmarks/
+/storage/framework/desktop
+/storage/framework/mobile
+/storage/app/desktop-updates
+/build/
