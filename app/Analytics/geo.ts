@@ -165,7 +165,19 @@ function reader(): GeoReader | null {
   if (cached !== null)
     return cached || null
   try {
-    cached = new Reader<MmdbResponse>(readFileSync(geoDbPath()), { cache: { max: 4096 } }) as unknown as GeoReader
+    // mmdb-lib takes a cache implementation, not cache sizing options.
+    // Cache decoded records by database offset, never by visitor IP.
+    const records = new Map<string | number, unknown>()
+    cached = new Reader<MmdbResponse>(readFileSync(geoDbPath()), {
+      cache: {
+        get: key => records.get(key),
+        set(key, value) {
+          if (!records.has(key) && records.size >= 4096)
+            records.delete(records.keys().next().value!)
+          records.set(key, value)
+        },
+      },
+    }) as unknown as GeoReader
   }
   catch {
     // Absent, unreadable, or not a valid MMDB. All three mean the same thing to
