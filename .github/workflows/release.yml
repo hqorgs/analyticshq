@@ -61,6 +61,8 @@ jobs:
           if printf '%s' "$version" | grep -q -- '-build\.'; then
             build_number="${version##*-build.}"
             version="${version%%-build.*}"
+          elif printf '%s' "$version" | grep -q -- '-'; then
+            version="${version%%-*}"
           fi
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             upload_stores="${INPUT_UPLOAD_STORES:-true}"
