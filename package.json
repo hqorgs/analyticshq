@@ -1,7 +1,7 @@
 {
   "name": "analyticshq",
   "type": "module",
-  "version": "1.0.0-rc.0",
+  "version": "1.0.0-rc.1",
   "private": true,
   "description": "AnalyticsHQ - privacy-first web and app analytics built with Stacks",
   "author": "Chris Breuer <chris@stacksjs.com>",

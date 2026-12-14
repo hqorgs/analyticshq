@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.0-rc.1 - 2026-12-14
+
+- No notable changes
+
 ## v1.0.0-rc.0 - 2026-12-14
 
 - chore(release): wire pantry release:* scripts and handle prerelease tags (dd36cde)
