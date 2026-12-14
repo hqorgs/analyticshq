@@ -1,4 +1,5 @@
 <script server>
+import { withQueryTimeout } from '../../app/Support/query-timeout'
 // analyticshq dashboard. Queries PostgreSQL for the selected site + range;
 // falls back to an empty state when the database isn't reachable yet, so the
 // page always renders. Populates for real once DB_CONNECTION=postgres points
@@ -934,19 +935,7 @@ try {
     viewGranted = true
   }
   else {
-    let __dashTimeout: ReturnType<typeof useTimeout> | undefined
-    try {
-      await Promise.race([
-        loadData(),
-        new Promise<never>((_resolve, reject) => {
-          __dashTimeout = useTimeout(() => reject(new Error('db timeout')), 5000)
-        }),
-      ])
-    }
-    finally {
-      if (__dashTimeout)
-        __dashTimeout.stop()
-    }
+    await withQueryTimeout(loadData())
   }
 }
 catch {
