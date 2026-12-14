@@ -140,8 +140,8 @@ onMount(() => {
         </View>
 
         <View class="overflow-hidden h-[190px] w-full bg-stone-100 dark:bg-neutral-950 rounded-xl">
-          <Svg :viewBox="NATIVE_MAP_VIEWBOX" class="h-[190px] w-full">
-            <Path
+          <svg :viewBox="NATIVE_MAP_VIEWBOX" class="h-[190px] w-full">
+            <path
               :for="c in NATIVE_WORLD_COUNTRIES"
               :key="c.id"
               :d="c.d"
@@ -151,7 +151,7 @@ onMount(() => {
               stroke-opacity="0.16"
               stroke-width="0.6"
             />
-            <Circle
+            <circle
               :for="m in NATIVE_MICRO_MARKERS"
               :key="m.id"
               :cx="m.cx"
@@ -161,7 +161,7 @@ onMount(() => {
               stroke="#ffffff"
               stroke-width="1"
             />
-          </Svg>
+          </svg>
         </View>
 
         <View :if="rankedCountries().length > 0" class="flex-col gap-2 pt-1">

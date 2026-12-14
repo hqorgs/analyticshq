@@ -226,14 +226,14 @@ onMount(() => {
           <Text class="text-neutral-400 text-xs" :text="formatCount(summary().sessions) + ' sessions'" />
         </View>
         <View :if="summary().timeseries.length > 0" class="h-[148px] w-full">
-          <Svg viewBox="0 0 340 148" class="h-[148px] w-full">
-            <Line x1="0" y1="37" x2="340" y2="37" stroke="#94a3b8" stroke-opacity="0.2" stroke-width="1" />
-            <Line x1="0" y1="74" x2="340" y2="74" stroke="#94a3b8" stroke-opacity="0.2" stroke-width="1" />
-            <Line x1="0" y1="111" x2="340" y2="111" stroke="#94a3b8" stroke-opacity="0.2" stroke-width="1" />
-            <Path :d="chart().areaPath" fill="#2563eb" fill-opacity="0.16" />
-            <Path :d="chart().viewsLine" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
-            <Path :d="chart().visitorsLine" fill="none" stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-          </Svg>
+          <svg viewBox="0 0 340 148" class="h-[148px] w-full">
+            <line x1="0" y1="37" x2="340" y2="37" stroke="#94a3b8" stroke-opacity="0.2" stroke-width="1" />
+            <line x1="0" y1="74" x2="340" y2="74" stroke="#94a3b8" stroke-opacity="0.2" stroke-width="1" />
+            <line x1="0" y1="111" x2="340" y2="111" stroke="#94a3b8" stroke-opacity="0.2" stroke-width="1" />
+            <path :d="chart().areaPath" fill="#2563eb" fill-opacity="0.16" />
+            <path :d="chart().viewsLine" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+            <path :d="chart().visitorsLine" fill="none" stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
         </View>
         <Text :if="summary().timeseries.length === 0" class="py-6 text-center text-neutral-500 text-xs dark:text-neutral-400" :text="'No traffic buckets recorded in this range yet.'" />
       </View>

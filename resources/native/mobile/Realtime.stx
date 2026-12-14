@@ -157,8 +157,8 @@ onMount(() => {
         </View>
 
         <View :if="mapMode() === 'vector'" class="overflow-hidden h-[200px] w-full bg-stone-100 dark:bg-neutral-950 rounded-xl">
-          <Svg :viewBox="NATIVE_MAP_VIEWBOX" class="h-[200px] w-full">
-            <Path
+          <svg :viewBox="NATIVE_MAP_VIEWBOX" class="h-[200px] w-full">
+            <path
               :for="c in NATIVE_WORLD_COUNTRIES"
               :key="c.id"
               :d="c.d"
@@ -168,7 +168,7 @@ onMount(() => {
               stroke-opacity="0.16"
               stroke-width="0.6"
             />
-            <Circle
+            <circle
               :for="pt in live().points"
               :key="pt.country + '-' + pt.label"
               :cx="(NATIVE_WORLD_COUNTRIES.find(w => w.id === pt.country)?.cx ?? NATIVE_MICRO_MARKERS.find(m => m.id === pt.country)?.cx ?? 400)"
@@ -179,7 +179,7 @@ onMount(() => {
               stroke="#ffffff"
               stroke-width="1.5"
             />
-          </Svg>
+          </svg>
         </View>
 
         <Map

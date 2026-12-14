@@ -83,7 +83,7 @@ onMount(() => {
     </View>
     <View class="flex-row gap-[6px] items-center">
       <View class="px-[8px] py-[2px] rounded-full" style="background-color: #10b98122">
-        <Text class="font-bold text-[11px]" style="color: #059669; font-variant-numeric: tabular-nums" :text="formatCount(summary().realtimeVisitors) + ' live'" />
+        <Text class="font-bold text-[11px]" style="color: #059669" :text="formatCount(summary().realtimeVisitors) + ' live'" />
       </View>
       <Pressable class="items-center justify-center h-[24px] w-[24px] border rounded-[6px]" style="border-color: separator" @click="openSettings()">
         <Icon symbol="gearshape" class="h-[12px] w-[12px]" style="color: secondaryLabel" />
@@ -122,26 +122,26 @@ onMount(() => {
     <View class="flex-row gap-[8px]">
       <View class="flex-1 flex-col gap-[2px] p-[10px] border rounded-[10px]" style="background-color: controlBackground; border-color: separator">
         <Text class="font-semibold text-[10px]" style="color: secondaryLabel" :text="popoverRange().toUpperCase() + ' PAGEVIEWS'" />
-        <Text class="font-bold text-[19px]" style="color: label; font-variant-numeric: tabular-nums" :text="formatCount(summary().pageviews)" />
+        <Text class="font-bold text-[19px]" style="color: label" :text="formatCount(summary().pageviews)" />
       </View>
       <View class="flex-1 flex-col gap-[2px] p-[10px] border rounded-[10px]" style="background-color: controlBackground; border-color: separator">
         <Text class="font-semibold text-[10px]" style="color: secondaryLabel" :text="popoverRange().toUpperCase() + ' VISITORS'" />
-        <Text class="font-bold text-[19px]" style="color: label; font-variant-numeric: tabular-nums" :text="formatCount(summary().visitors)" />
+        <Text class="font-bold text-[19px]" style="color: label" :text="formatCount(summary().visitors)" />
       </View>
     </View>
 
     <View :if="summary().timeseries.length > 0" class="p-[6px] h-[68px] w-full border rounded-[8px]" style="background-color: controlBackground; border-color: separator">
-      <Svg viewBox="0 0 296 68" class="h-[56px] w-full">
-        <Path :d="spark().areaPath" fill="#2563eb" fill-opacity="0.16" />
-        <Path :d="spark().viewsLine" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-      </Svg>
+      <svg viewBox="0 0 296 68" class="h-[56px] w-full">
+        <path :d="spark().areaPath" fill="#2563eb" fill-opacity="0.16" />
+        <path :d="spark().viewsLine" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
     </View>
 
     <View class="flex-col gap-[5px]">
       <Text class="font-semibold text-[10px]" style="color: secondaryLabel" :text="'TOP PAGES (' + popoverRange().toUpperCase() + ')'" />
       <View :for="p in summary().topPages.slice(0, 3)" :key="p.path" class="flex-row gap-[8px] items-center justify-between">
         <Text class="flex-1 text-[12px]" style="color: label" :numberOfLines="1" :text="p.path" />
-        <Text class="font-semibold text-[11px]" style="color: secondaryLabel; font-variant-numeric: tabular-nums" :text="formatCount(p.pageviews)" />
+        <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="formatCount(p.pageviews)" />
       </View>
       <Text :if="summary().topPages.length === 0" class="text-[11px]" style="color: secondaryLabel" :text="'No pageviews in this window.'" />
     </View>
@@ -150,7 +150,7 @@ onMount(() => {
       <Text class="font-semibold text-[10px]" style="color: secondaryLabel" :text="'TOP COUNTRIES'" />
       <View :for="c in summary().countries.slice(0, 3)" :key="c.code" class="flex-row gap-[8px] items-center justify-between">
         <Text class="flex-1 text-[12px]" style="color: label" :numberOfLines="1" :text="c.code + '  ' + c.name" />
-        <Text class="font-semibold text-[11px]" style="color: secondaryLabel; font-variant-numeric: tabular-nums" :text="formatCount(c.count)" />
+        <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="formatCount(c.count)" />
       </View>
     </View>
 

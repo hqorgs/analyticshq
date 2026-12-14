@@ -573,7 +573,7 @@ onMount(() => {
 })
 </script>
 
-<SplitView orientation="horizontal" dividerStyle="thin" autosaveName="analyticshq-main-split" class="flex-1" testID="analyticshq-main">
+<View class="flex-1 flex-row" testID="analyticshq-main">
   <!-- Native macOS Vibrancy Sidebar -->
   <View material="sidebar" class="flex-col justify-between shrink-0 pb-[14px] pt-[46px] px-[12px] max-w-[280px] min-w-[200px] w-[228px]">
     <View class="flex-col gap-[12px]">
@@ -700,7 +700,7 @@ onMount(() => {
       </View>
 
       <View class="flex-row gap-[8px] items-center">
-        <SegmentedControl
+        <NativeSegmentedControl
           :if="profile()"
           :segments="['24h', '7d', '30d', '90d']"
           :selectedIndex="RANGES.indexOf(range())"
@@ -812,7 +812,7 @@ onMount(() => {
                   <Text class="font-semibold text-[10px]" :style="visDelta().positive ? 'color: #059669' : 'color: #dc2626'" :text="visDelta().label" />
                 </View>
               </View>
-              <Text class="font-bold text-[26px]" style="color: label; font-variant-numeric: tabular-nums" :text="formatCount(summary().visitors)" />
+              <Text class="font-bold text-[26px]" style="color: label" :text="formatCount(summary().visitors)" />
               <Text class="text-[11px]" style="color: tertiaryLabel" :text="formatCount(summary().sessions) + ' sessions'" />
             </View>
 
@@ -823,7 +823,7 @@ onMount(() => {
                   <Text class="font-semibold text-[10px]" :style="pvDelta().positive ? 'color: #059669' : 'color: #dc2626'" :text="pvDelta().label" />
                 </View>
               </View>
-              <Text class="font-bold text-[26px]" style="color: label; font-variant-numeric: tabular-nums" :text="formatCount(summary().pageviews)" />
+              <Text class="font-bold text-[26px]" style="color: label" :text="formatCount(summary().pageviews)" />
               <Text class="text-[11px]" style="color: tertiaryLabel" :text="'Last ' + range()" />
             </View>
 
@@ -834,7 +834,7 @@ onMount(() => {
                   <Text class="font-semibold text-[10px]" style="color: #2563eb" :text="sessDelta().label + ' sess'" />
                 </View>
               </View>
-              <Text class="font-bold text-[26px]" style="color: label; font-variant-numeric: tabular-nums" :text="Math.round(summary().bounceRate) + '%'" />
+              <Text class="font-bold text-[26px]" style="color: label" :text="Math.round(summary().bounceRate) + '%'" />
               <Text class="text-[11px]" style="color: tertiaryLabel" :text="'Single-page visits'" />
             </View>
 
@@ -845,7 +845,7 @@ onMount(() => {
                   <Text class="font-semibold text-[10px]" :style="durDelta().positive ? 'color: #059669' : 'color: #dc2626'" :text="durDelta().label" />
                 </View>
               </View>
-              <Text class="font-bold text-[26px]" style="color: label; font-variant-numeric: tabular-nums" :text="formatDuration(summary().avgDurationSeconds)" />
+              <Text class="font-bold text-[26px]" style="color: label" :text="formatDuration(summary().avgDurationSeconds)" />
               <Text class="text-[11px]" style="color: tertiaryLabel" :text="'Per engaged session'" />
             </View>
           </View>
@@ -867,14 +867,14 @@ onMount(() => {
             </View>
 
             <View :if="summary().timeseries.length > 0" class="h-[172px] w-full">
-              <Svg viewBox="0 0 640 172" class="h-[172px] w-full">
-                <Line x1="0" y1="43" x2="640" y2="43" stroke="#94a3b8" stroke-opacity="0.2" stroke-width="1" />
-                <Line x1="0" y1="86" x2="640" y2="86" stroke="#94a3b8" stroke-opacity="0.2" stroke-width="1" />
-                <Line x1="0" y1="129" x2="640" y2="129" stroke="#94a3b8" stroke-opacity="0.2" stroke-width="1" />
-                <Path :d="chartPaths().areaPath" fill="#2563eb" fill-opacity="0.14" />
-                <Path :d="chartPaths().viewsLine" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
-                <Path :d="chartPaths().visitorsLine" fill="none" stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-              </Svg>
+              <svg viewBox="0 0 640 172" class="h-[172px] w-full">
+                <line x1="0" y1="43" x2="640" y2="43" stroke="#94a3b8" stroke-opacity="0.2" stroke-width="1" />
+                <line x1="0" y1="86" x2="640" y2="86" stroke="#94a3b8" stroke-opacity="0.2" stroke-width="1" />
+                <line x1="0" y1="129" x2="640" y2="129" stroke="#94a3b8" stroke-opacity="0.2" stroke-width="1" />
+                <path :d="chartPaths().areaPath" fill="#2563eb" fill-opacity="0.14" />
+                <path :d="chartPaths().viewsLine" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+                <path :d="chartPaths().visitorsLine" fill="none" stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
             </View>
             <View :if="summary().timeseries.length === 0" class="items-center justify-center h-[140px]">
               <Text class="text-[12px]" style="color: secondaryLabel" :text="'No timeseries traffic recorded in this range yet.'" />
@@ -893,7 +893,7 @@ onMount(() => {
               <View :for="item in rankedPages().slice(0, 6)" :key="item.path" class="flex-col gap-[4px]">
                 <View class="flex-row gap-[8px] items-center justify-between">
                   <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="item.path" />
-                  <Text class="font-semibold text-[12px]" style="color: secondaryLabel; font-variant-numeric: tabular-nums" :text="formatCount(item.pageviews)" />
+                  <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="formatCount(item.pageviews)" />
                 </View>
                 <View class="overflow-hidden h-[4px] rounded-full" style="background-color: separator">
                   <View class="h-[4px] rounded-full" :style="'background-color: #2563eb; width: ' + item.pct + '%'" />
@@ -912,7 +912,7 @@ onMount(() => {
               <View :for="item in rankedReferrers().slice(0, 6)" :key="item.source" class="flex-col gap-[4px]">
                 <View class="flex-row gap-[8px] items-center justify-between">
                   <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="item.source" />
-                  <Text class="font-semibold text-[12px]" style="color: secondaryLabel; font-variant-numeric: tabular-nums" :text="formatCount(item.visitors || item.pageviews)" />
+                  <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="formatCount(item.visitors || item.pageviews)" />
                 </View>
                 <View class="overflow-hidden h-[4px] rounded-full" style="background-color: separator">
                   <View class="h-[4px] rounded-full" :style="'background-color: #10b981; width: ' + item.pct + '%'" />
@@ -928,7 +928,7 @@ onMount(() => {
           <View class="flex-row items-center justify-between p-[18px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
             <View class="flex-row gap-[14px] items-center">
               <View class="items-center justify-center h-[52px] w-[52px] rounded-full" style="background-color: #10b98122">
-                <Text class="font-bold text-[22px]" style="color: #059669; font-variant-numeric: tabular-nums" :text="formatCount(summary().realtimeVisitors)" />
+                <Text class="font-bold text-[22px]" style="color: #059669" :text="formatCount(summary().realtimeVisitors)" />
               </View>
               <View class="flex-col gap-[2px]">
                 <Text class="font-bold text-[16px]" style="color: label" :text="'Active visitors right now'" />
@@ -957,8 +957,8 @@ onMount(() => {
           <View class="flex-col gap-[10px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
             <Text class="font-semibold text-[12px]" style="color: label" :text="'Live Global Pulse'" />
             <View :if="realtimeMapMode() === 'vector'" class="overflow-hidden h-[290px] w-full rounded-[8px]" style="background-color: windowBackground">
-              <Svg :viewBox="NATIVE_MAP_VIEWBOX" class="h-[290px] w-full">
-                <Path
+              <svg :viewBox="NATIVE_MAP_VIEWBOX" class="h-[290px] w-full">
+                <path
                   :for="c in NATIVE_WORLD_COUNTRIES"
                   :key="c.id"
                   :d="c.d"
@@ -968,7 +968,7 @@ onMount(() => {
                   stroke-opacity="0.18"
                   stroke-width="0.6"
                 />
-                <Circle
+                <circle
                   :for="pt in summary().live.points"
                   :key="pt.country + '-' + pt.label"
                   :cx="(NATIVE_WORLD_COUNTRIES.find(w => w.id === pt.country)?.cx ?? NATIVE_MICRO_MARKERS.find(m => m.id === pt.country)?.cx ?? 400)"
@@ -979,7 +979,7 @@ onMount(() => {
                   stroke="#ffffff"
                   stroke-width="1.5"
                 />
-              </Svg>
+              </svg>
             </View>
             <Map
               :if="realtimeMapMode() === 'mapkit'"
@@ -1005,7 +1005,7 @@ onMount(() => {
               <Text class="font-semibold text-[12px]" style="color: label" :text="'Active Pages'" />
               <View :for="p in summary().live.topPages" :key="p.path" class="flex-row items-center justify-between py-[4px]">
                 <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="p.path" />
-                <Text class="font-semibold text-[12px]" style="color: #059669; font-variant-numeric: tabular-nums" :text="p.visitors + ' live'" />
+                <Text class="font-semibold text-[12px]" style="color: #059669" :text="p.visitors + ' live'" />
               </View>
               <Text :if="summary().live.topPages.length === 0" class="py-[8px] text-[12px]" style="color: secondaryLabel" :text="'Waiting for active pageviews...'" />
             </View>
@@ -1014,7 +1014,7 @@ onMount(() => {
               <Text class="font-semibold text-[12px]" style="color: label" :text="'Active Locations'" />
               <View :for="loc in summary().live.locations" :key="loc.country + '-' + loc.label" class="flex-row items-center justify-between py-[4px]">
                 <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="(countryFlagEmoji(loc.country) + ' ' + loc.label).trim()" />
-                <Text class="font-semibold text-[12px]" style="color: #2563eb; font-variant-numeric: tabular-nums" :text="String(loc.visitors)" />
+                <Text class="font-semibold text-[12px]" style="color: #2563eb" :text="String(loc.visitors)" />
               </View>
               <Text :if="summary().live.locations.length === 0" class="py-[8px] text-[12px]" style="color: secondaryLabel" :text="'Locations appear once visits clear the privacy floor.'" />
             </View>
@@ -1039,8 +1039,8 @@ onMount(() => {
             <View :for="item in rankedPages()" :key="item.path" class="flex-col gap-[4px] py-[3px]">
               <View class="flex-row gap-[10px] items-center justify-between">
                 <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="item.path" />
-                <Text class="text-[11px]" style="color: secondaryLabel; font-variant-numeric: tabular-nums" :text="formatCount(item.visitors) + ' visitors'" />
-                <Text class="w-[56px] font-semibold text-[12px] text-right" style="color: label; font-variant-numeric: tabular-nums" :text="formatCount(item.pageviews)" />
+                <Text class="text-[11px]" style="color: secondaryLabel" :text="formatCount(item.visitors) + ' visitors'" />
+                <Text class="w-[56px] font-semibold text-[12px] text-right" style="color: label" :text="formatCount(item.pageviews)" />
               </View>
               <View class="overflow-hidden h-[4px] rounded-full" style="background-color: separator">
                 <View class="h-[4px] rounded-full" :style="'background-color: #2563eb; width: ' + item.pct + '%'" />
@@ -1054,7 +1054,7 @@ onMount(() => {
               <Text class="font-semibold text-[12px]" style="color: label" :text="'Custom Events'" />
               <View :for="ev in summary().events" :key="ev.name" class="flex-row items-center justify-between py-[4px]">
                 <Text class="flex-1 font-medium text-[12px]" style="color: label" :text="ev.name" />
-                <Text class="font-semibold text-[12px]" style="color: #2563eb; font-variant-numeric: tabular-nums" :text="formatCount(ev.count)" />
+                <Text class="font-semibold text-[12px]" style="color: #2563eb" :text="formatCount(ev.count)" />
               </View>
               <Text :if="summary().events.length === 0" class="py-[8px] text-[12px]" style="color: secondaryLabel" :text="'No custom events recorded yet.'" />
             </View>
@@ -1063,7 +1063,7 @@ onMount(() => {
               <Text class="font-semibold text-[12px]" style="color: label" :text="'Goals'" />
               <View :for="g in summary().goals" :key="g.name" class="flex-row items-center justify-between py-[4px]">
                 <Text class="flex-1 font-medium text-[12px]" style="color: label" :text="g.name" />
-                <Text class="font-semibold text-[12px]" style="color: #059669; font-variant-numeric: tabular-nums" :text="formatCount(g.conversions) + ' (' + g.rate.toFixed(1) + '%)'" />
+                <Text class="font-semibold text-[12px]" style="color: #059669" :text="formatCount(g.conversions) + ' (' + g.rate.toFixed(1) + '%)'" />
               </View>
               <Text :if="summary().goals.length === 0" class="py-[8px] text-[12px]" style="color: secondaryLabel" :text="'No goals configured for this site.'" />
             </View>
@@ -1090,8 +1090,8 @@ onMount(() => {
             </View>
 
             <View class="overflow-hidden h-[300px] w-full rounded-[8px]" style="background-color: windowBackground">
-              <Svg :viewBox="NATIVE_MAP_VIEWBOX" class="h-[300px] w-full">
-                <Path
+              <svg :viewBox="NATIVE_MAP_VIEWBOX" class="h-[300px] w-full">
+                <path
                   :for="c in NATIVE_WORLD_COUNTRIES"
                   :key="c.id"
                   :d="c.d"
@@ -1101,7 +1101,7 @@ onMount(() => {
                   stroke-opacity="0.18"
                   stroke-width="0.6"
                 />
-                <Circle
+                <circle
                   :for="m in NATIVE_MICRO_MARKERS"
                   :key="m.id"
                   :cx="m.cx"
@@ -1111,7 +1111,7 @@ onMount(() => {
                   stroke="#ffffff"
                   stroke-width="1"
                 />
-              </Svg>
+              </svg>
             </View>
 
             <View class="flex-row flex-wrap gap-[6px]">
@@ -1135,7 +1135,7 @@ onMount(() => {
               <View :for="d in rankedDevices()" :key="d.device" class="flex-col gap-[3px]">
                 <View class="flex-row items-center justify-between">
                   <Text class="font-medium text-[12px]" style="color: label" :text="d.device" />
-                  <Text class="font-semibold text-[11px]" style="color: secondaryLabel; font-variant-numeric: tabular-nums" :text="d.pct + '%'" />
+                  <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="d.pct + '%'" />
                 </View>
                 <View class="overflow-hidden h-[4px] rounded-full" style="background-color: separator">
                   <View class="h-[4px] rounded-full" :style="'background-color: #2563eb; width: ' + d.pct + '%'" />
@@ -1148,7 +1148,7 @@ onMount(() => {
               <Text class="font-semibold text-[12px]" style="color: label" :text="'Browsers'" />
               <View :for="b in rankedBrowsers().slice(0, 6)" :key="b.browser" class="flex-row items-center justify-between py-[2px]">
                 <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="b.browser" />
-                <Text class="font-semibold text-[11px]" style="color: secondaryLabel; font-variant-numeric: tabular-nums" :text="formatCount(b.count)" />
+                <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="formatCount(b.count)" />
               </View>
               <Text :if="rankedBrowsers().length === 0" class="text-[12px]" style="color: secondaryLabel" :text="'No browser data yet.'" />
             </View>
@@ -1157,7 +1157,7 @@ onMount(() => {
               <Text class="font-semibold text-[12px]" style="color: label" :text="'Operating Systems'" />
               <View :for="o in rankedOs().slice(0, 6)" :key="o.os" class="flex-row items-center justify-between py-[2px]">
                 <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="o.os" />
-                <Text class="font-semibold text-[11px]" style="color: secondaryLabel; font-variant-numeric: tabular-nums" :text="formatCount(o.count)" />
+                <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="formatCount(o.count)" />
               </View>
               <Text :if="rankedOs().length === 0" class="text-[12px]" style="color: secondaryLabel" :text="'No OS data yet.'" />
             </View>
@@ -1177,7 +1177,7 @@ onMount(() => {
                   <Text class="font-bold text-[11px]" style="color: secondaryLabel" :text="v.metric" />
                   <View class="h-[8px] w-[8px] rounded-full" :style="'background-color: ' + vitalColor(v.rating)" />
                 </View>
-                <Text class="font-bold text-[22px]" style="color: label; font-variant-numeric: tabular-nums" :text="formatVitalValue(v.metric, v.value)" />
+                <Text class="font-bold text-[22px]" style="color: label" :text="formatVitalValue(v.metric, v.value)" />
                 <Text class="text-[11px]" style="color: tertiaryLabel" :text="formatCount(v.samples) + ' samples'" />
               </View>
             </View>
@@ -1189,7 +1189,7 @@ onMount(() => {
             <View :for="m in usage()" :key="m.label" class="flex-col gap-[5px] py-[4px]">
               <View class="flex-row items-center justify-between">
                 <Text class="font-medium text-[12px]" style="color: label" :text="m.label" />
-                <Text class="font-semibold text-[12px]" style="color: secondaryLabel; font-variant-numeric: tabular-nums" :text="m.limit ? (formatCount(m.used) + ' / ' + formatCount(m.limit)) : formatCount(m.used)" />
+                <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="m.limit ? (formatCount(m.used) + ' / ' + formatCount(m.limit)) : formatCount(m.used)" />
               </View>
               <View class="overflow-hidden h-[6px] rounded-full" style="background-color: separator">
                 <View class="h-[6px] rounded-full" :style="'background-color: #2563eb; width: ' + (m.limit ? Math.min(100, Math.max(4, Math.round((m.used / m.limit) * 100))) : 20) + '%'" />
@@ -1242,4 +1242,4 @@ onMount(() => {
       </Pressable>
     </View>
   </Modal>
-</SplitView>
+</View>
