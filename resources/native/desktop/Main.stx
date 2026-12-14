@@ -1,4 +1,5 @@
 <script client>
+import { useInterval } from '@stacksjs/stx/composables/use-timer'
 import type { AnalyticsProfile, AnalyticsSummary, AnalyticsUsageMeter } from '../analytics-client'
 import {
   activeProfile,
@@ -78,7 +79,7 @@ const formName = state('')
 const formNotice = state('')
 const showQuickKey = state(false)
 const connectCode = state('')
-let pollTimer: ReturnType<typeof setInterval> | null = null
+let pollTimer: ReturnType<typeof useInterval> | null = null
 
 const profileName = derived(() => profile()?.name || 'AnalyticsHQ Site')
 const profileSite = derived(() => profile()?.siteId || 'Connect')
@@ -99,7 +100,7 @@ const filteredProfiles = derived(() => {
   if (!q)
     return list
   return list.filter((item) => {
-    const hay = `${item.name || ''} ${(item as any).project || ''} ${(item as any).siteId || ''} ${item.url || ''} ${sourceLabel(item.source)}`.toLowerCase()
+    const hay = `${item.name || ''} ${('project' in item ? item.project : '') || ''} ${item.siteId || ''} ${item.url || ''} ${sourceLabel(item.source)}`.toLowerCase()
     return hay.includes(q)
   })
 })
@@ -166,7 +167,7 @@ function sectionTitle(): string {
 
 function stopPolling(): void {
   if (pollTimer) {
-    clearInterval(pollTimer)
+    pollTimer.pause()
     pollTimer = null
   }
   connectCode.set('')
@@ -224,7 +225,7 @@ async function beginConnect(): Promise<void> {
     connectCode.set(session.code)
     openExternalUrl(session.approveUrl)
     formNotice.set(`Approve code ${session.code} in your browser to finish signing in.`)
-    pollTimer = setInterval(async () => {
+    pollTimer = useInterval(async () => {
       const res = await pollBrowserConnect(session)
       if (res.status === 'approved' && res.profile) {
         stopPolling()
@@ -245,7 +246,7 @@ async function beginConnect(): Promise<void> {
   }
 }
 
-let autoRefreshTimer: ReturnType<typeof setInterval> | null = null
+let autoRefreshTimer: ReturnType<typeof useInterval> | null = null
 
 function openSettings(pane = 'workspaces'): void {
   if (!openAnalyticsSettings(pane))
@@ -254,12 +255,12 @@ function openSettings(pane = 'workspaces'): void {
 
 function resetAutoRefreshTimer(): void {
   if (autoRefreshTimer) {
-    clearInterval(autoRefreshTimer)
+    autoRefreshTimer.pause()
     autoRefreshTimer = null
   }
   const sec = getRefreshIntervalSec()
   if (sec > 0) {
-    autoRefreshTimer = setInterval(() => {
+    autoRefreshTimer = useInterval(() => {
       if (profile() && !loading())
         void refresh()
     }, sec * 1000)
@@ -372,7 +373,7 @@ onMount(() => {
     stopCommands()
     stopMessages()
     if (autoRefreshTimer)
-      clearInterval(autoRefreshTimer)
+      autoRefreshTimer.pause()
   }
 })
 </script>
@@ -489,7 +490,7 @@ onMount(() => {
             <Icon symbol="globe.americas.fill" class="w-[14px] h-[14px]" style="color: #ffffff" />
           </View>
           <Text class="flex-1 text-[13px] font-medium" style="color: #ffffff" :text="'Sources'" />
-          <Text class="text-[10px] font-medium" style="color: #ffffff66" :text="\'⌘3\'" />
+          <Text class="text-[10px] font-medium" style="color: #ffffff66" :text="'⌘3'" />
         </Pressable>
 
         <Pressable

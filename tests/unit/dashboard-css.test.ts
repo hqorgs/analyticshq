@@ -43,7 +43,7 @@ const read = (p: string) => readFileSync(join(ROOT, p), 'utf8')
 // group and is not what this file means by "the preflight".
 const SECTIONS = ((theme as { preflights?: { getCSS: () => string }[] }).preflights ?? [])
   .map(e => e.getCSS())
-  .filter(css => !css.includes('content="marketing"'))
+  .filter(css => !css.includes('content="marketing"') && !css.includes('content="desktop-'))
 /** The four sections are TOKENS, CHROME, APP_VIEWS, DASHBOARD_CSS, in cascade order. */
 const PREFLIGHT = SECTIONS.join('\n')
 const DASHBOARD = SECTIONS[3] ?? ''

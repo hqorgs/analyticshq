@@ -182,7 +182,7 @@ async function eraseThisVisitor(): Promise<void> {
   <div class="mx-auto max-w-4xl">
     <header class="flex flex-wrap gap-3 items-center justify-between mb-6">
       <div class="flex gap-3 items-baseline min-w-0">
-        <StxLink to="/dashboard" class="text-xl wordmark">analyticshq</StxLink>
+        <StxLink to="/dashboard" class="text-xl wordmark"><img src="/brand-mark.svg" width="32" height="32" alt="" class="inline-block mr-2 align-middle">AnalyticsHQ</StxLink>
         @if (siteName)
           <span class="text-sm text-text-3 truncate">{{ siteName }}</span>
         @endif

@@ -1873,6 +1873,217 @@ const SYNTAX = [
   syntaxTokenRules(),
 ].join('\n')
 
+// Shared error layout, scoped to its body class. HTTP fallback HTML is standalone.
+const ERROR_PAGE_CSS = `
+/* Standalone error shell, shared by STX pages and the HTTP error fallback. */
+.hq-error-page { box-sizing: border-box; min-height: 100dvh; margin: 0; padding: 32px 24px; background: #fafbfc; color: #17202e; font: 16px/1.6 ui-sans-serif, system-ui, sans-serif; }
+.hq-error-page * { box-sizing: border-box; }
+.hq-error-page .error-shell { max-width: 1040px; margin: 0 auto; }
+.hq-error-page .error-brand { display: inline-flex; gap: 12px; align-items: center; color: inherit; font-size: 20px; font-weight: 700; text-decoration: none; }
+.hq-error-page .error-brand img { width: 36px; height: 36px; }
+.hq-error-page main { padding: clamp(56px, 12vh, 132px) 0 64px; max-width: 650px; }
+.hq-error-page .error-code { display: inline-block; margin: 0 0 24px; padding: 4px 12px; border: 1px solid #ccd3de; border-radius: 8px; font: 600 14px/1.6 ui-monospace, monospace; }
+.hq-error-page h1 { margin: 0 0 20px; font: 650 clamp(32px, 6vw, 54px)/1.1 ui-sans-serif, system-ui, sans-serif; letter-spacing: -0.035em; text-wrap: balance; }
+.hq-error-page .error-message { max-width: 52ch; margin: 0 0 32px; color: #526074; }
+.hq-error-page .error-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.hq-error-page .error-actions a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 18px; border: 1px solid #ccd3de; border-radius: 9px; color: inherit; font-size: 14px; font-weight: 600; text-decoration: none; }
+.hq-error-page .error-actions .error-primary { border-color: #1d4ed8; background: #1d4ed8; color: #fff; }
+.hq-error-page a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.hq-error-page a:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 4px; }
+.hq-error-page footer { padding-top: 24px; border-top: 1px solid #dce1e8; color: #526074; font-size: 14px; }
+.hq-error-page footer a { color: inherit; text-underline-offset: 4px; }
+@media (prefers-color-scheme: dark) {
+  .hq-error-page { background: #10141c; color: #f1f5f9; }
+  .hq-error-page .error-message, .hq-error-page footer { color: #aebbd0; }
+  .hq-error-page .error-code, .hq-error-page .error-actions a, .hq-error-page footer { border-color: #394455; }
+  .hq-error-page a:focus-visible { outline-color: #cbd5e1; }
+}
+
+:root:is([data-theme="dark"], [data-color-mode="dark"], .dark) .hq-error-page { background: #10141c; color: #f1f5f9; }
+:root:is([data-theme="dark"], [data-color-mode="dark"], .dark) .hq-error-page :is(.error-message, footer) { color: #aebbd0; }
+:root:is([data-theme="dark"], [data-color-mode="dark"], .dark) .hq-error-page :is(.error-code, .error-actions a, footer) { border-color: #394455; }
+:root:is([data-theme="light"], [data-color-mode="light"]) .hq-error-page { background: #fafbfc; color: #17202e; }
+:root:is([data-theme="light"], [data-color-mode="light"]) .hq-error-page :is(.error-message, footer) { color: #526074; }
+:root:is([data-theme="light"], [data-color-mode="light"]) .hq-error-page :is(.error-code, .error-actions a, footer) { border-color: #ccd3de; }
+`
+
+const DESKTOP_VIEWS_CSS = `
+:root:has(meta[name="stx-layout-group"][content="desktop-settings"]) {
+&, body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+        -webkit-font-smoothing: antialiased;
+      }
+      .hq-account-btn {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        padding: 7px 8px;
+        border: 0;
+        border-radius: 10px;
+        background: transparent;
+        color: var(--stx-mac-ink);
+        font: inherit;
+        text-align: left;
+        cursor: default;
+      }
+      .hq-account-btn:hover { background: var(--stx-mac-hover); }
+      .hq-account-avatar {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 36px;
+        height: 36px;
+        border-radius: 9999px;
+        background: linear-gradient(145deg, #6366f1, #4f46e5);
+        color: #ffffff;
+        font-size: 16px;
+        flex: none;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+      }
+      .hq-account-meta { min-width: 0; flex: 1; }
+      .hq-account-name {
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1.25;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .hq-account-sub {
+        font-size: 11px;
+        color: var(--stx-mac-ink-secondary);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .hq-mac-kbd {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 7px;
+        border-radius: 5px;
+        background: var(--stx-mac-well);
+        color: var(--stx-mac-ink);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11px;
+        font-weight: 500;
+      }
+      .hq-mac-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 2px 8px;
+        border-radius: 9999px;
+        font-size: 11px;
+        font-weight: 500;
+      }
+      .hq-mac-badge-ok { background: color-mix(in srgb, #34c759 18%, transparent); color: #1b8a3a; }
+      .dark .hq-mac-badge-ok { color: #4cd964; }
+      .hq-mac-badge-muted { background: var(--stx-mac-well); color: var(--stx-mac-ink-secondary); }
+      .hq-mac-value { color: var(--stx-mac-ink-secondary); font-size: 12.5px; }
+      .hq-mac-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--stx-mac-ink-secondary); }
+      .hq-mac-field-wrap { width: 240px; }
+      .hq-mac-banner { margin-bottom: 12px; padding: 8px 12px; border-radius: 8px; font-size: 12px; }
+      .hq-mac-banner-ok { background: color-mix(in srgb, #34c759 16%, transparent); color: #166534; }
+      .dark .hq-mac-banner-ok { color: #86efac; }
+      .hq-mac-banner-err { background: color-mix(in srgb, #ff3b30 15%, transparent); color: #b91c1c; }
+      .dark .hq-mac-banner-err { color: #fca5a5; }
+
+}
+:root:has(meta[name="stx-layout-group"][content="desktop-index"]) {
+[data-hq-theme] {
+        color-scheme: light;
+        --bg: #f8fafc;
+        --sidebar: rgba(241, 245, 249, 0.72);
+        --surface: #ffffff;
+        --surface-2: #f1f5f9;
+        --line: rgba(15, 23, 42, 0.09);
+        --line-strong: rgba(15, 23, 42, 0.2);
+        --fg: #0f172a;
+        --fg-2: #475569;
+        --fg-3: #64748b;
+        --accent: #2563eb;
+        --accent-soft: rgba(37, 99, 235, 0.11);
+        --accent-fg: #1d4ed8;
+        --ok: #059669;
+        --ok-soft: rgba(5, 150, 105, 0.12);
+        --warn: #d97706;
+        --warn-soft: rgba(217, 119, 6, 0.12);
+        --danger: #e11d48;
+        --danger-soft: rgba(225, 29, 72, 0.12);
+        --stx-mac-card: var(--surface);
+        --stx-mac-ink: var(--fg);
+        --stx-mac-ink-secondary: var(--fg-2);
+        --stx-mac-accent: var(--accent);
+        --stx-mac-separator: var(--line);
+      }
+      [data-hq-theme].dark {
+        color-scheme: dark;
+        --bg: #0d1117;
+        --sidebar: rgba(17, 22, 31, 0.72);
+        --surface: #161c26;
+        --surface-2: #1e2633;
+        --line: rgba(255, 255, 255, 0.08);
+        --line-strong: rgba(255, 255, 255, 0.18);
+        --fg: #f1f5f9;
+        --fg-2: #94a3b8;
+        --fg-3: #64748b;
+        --accent: #3b82f6;
+        --accent-soft: rgba(59, 130, 246, 0.16);
+        --accent-fg: #60a5fa;
+        --ok: #34d399;
+        --ok-soft: rgba(52, 211, 153, 0.14);
+        --warn: #fbbf24;
+        --warn-soft: rgba(251, 191, 36, 0.14);
+        --danger: #fb7185;
+        --danger-soft: rgba(251, 113, 133, 0.15);
+      }
+      &, body { background: #f8fafc; margin: 0; padding: 0; }
+      @media (prefers-color-scheme: dark) { &, body { background: #0d1117; } }
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif;
+        overflow: hidden;
+        height: 100vh;
+      }
+      .mono-num {
+        font-family: 'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace;
+        font-variant-numeric: tabular-nums;
+      }
+      .hq-shell { background: var(--bg); color: var(--fg); }
+      .hq-sidebar { background: var(--sidebar); border-right: 1px solid var(--line); }
+      .hq-surface { background: var(--surface); border: 1px solid var(--line); }
+      .hq-surface-2 { background: var(--surface-2); }
+      .hq-line { border-color: var(--line); }
+      .hq-fg-2 { color: var(--fg-2); }
+      .hq-fg-3 { color: var(--fg-3); }
+      .hq-accent-btn { background: var(--accent); color: #ffffff; }
+      .hq-accent-btn:hover:not(:disabled) { filter: brightness(1.07); }
+      .hq-ghost-btn { border: 1px solid var(--line); background: var(--surface); color: var(--fg); }
+      .hq-ghost-btn:hover { border-color: var(--line-strong); background: var(--surface-2); }
+      .hq-titlebar {
+        height: max(44px, calc(var(--craft-window-controls-inset-y, 0px) * 2 + var(--craft-window-controls-height, 0px)));
+        padding: 0 14px 0 calc(var(--craft-window-controls-inset-x, 0px) + var(--craft-window-controls-width, 0px) + 14px);
+        border-bottom: 1px solid var(--line);
+        background: var(--sidebar);
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      .hq-nav-item { color: var(--fg-2); border-radius: 8px; }
+      .hq-nav-item:hover { background: var(--surface-2); color: var(--fg); }
+      .hq-nav-active { background: var(--accent-soft); color: var(--accent-fg); font-weight: 600; }
+      .ahq-pill-ok { background: var(--ok-soft); color: var(--ok); }
+      .ahq-pill-warn { background: var(--warn-soft); color: var(--warn); }
+      .ahq-pill-danger { background: var(--danger-soft); color: var(--danger); }
+      .hq-input { background: var(--surface); border: 1px solid var(--line); color: var(--fg); }
+      .hq-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+}
+`
+
 export default {
 
   content: [
@@ -1932,6 +2143,8 @@ export default {
     { getCSS: () => SYNTAX },
     // Last, so it is the final word on a <select>'s arrow (see SELECT_CARET_CSS).
     { getCSS: () => SELECT_CARET_CSS },
+    { getCSS: () => ERROR_PAGE_CSS },
+    { getCSS: () => DESKTOP_VIEWS_CSS },
   ],
   // The theme below maps utility names onto the tokens the preflight declares,
   // so `text-text-2`, `bg-panel`, `border-border` exist and replace the

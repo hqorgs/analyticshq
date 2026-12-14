@@ -1,3 +1,4 @@
+import type { NativeCraft } from './craft-types'
 export interface LocalDiscoveryProfile {
   id: string
   name: string
@@ -25,12 +26,12 @@ export interface LocalDiscoverySnapshot {
 
 const REFRESH_KEY = 'hq.native.refreshIntervalSec.v1'
 
-function craftHandle(): any {
-  return (globalThis as Record<string, any>).craft ?? null
+function craftHandle(): NativeCraft | null {
+  return (globalThis as { craft?: NativeCraft }).craft ?? null
 }
 
-function nativeBridge(): Record<string, any> | null {
-  return (globalThis as Record<string, any>).__stxNativeBridge ?? null
+function nativeBridge(): Record<string, unknown> | null {
+  return (globalThis as { __stxNativeBridge?: Record<string, unknown> }).__stxNativeBridge ?? null
 }
 
 export function readCraftStorage(key: string): string | null {
@@ -86,7 +87,7 @@ export function getAppVersionLabel(): string {
 
 export function getInitialWindowParam(key: string): string {
   try {
-    const params = (globalThis as Record<string, any>).__stxNativeParams
+    const params = (globalThis as { __stxNativeParams?: Record<string, unknown> }).__stxNativeParams
     if (params && typeof params === 'object' && params[key] != null)
       return String(params[key])
   }
@@ -152,13 +153,13 @@ export function onDesktopCommand(handler: (id: string) => void): () => void {
   return () => {}
 }
 
-export function onDesktopMessage(handler: (message: Record<string, any>, from: string) => void): () => void {
+export function onDesktopMessage(handler: (message: Record<string, unknown>, from: string) => void): () => void {
   try {
     const register = craftHandle()?.desktop?.onMessage
     if (typeof register === 'function') {
       const stop = register((msg: unknown, from: string) => {
         if (msg && typeof msg === 'object')
-          handler(msg as Record<string, any>, from || '')
+          handler(msg as Record<string, unknown>, from || '')
       })
       if (typeof stop === 'function')
         return stop
@@ -173,7 +174,7 @@ export async function getLaunchAtLogin(): Promise<boolean> {
     const desktop = craftHandle()?.desktop
     if (typeof desktop?.getLaunchAtLogin === 'function') {
       const res = await desktop.getLaunchAtLogin()
-      return Boolean(res === true || res?.enabled === true)
+      return Boolean(res === true || (typeof res === 'object' && res?.enabled === true))
     }
   }
   catch {}
@@ -185,7 +186,7 @@ export async function setLaunchAtLogin(enabled: boolean): Promise<boolean> {
     const desktop = craftHandle()?.desktop
     if (typeof desktop?.setLaunchAtLogin === 'function') {
       const res = await desktop.setLaunchAtLogin(enabled)
-      return Boolean(res === true || res?.enabled === true)
+      return Boolean(res === true || (typeof res === 'object' && res?.enabled === true))
     }
   }
   catch {}

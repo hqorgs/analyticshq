@@ -1,4 +1,9 @@
 <script client>
+import type { AnalyticsSummaryPayload } from '../../app/Hq/summary'
+import type { DesktopConnectFlow, DesktopProfile, DesktopUsageMeter } from './types'
+import type { DesktopUpdateStatus } from '../native/desktop-sync'
+
+import { useInterval, useTimeout } from '@stacksjs/stx/composables/use-timer'
 import {
   applyAppearance,
   broadcastSettingsChange,
@@ -30,20 +35,20 @@ const hostUrl = state('https://analyticshq.org')
 const siteId = state('')
 const siteName = state('')
 const keyHint = state('')
-const profiles = state([])
+const profiles = state<DesktopProfile[]>([])
 const activeProfileId = state('')
 const switcherOpen = state(false)
-const hoveredPoint = state(null)
+const hoveredPoint = state<(AnalyticsSummaryPayload['timeseries'][number] & { x: number, y: number }) | null>(null)
 const toastText = state('')
-const updateStatus = state({ state: 'idle', currentVersion: '1.0.2', selfUpdating: true })
-let toastTimer = null
+const updateStatus = state<DesktopUpdateStatus>({ state: 'idle', currentVersion: '1.0.2', selfUpdating: true })
+let toastTimer: ReturnType<typeof useTimeout> | null = null
 const loading = state(true)
 const refreshing = state(false)
 const errorMessage = state('')
 const fetchedAt = state('')
 const summarySupported = state(true)
 
-const summary = state({
+const summary = state<Omit<AnalyticsSummaryPayload, 'site' | 'range'>>({
   pageviews: 0,
   visitors: 0,
   sessions: 0,
@@ -58,15 +63,15 @@ const summary = state({
   timeseries: [],
   vitals: [],
 })
-const usage = state([])
+const usage = state<DesktopUsageMeter[]>([])
 
 const formUrl = state('https://analyticshq.org')
 const formSiteId = state('')
 const formKey = state('')
 const savingConfig = state(false)
 const configError = state('')
-const connectFlow = state(null)
-let pollTimer = null
+const connectFlow = state<DesktopConnectFlow | null>(null)
+let pollTimer: ReturnType<typeof useInterval> | null = null
 
 const NAV_ITEMS = [
   { id: 'overview', label: 'Traffic Overview', icon: 'i-hugeicons-analytics-02' },
@@ -89,6 +94,9 @@ const maxReferrers = derived(() => Math.max(1, ...(summary().referrers || []).ma
 const totalDevices = derived(() => Math.max(1, ...(summary().devices || []).reduce((s, d) => s + d.count, 0) ? [(summary().devices || []).reduce((s, d) => s + d.count, 0)] : [1]))
 const maxBrowsers = derived(() => Math.max(1, ...(summary().browsers || []).map(b => b.count)))
 const maxCountries = derived(() => Math.max(1, ...(summary().countries || []).map(c => c.count)))
+
+const middleBucket = derived(() => summary().timeseries[Math.floor(summary().timeseries.length / 2)]?.bucket || '')
+const lastBucket = derived(() => summary().timeseries.at(-1)?.bucket || '')
 
 const seriesPath = derived(() => {
   const pts = summary().timeseries || []
@@ -135,19 +143,19 @@ const trackingSnippet = derived(() => {
   return id ? `<script src="${base}/script.js" data-site="${id}" defer>${close}` : ''
 })
 
-function showToast(msg) {
+function showToast(msg: string) {
   toastText.set(msg)
   if (toastTimer)
-    clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => toastText.set(''), 2200)
+    toastTimer.stop()
+  toastTimer = useTimeout(() => toastText.set(''), 2200)
 }
 
-async function copyWithToast(value, label) {
+async function copyWithToast(value: string, label: string) {
   if (await copyText(value))
     showToast(`Copied ${label}`)
 }
 
-async function switchProfile(id) {
+async function switchProfile(id: string) {
   switcherOpen.set(false)
   const res = await fetch('/__desktop/profiles/select', {
     method: 'POST',
@@ -213,7 +221,7 @@ async function relaunchApp() {
   await restartToFinishUpdate()
 }
 
-function openSettings(pane) {
+function openSettings(pane = 'general') {
   void openSettingsWindow('AnalyticsHQ', { pane, channel: SETTINGS_CHANNEL })
 }
 
@@ -224,18 +232,18 @@ function toggleTheme() {
   broadcastSettingsChange(SETTINGS_CHANNEL, { type: 'appearance', appearance: next })
 }
 
-function formatNum(n) {
+function formatNum(n: unknown) {
   return Number(n || 0).toLocaleString()
 }
 
-function formatDuration(sec) {
+function formatDuration(sec: number) {
   const s = Math.max(0, Math.round(Number(sec || 0)))
   const m = Math.floor(s / 60)
   const rem = s % 60
   return m > 0 ? `${m}m ${rem}s` : `${rem}s`
 }
 
-function formatRelative(iso) {
+function formatRelative(iso: string | null) {
   if (!iso)
     return ''
   const t = new Date(iso).getTime()
@@ -247,11 +255,11 @@ function formatRelative(iso) {
   return `${Math.round(sec / 60)}m ago`
 }
 
-function pctWidth(val, max) {
+function pctWidth(val: number, max: number) {
   return `${Math.max(4, Math.round((val / Math.max(1, max)) * 100))}%`
 }
 
-function vitalRating(metric, value) {
+function vitalRating(metric: string, value: number) {
   const m = String(metric || '').toUpperCase()
   const v = Number(value || 0)
   if (m === 'LCP')
@@ -267,7 +275,7 @@ function vitalRating(metric, value) {
   return 'good'
 }
 
-function formatVitalValue(metric, value) {
+function formatVitalValue(metric: string, value: number) {
   const m = String(metric || '').toUpperCase()
   const v = Number(value || 0)
   if (m === 'CLS')
@@ -277,7 +285,7 @@ function formatVitalValue(metric, value) {
   return `${Math.round(v)}ms`
 }
 
-function selectRange(next) {
+function selectRange(next: string) {
   rangeKey.set(next)
   void fetchOverview()
 }
@@ -371,7 +379,7 @@ async function disconnectAccount() {
 
 function stopPolling() {
   if (pollTimer) {
-    clearInterval(pollTimer)
+    pollTimer.pause()
     pollTimer = null
   }
 }
@@ -393,7 +401,7 @@ async function startBrowserConnect() {
     connectFlow.set(data)
     void openExternal(data.approveUrl)
 
-    pollTimer = setInterval(async () => {
+    pollTimer = useInterval(async () => {
       const flow = connectFlow()
       if (!flow) {
         stopPolling()
@@ -452,9 +460,9 @@ useInterval(() => {
   }
 }, 5000)
 
-let stopDeepLink = null
-let stopSettingsSync = null
-let stopSystemAppearance = null
+let stopDeepLink: (() => void) | null = null
+let stopSettingsSync: (() => void) | null = null
+let stopSystemAppearance: (() => void) | null = null
 onMount(() => {
   theme.set(applyAppearance(readAppearance()))
   dragWindowFrom('[data-window-drag]')
@@ -504,7 +512,7 @@ onDestroy(() => {
   if (stopSystemAppearance)
     stopSystemAppearance()
   if (toastTimer)
-    clearTimeout(toastTimer)
+    toastTimer.stop()
 })
 </script>
 
@@ -512,108 +520,22 @@ onDestroy(() => {
 <!DOCTYPE html>
 <html lang="en">
   <head>
+    <meta name="stx-layout-group" content="desktop-index">
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>AnalyticsHQ</title>
-    <style>
-      [data-hq-theme] {
-        color-scheme: light;
-        --bg: #f8fafc;
-        --sidebar: rgba(241, 245, 249, 0.72);
-        --surface: #ffffff;
-        --surface-2: #f1f5f9;
-        --line: rgba(15, 23, 42, 0.09);
-        --line-strong: rgba(15, 23, 42, 0.2);
-        --fg: #0f172a;
-        --fg-2: #475569;
-        --fg-3: #64748b;
-        --accent: #2563eb;
-        --accent-soft: rgba(37, 99, 235, 0.11);
-        --accent-fg: #1d4ed8;
-        --ok: #059669;
-        --ok-soft: rgba(5, 150, 105, 0.12);
-        --warn: #d97706;
-        --warn-soft: rgba(217, 119, 6, 0.12);
-        --danger: #e11d48;
-        --danger-soft: rgba(225, 29, 72, 0.12);
-        --stx-mac-card: var(--surface);
-        --stx-mac-ink: var(--fg);
-        --stx-mac-ink-secondary: var(--fg-2);
-        --stx-mac-accent: var(--accent);
-        --stx-mac-separator: var(--line);
-      }
-      [data-hq-theme].dark {
-        color-scheme: dark;
-        --bg: #0d1117;
-        --sidebar: rgba(17, 22, 31, 0.72);
-        --surface: #161c26;
-        --surface-2: #1e2633;
-        --line: rgba(255, 255, 255, 0.08);
-        --line-strong: rgba(255, 255, 255, 0.18);
-        --fg: #f1f5f9;
-        --fg-2: #94a3b8;
-        --fg-3: #64748b;
-        --accent: #3b82f6;
-        --accent-soft: rgba(59, 130, 246, 0.16);
-        --accent-fg: #60a5fa;
-        --ok: #34d399;
-        --ok-soft: rgba(52, 211, 153, 0.14);
-        --warn: #fbbf24;
-        --warn-soft: rgba(251, 191, 36, 0.14);
-        --danger: #fb7185;
-        --danger-soft: rgba(251, 113, 133, 0.15);
-      }
-      html, body { background: #f8fafc; margin: 0; padding: 0; }
-      @media (prefers-color-scheme: dark) { html, body { background: #0d1117; } }
-      body {
-        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif;
-        overflow: hidden;
-        height: 100vh;
-      }
-      .mono-num {
-        font-family: 'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace;
-        font-variant-numeric: tabular-nums;
-      }
-      .hq-shell { background: var(--bg); color: var(--fg); }
-      .hq-sidebar { background: var(--sidebar); border-right: 1px solid var(--line); }
-      .hq-surface { background: var(--surface); border: 1px solid var(--line); }
-      .hq-surface-2 { background: var(--surface-2); }
-      .hq-line { border-color: var(--line); }
-      .hq-fg-2 { color: var(--fg-2); }
-      .hq-fg-3 { color: var(--fg-3); }
-      .hq-accent-btn { background: var(--accent); color: #ffffff; }
-      .hq-accent-btn:hover:not(:disabled) { filter: brightness(1.07); }
-      .hq-ghost-btn { border: 1px solid var(--line); background: var(--surface); color: var(--fg); }
-      .hq-ghost-btn:hover { border-color: var(--line-strong); background: var(--surface-2); }
-      .hq-titlebar {
-        height: max(44px, calc(var(--craft-window-controls-inset-y, 0px) * 2 + var(--craft-window-controls-height, 0px)));
-        padding: 0 14px 0 calc(var(--craft-window-controls-inset-x, 0px) + var(--craft-window-controls-width, 0px) + 14px);
-        border-bottom: 1px solid var(--line);
-        background: var(--sidebar);
-        user-select: none;
-        -webkit-user-select: none;
-      }
-      .hq-nav-item { color: var(--fg-2); border-radius: 8px; }
-      .hq-nav-item:hover { background: var(--surface-2); color: var(--fg); }
-      .hq-nav-active { background: var(--accent-soft); color: var(--accent-fg); font-weight: 600; }
-      .ahq-pill-ok { background: var(--ok-soft); color: var(--ok); }
-      .ahq-pill-warn { background: var(--warn-soft); color: var(--warn); }
-      .ahq-pill-danger { background: var(--danger-soft); color: var(--danger); }
-      .hq-input { background: var(--surface); border: 1px solid var(--line); color: var(--fg); }
-      .hq-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-    </style>
   </head>
   <body class="antialiased">
     <div :class="themeClass()" data-hq-theme class="h-screen flex flex-col hq-shell">
       <header class="hq-titlebar flex items-center justify-between shrink-0 gap-3" data-window-drag>
         <div class="flex items-center gap-2.5 min-w-0">
-          <div class="h-6 w-6 rounded-md flex items-center justify-center" style="background: var(--accent-soft); color: var(--accent-fg);">
+          <div class="h-6 w-6 rounded-md flex items-center justify-center [background:var(--accent-soft)] [color:var(--accent-fg)]" >
             <span class="inline-block h-3.5 w-3.5 i-hugeicons-analytics-02" aria-hidden="true"></span>
           </div>
           <span class="font-semibold text-[13px] tracking-tight">AnalyticsHQ</span>
           @if(connected())
             <span class="text-[11px] px-2 py-0.5 rounded-full font-medium ahq-pill-ok flex items-center gap-1.5 mono-num">
-              <span class="h-1.5 w-1.5 rounded-full animate-pulse" style="background: var(--ok);"></span>
+              <span class="h-1.5 w-1.5 rounded-full animate-pulse [background:var(--ok)]" ></span>
               {{ formatNum(summary().realtimeVisitors) }} live
             </span>
           @endif
@@ -691,7 +613,7 @@ onDestroy(() => {
               <div class="hq-fg-3 truncate mono-num">{{ connected() ? keyHint() : 'Not connected' }}</div>
             </button>
             @if(switcherOpen())
-              <div class="absolute bottom-full left-0 right-0 mb-1.5 z-40 hq-surface rounded-xl p-1.5 space-y-1" style="box-shadow: 0 12px 32px -12px rgba(0,0,0,0.4);">
+              <div class="absolute bottom-full left-0 right-0 mb-1.5 z-40 hq-surface rounded-xl p-1.5 space-y-1 [box-shadow:0_12px_32px_-12px_rgba(0,0,0,0.4)]" >
                 <div class="px-2 py-1 text-[10px] uppercase font-semibold hq-fg-3">Sites</div>
                 @foreach(profiles() as p)
                   <button type="button" class="w-full text-left px-2 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 hover:bg-black/5 dark:hover:bg-white/5" :class="activeProfileId() === p.id ? 'hq-nav-active' : ''" @click="switchProfile(p.id)">
@@ -718,7 +640,7 @@ onDestroy(() => {
           @endif
 
           @if(connected() && !summarySupported() && activeTab() !== 'settings')
-            <div class="rounded-xl p-3.5 text-xs flex items-center justify-between gap-3" style="background: var(--accent-soft); color: var(--accent-fg);">
+            <div class="rounded-xl p-3.5 text-xs flex items-center justify-between gap-3 [background:var(--accent-soft)] [color:var(--accent-fg)]" >
               <span>Connected to {{ hostUrl() }}. Deploy the latest AnalyticsHQ release to enable /api/v1/sites/{siteId}/summary charts; monthly usage meters are live in Usage & Connect.</span>
             </div>
           @endif
@@ -733,7 +655,7 @@ onDestroy(() => {
             </div>
           @elseif(!connected() && activeTab() !== 'settings')
             <section class="max-w-xl mx-auto mt-10 hq-surface rounded-2xl p-8 text-center space-y-5">
-              <div class="h-12 w-12 rounded-2xl mx-auto flex items-center justify-center" style="background: var(--accent-soft); color: var(--accent-fg);">
+              <div class="h-12 w-12 rounded-2xl mx-auto flex items-center justify-center [background:var(--accent-soft)] [color:var(--accent-fg)]" >
                 <span class="inline-block h-6 w-6 i-hugeicons-analytics-02" aria-hidden="true"></span>
               </div>
               <div class="space-y-2">
@@ -788,7 +710,7 @@ onDestroy(() => {
                 <div>
                   <h2 class="text-sm font-semibold">Traffic Trend</h2>
                   @if(hoveredPoint())
-                    <p class="text-[11px] mono-num mt-0.5" style="color: var(--accent-fg);">{{ hoveredPoint().bucket }} · {{ formatNum(hoveredPoint().pageviews) }} pageviews · {{ formatNum(hoveredPoint().visitors) }} visitors</p>
+                    <p class="text-[11px] mono-num mt-0.5 [color:var(--accent-fg)]" >{{ hoveredPoint()?.bucket }} · {{ formatNum(hoveredPoint()?.pageviews) }} pageviews · {{ formatNum(hoveredPoint()?.visitors) }} visitors</p>
                   @else
                     <p class="text-[11px] hq-fg-3">Pageviews over the selected {{ rangeKey() }} window (peak {{ formatNum(peakSeries()) }} per bucket).</p>
                   @endif
@@ -808,8 +730,8 @@ onDestroy(() => {
                   </svg>
                   <div class="flex justify-between text-[10px] hq-fg-3 mono-num mt-1">
                     <span>{{ summary().timeseries[0]?.bucket || '' }}</span>
-                    <span>{{ summary().timeseries[Math.floor(summary().timeseries.length / 2)]?.bucket || '' }}</span>
-                    <span>{{ summary().timeseries[summary().timeseries.length - 1]?.bucket || '' }}</span>
+                    <span>{{ middleBucket() }}</span>
+                    <span>{{ lastBucket() }}</span>
                   </div>
                 </div>
               @else
@@ -975,10 +897,10 @@ onDestroy(() => {
                 @if(connectFlow())
                   <div class="rounded-xl p-4 space-y-3 border hq-line hq-surface-2">
                     <div class="text-xs font-medium">Approve in your browser and confirm this code:</div>
-                    <div class="text-2xl font-bold mono-num tracking-[0.25em] text-center py-2 rounded-lg hq-surface">{{ connectFlow().confirmCode }}</div>
+                    <div class="text-2xl font-bold mono-num tracking-[0.25em] text-center py-2 rounded-lg hq-surface">{{ connectFlow()?.confirmCode || '' }}</div>
                     <div class="flex items-center justify-between text-[11px] hq-fg-3">
                       <span>Waiting for approval...</span>
-                      <button type="button" class="underline" @click="openExternal(connectFlow().approveUrl)">Re-open browser</button>
+                      <button type="button" class="underline" @click="openExternal(connectFlow()?.approveUrl || '')">Re-open browser</button>
                     </div>
                   </div>
                 @endif
@@ -986,7 +908,7 @@ onDestroy(() => {
                 <div class="space-y-3">
                   <div class="space-y-1">
                     <label class="text-xs font-medium hq-fg-2">AnalyticsHQ URL</label>
-                    <input type="text" :value="formUrl()" @input="formUrl.set($event.target.value)" placeholder="https://analyticshq.org" class="hq-input w-full h-9 px-3 rounded-lg text-xs mono-num">
+                    <input aria-label="Server URL" type="text" :value="formUrl()" @input="formUrl.set($event.target.value)" placeholder="https://analyticshq.org" class="hq-input w-full h-9 px-3 rounded-lg text-xs mono-num">
                   </div>
 
                   <button type="button" class="hq-accent-btn w-full h-9 rounded-lg text-xs font-medium flex items-center justify-center gap-2" @click="startBrowserConnect()">
@@ -996,10 +918,10 @@ onDestroy(() => {
 
                   <div class="pt-3 border-t hq-line space-y-2.5">
                     <label class="text-xs font-medium hq-fg-2">Or enter Site ID & Read Key</label>
-                    <input type="text" :value="formSiteId()" @input="formSiteId.set($event.target.value)" placeholder="Site ID (e.g. 69c8bfbf9ceec19f6f41c06d)" class="hq-input w-full h-9 px-3 rounded-lg text-xs mono-num">
-                    <input type="password" :value="formKey()" @input="formKey.set($event.target.value)" placeholder="Read key (ahq_...)" class="hq-input w-full h-9 px-3 rounded-lg text-xs mono-num">
+                    <input aria-label="Site ID" type="text" :value="formSiteId()" @input="formSiteId.set($event.target.value)" placeholder="Site ID (e.g. 69c8bfbf9ceec19f6f41c06d)" class="hq-input w-full h-9 px-3 rounded-lg text-xs mono-num">
+                    <input aria-label="Read key" type="password" :value="formKey()" @input="formKey.set($event.target.value)" placeholder="Read key (ahq_...)" class="hq-input w-full h-9 px-3 rounded-lg text-xs mono-num">
                     <div class="flex items-center gap-2">
-                      <button type="button" class="hq-ghost-btn flex-1 h-9 rounded-lg text-xs font-medium" :disabled="savingConfig()" @click="saveManualConfig()">
+                      <button type="button" class="hq-ghost-btn flex-1 h-9 rounded-lg text-xs font-medium" :disabled="savingConfig()" @click="saveManualConfig()" :aria-busy="savingConfig()">
                         {{ savingConfig() ? 'Verifying...' : 'Verify & Save' }}
                       </button>
                       @if(connected())
@@ -1037,7 +959,7 @@ onDestroy(() => {
                   <div class="pt-4 border-t hq-line space-y-2">
                     <div class="flex items-center justify-between text-xs">
                       <span class="font-semibold">Tracking Script</span>
-                      <button type="button" class="text-[11px] font-medium flex items-center gap-1" style="color: var(--accent-fg);" @click="copyWithToast(trackingSnippet(), 'tracking snippet')">
+                      <button type="button" class="text-[11px] font-medium flex items-center gap-1 [color:var(--accent-fg)]"  @click="copyWithToast(trackingSnippet(), 'tracking snippet')">
                         <span class="inline-block h-3.5 w-3.5 i-hugeicons-copy-01" aria-hidden="true"></span>
                         <span>Copy Snippet</span>
                       </button>
@@ -1063,7 +985,7 @@ onDestroy(() => {
         </main>
       </div>
       @if(toastText())
-        <div class="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-lg text-xs font-medium hq-surface" style="box-shadow: 0 12px 32px -12px rgba(0,0,0,0.4);">{{ toastText() }}</div>
+        <div class="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-lg text-xs font-medium hq-surface [box-shadow:0_12px_32px_-12px_rgba(0,0,0,0.4)]" >{{ toastText() }}</div>
       @endif
     </div>
   </body>

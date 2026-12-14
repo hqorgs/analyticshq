@@ -28,6 +28,7 @@ import { listVisitors } from '../../app/Analytics/visitors'
 import { placeLabel, plural, timeAgo, visitorLabel } from '../../app/Support/visitor-format'
 import { TZ_COOKIE, validTimeZone, zonedKey, zoneLabel } from '../../app/Support/timezone'
 import { DEFAULT_PLAN } from '../../config/plans'
+import type { VitalMetric } from '../../app/Analytics/vitals'
 import { buildDeviceReport, buildReport, formatVital, RATING_COLOR, VITAL_THRESHOLDS } from '../../app/Analytics/vitals'
 import privacy from '../../config/privacy'
 import { num, text } from '../../app/Support/rows'
@@ -933,18 +934,18 @@ try {
     viewGranted = true
   }
   else {
-    let __dashTimeout: ReturnType<typeof setTimeout> | undefined
+    let __dashTimeout: ReturnType<typeof useTimeout> | undefined
     try {
       await Promise.race([
         loadData(),
         new Promise<never>((_resolve, reject) => {
-          __dashTimeout = setTimeout(() => reject(new Error('db timeout')), 5000)
+          __dashTimeout = useTimeout(() => reject(new Error('db timeout')), 5000)
         }),
       ])
     }
     finally {
       if (__dashTimeout)
-        clearTimeout(__dashTimeout)
+        __dashTimeout.stop()
     }
   }
 }
@@ -1449,9 +1450,13 @@ useSeoMeta({
   // shipping the shell default title.
   robots: 'noindex, nofollow',
 })
+function goodVitalThreshold(metric: VitalMetric): string {
+  return formatVital(metric, VITAL_THRESHOLDS[metric][0])
+}
 </script>
 
 <script client>
+import { useTimeout } from '@stacksjs/stx/composables/use-timer'
 // Dashboard interactivity via stx directives (goals management, CSV export,
 // account chrome) — no imperative DOM wiring. `exportPayload` and `activeSiteId`
 // are server-scope consts; stx's server->client data bridge inlines them here as
@@ -2586,7 +2591,7 @@ function exportCsv() {
   // for the rest of the session. Cleanup is the one thing that must not be cancellable
   // by navigation. stx's guard flags this line; the guard is wrong about this one.
   // stx-strict-ignore-next-line setTimeout
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  useTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 // Reflect the plan: /api/me reports Pro from the local subscriptions table (kept
@@ -2733,7 +2738,7 @@ onMount(() => {
     <header class="mb-6 workspace-header">
       <div class="workspace-primary">
         <div class="workspace-brand">
-          <h1 class="leading-none text-2xl md:text-[28px] wordmark">analyticshq</h1>
+          <h1 class="leading-none text-2xl md:text-[28px] wordmark"><img src="/brand-mark.svg" width="32" height="32" alt="" class="inline-block mr-2 align-middle">AnalyticsHQ</h1>
           @if (showSiteSelect)
             <select @change="switchSite" aria-label="Switch site" class="panel site-switcher">
               @foreach (ownedSites as s)
@@ -3056,7 +3061,7 @@ onMount(() => {
               <div class="text-text-3 text-xs mono">{{ Number(vital.samples).toLocaleString() }} of {{ minSegmentSize }}</div>
             @else
               <div class="mt-1 text-sm text-text-3">No data yet</div>
-              <div class="text-text-3 text-xs">good ≤ {{ formatVital(vital.metric, VITAL_THRESHOLDS[vital.metric][0]) }}</div>
+              <div class="text-text-3 text-xs">good ≤ {{ goodVitalThreshold(vital.metric) }}</div>
             @endif
           </div>
         @endforeach

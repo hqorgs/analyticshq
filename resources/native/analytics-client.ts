@@ -1,3 +1,4 @@
+import type { NativeCraft } from './craft-types'
 import type { LocalDiscoverySnapshot } from './desktop-sync'
 import {
   deleteLocalProject,
@@ -10,6 +11,22 @@ import {
   saveDesktopDiscoverySettings,
   writeCraftStorage,
 } from './desktop-sync'
+
+interface ApiBody extends Partial<AnalyticsSummary> {
+  error?: string
+  code?: string
+  approveUrl?: string
+  readKey?: string
+  read_key?: string
+  token?: string
+  siteId?: string
+  project?: string
+  siteName?: string
+  teamName?: string
+  status?: string
+  meters?: unknown[]
+  usage?: unknown[]
+}
 
 export interface AnalyticsProfile {
   id: string
@@ -55,8 +72,8 @@ interface StoredProfiles {
   profiles: AnalyticsProfile[]
 }
 
-function craftHandle(): any {
-  return (globalThis as Record<string, any>).craft ?? null
+function craftHandle(): NativeCraft | null {
+  return (globalThis as { craft?: NativeCraft }).craft ?? null
 }
 
 function readRawStorage(key: string): string | null {
@@ -275,19 +292,20 @@ export function readEventText(e: unknown): string {
   return String(obj?.value ?? obj?.text ?? obj?.target?.value ?? '')
 }
 
-async function apiGet(host: string, path: string, readKey: string, fetcher: typeof fetch = globalThis.fetch): Promise<{ ok: boolean, status: number, body: any }> {
+async function apiGet(host: string, path: string, readKey: string, fetcher: typeof fetch = globalThis.fetch): Promise<{ ok: boolean, status: number, body: ApiBody | null }> {
   const res = await fetcher(`${host}${path}`, {
     headers: { Authorization: `Bearer ${readKey}`, Accept: 'application/json' },
   })
-  const body = await res.json().catch(() => null)
+  const body = await res.json().catch(() => null) as ApiBody | null
   return { ok: res.ok, status: res.status, body }
 }
 
-export function parseUsageMeters(payload: any): AnalyticsUsageMeter[] {
-  const list = Array.isArray(payload?.meters) ? payload.meters : (Array.isArray(payload?.usage) ? payload.usage : null)
+export function parseUsageMeters(input: unknown): AnalyticsUsageMeter[] {
+  const payload = input && typeof input === 'object' ? input as Record<string, unknown> : {}
+  const list = Array.isArray(payload?.meters) ? payload.meters : (Array.isArray(payload?.usage) ? payload.usage : (Array.isArray(input) ? input : null))
   if (!list)
     return []
-  return list.map((m: any) => ({
+  return list.filter((m): m is Record<string, unknown> => Boolean(m) && typeof m === 'object').map(m => ({
     label: String(m.label ?? m.name ?? m.key ?? 'Meter'),
     used: Number(m.used ?? m.current ?? 0) || 0,
     limit: m.limit != null ? Number(m.limit) : null,
@@ -329,7 +347,7 @@ export async function startBrowserConnect(
     headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
     body: JSON.stringify({ app: appLabel }),
   })
-  const body = await res.json().catch(() => null) as any
+  const body = await res.json().catch(() => null) as ApiBody | null
   if (!res.ok || !body?.code)
     throw new Error(body?.error || `Connect request failed (HTTP ${res.status}).`)
   const code = String(body.code)
@@ -343,7 +361,7 @@ export async function pollBrowserConnect(
   const res = await fetcher(`${session.host}/api/cli/connect/${encodeURIComponent(session.code)}`, {
     headers: { Accept: 'application/json' },
   })
-  const body = await res.json().catch(() => null) as any
+  const body = await res.json().catch(() => null) as ApiBody | null
   if (!res.ok)
     return { status: res.status === 404 || res.status === 410 ? 'expired' : 'pending' }
   const readKey = String(body?.readKey || body?.read_key || body?.token || '').trim()

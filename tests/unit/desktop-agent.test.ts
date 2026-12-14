@@ -58,14 +58,14 @@ describe('AnalyticsHQ desktop agent', () => {
     expect(statSync(join(dir, 'profiles.json')).mode & 0o777).toBe(0o600)
 
     agent.applyDeepLink('analyticshq://vitals?range=30d')
-    const intentRes = await (await agent.handle(new Request('http://127.0.0.1/__desktop/intent'))!).json() as any
+    const intentRes = await (await agent.handle(new Request('http://127.0.0.1/__desktop/intent')))!.json() as { intent: unknown }
     expect(intentRes.intent).toEqual({ tab: 'vitals', range: '30d' })
 
-    const overview = await (await agent.handle(new Request('http://127.0.0.1/__desktop/overview?range=7d'))!).json() as any
+    const overview = await (await agent.handle(new Request('http://127.0.0.1/__desktop/overview?range=7d')))!.json() as { connected: boolean, summarySupported: boolean, summary: { pageviews: number, realtimeVisitors: number }, usage: Array<{ used: number }> }
     expect(overview.connected).toBe(true)
     expect(overview.summarySupported).toBe(true)
     expect(overview.summary.pageviews).toBe(1200)
     expect(overview.summary.realtimeVisitors).toBe(3)
-    expect(overview.usage[0].used).toBe(2450)
+    expect(overview.usage[0]?.used).toBe(2450)
   })
 })
