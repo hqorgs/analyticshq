@@ -2,7 +2,10 @@
  * Crosswind (utility CSS) — content globs for STX views.
  * @see https://github.com/cwcss/crosswind
  */
+import { readFileSync } from 'node:fs'
 import { SYNTAX_DARK, SYNTAX_LIGHT, syntaxTokenRules, syntaxVariables } from '@stacksjs/components'
+
+const FONT_FACES = readFileSync(new URL('../public/fonts.css', import.meta.url), 'utf8')
 
 /**
  * Syntax highlighting (app/Support/highlight.ts). The highlighter writes a class
@@ -1521,7 +1524,7 @@ body:not([data-site-mode="coming-soon"]) .mode-screen { display: none; }
 }
 .footer-social a:hover { color: var(--accent); border-color: var(--accent-line); }
 .footer-social svg { width: 18px; height: 18px; fill: currentColor; }
-.footer-col h4 {
+.footer-col h2 {
   margin: 0 0 0.9rem;
   color: var(--ink);
   font-family: var(--sans);
@@ -2132,11 +2135,12 @@ export default {
    * stricter than the one the chrome above can satisfy.
    */
   preflights: [
+    { getCSS: () => FONT_FACES },
     { getCSS: () => TOKENS },
     { getCSS: () => CHROME },
     { getCSS: () => APP_VIEWS },
     { getCSS: () => DASHBOARD_CSS },
-    // Scoped to the marketing layout group; the four above are site-wide.
+    // Scoped to the marketing layout group; the entries above are site-wide.
     // LAST on purpose -- see the note on MARKETING.
     { getCSS: () => MARKETING },
     // The app group's syntax-highlighting colours and the token rules.

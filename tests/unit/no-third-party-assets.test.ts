@@ -18,6 +18,7 @@
 import { describe, expect, test } from 'bun:test'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import theme from '../../config/css'
 
 const ROOT = join(import.meta.dir, '../..')
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8')
@@ -144,7 +145,8 @@ describe('the fonts that replaced Google are actually present', () => {
     expect(css).toContain('font-weight: 400 600')
   })
 
-  test('the stylesheet is linked from the head that reaches all views', () => {
-    expect(read('config/ui.ts')).toContain('/fonts.css')
+  test('the shared stylesheet includes the local faces without a second request', () => {
+    expect(theme.preflights.map(entry => entry.getCSS())).toContain(css)
+    expect(read('config/ui.ts')).not.toContain('/fonts.css')
   })
 })

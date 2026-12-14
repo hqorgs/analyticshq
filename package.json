@@ -80,6 +80,7 @@
     "account:rotate": "bun scripts/account.ts --rotate",
     "serve:validate": "bun scripts/validate-serve.ts",
     "typecheck:app": "bun x --bun tsc --noEmit -p tsconfig.json --pretty false",
+    "lighthouse:validate": "bun --no-env-file --config=scripts/performance/bunfig.toml scripts/audit-lighthouse.ts",
     "bench": "bun --no-env-file --config=scripts/performance/bunfig.toml scripts/performance/run.ts",
     "bench:compare": "bun --no-env-file --config=scripts/performance/bunfig.toml scripts/performance/compare.ts",
     "bench:test": "bun --no-env-file --config=scripts/performance/bunfig.toml test ./tests/performance/compare.test.ts"

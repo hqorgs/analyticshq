@@ -115,18 +115,18 @@ function pickFramework(e: Event): void {
 @section('content')
         <section class="hero shell">
           <div>
-            <p class="enter eyebrow">Privacy-first web analytics</p>
-            <h1 class="d1 enter hero-title">Web analytics that leaves no trace.</h1>
-            <p class="d2 enter hero-sub">
+            <p class="eyebrow">Privacy-first web analytics</p>
+            <h1 class="hero-title">Web analytics that leaves no trace.</h1>
+            <p class="hero-sub">
               Real-time visitors, traffic sources, and conversions with no cookies, no consent banner, and no personal data stored. Ever.
             </p>
-            <div class="d3 enter hero-actions">
+            <div class="hero-actions">
               <a class="btn primary" href="#install">Get your script tag</a>
               <StxLink class="btn ghost" to="/dashboard?site=analyticshq-demo&share=5d3a9c0e7b1f4a6d8e2c0b9a7f1e3d5c">See a live dashboard</StxLink>
             </div>
           </div>
 
-          <aside class="d2 enter panel" aria-label="Live analytics preview">
+          <aside class="panel" aria-label="Live analytics preview">
             <div class="panel-head">
               <span class="live"><span class="live-dot" aria-hidden="true"></span>47 online now</span>
               <span class="panel-tag">Sample data</span>

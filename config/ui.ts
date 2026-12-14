@@ -30,6 +30,10 @@ import type { StxOptions as UiOptions } from '@stacksjs/stx'
  * composablesDir :277, publicDir :280, strict :311.
  */
 export default {
+  // Paint the server-rendered page before loading the client runtime.
+  deferScripts: true,
+  inlineGeneratedCssBytes: 128 * 1024,
+
   // Pinned so resolveStxRoot returns immediately (config.js:365-366) instead of sniffing
   // the filesystem (config.js:367-369). '.' also fails the `root !== '.'` guard at
   // config.js:411, which is what disables the double-prefix. Note the sniff reads
@@ -249,22 +253,9 @@ export default {
     },
 
     head: {
-      // Present on all 32 views today, which is why the fonts live here and not in
-      // public/marketing.css — the 5 app/auth pages do not load that file.
-      //
-      // These three entries used to be two preconnects and a stylesheet pointing at
-      // fonts.googleapis.com. That sent every visitor's IP, User-Agent and Referer
-      // to Google on every page, /login included, which contradicted the claim
-      // /compare/google-analytics makes to the reader's face — that GA hands data to
-      // Google while ours goes "into your own PostgreSQL database, and nowhere
-      // else" — and is the exact arrangement LG München I found unlawful under GDPR
-      // in 2022. Self-hosting removes the request rather than making it cheaper.
-      //
-      // The two preconnects went with it: preconnecting to a host we no longer use
-      // is a DNS + TLS handshake for nothing, and it would still leak the visit.
+      // The generated stylesheet includes the self-hosted Geist faces.
       link: [
         { rel: 'preload', href: '/assets/fonts/geist/geist-latin.woff2', as: 'font', type: 'font/woff2', crossorigin: '' },
-        { rel: 'stylesheet', href: '/fonts.css' },
       ],
 
       /**
