@@ -1,6 +1,5 @@
 import type { RouterRequest } from './shared'
 import { Action } from '@stacksjs/actions/runtime'
-import { confirmationMatches } from '@stacksjs/hq/service'
 import { log } from '@stacksjs/logging'
 import { rateLimit } from '../../Hq/limits'
 import { hq } from '../../Hq/service'
@@ -29,14 +28,10 @@ export default new Action({
       return json({ error: 'Too many attempts. Wait a minute and try again.' }, 429, { 'Retry-After': String(limit.retryAfter) })
 
     const code = String(req.params?.code ?? '')
-    if (!await confirmationMatches(code, req.jsonBody?.confirm)) {
-      return json({
-        error: 'That code does not match. Enter the confirmation code your terminal is showing.',
-        reason: 'confirmation_mismatch',
-      }, 422)
-    }
 
     try {
+      // Delegate confirmation verification directly to hq.approveConnect() so
+      // every wrong guess records a failed attempt and enforces the 5-attempt lockout.
       const result = await hq.approveConnect(code, { id }, req.jsonBody?.confirm)
       if (!result.ok) {
         if (result.reason === 'confirmation_mismatch') {

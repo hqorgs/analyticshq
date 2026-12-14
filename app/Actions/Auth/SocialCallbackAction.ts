@@ -1,10 +1,10 @@
 import type { RequestInstance } from '@stacksjs/types'
-import { createHmac } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { Action } from '@stacksjs/actions'
-import { Auth, authCookieForBrowserSession, register } from '@stacksjs/auth'
+import { Auth, authCookieForBrowserSession, getTwoFactorState, register } from '@stacksjs/auth'
 import { db } from '@stacksjs/database'
-import { response } from '@stacksjs/router'
-import { isSocialProvider, socialConfigured, socialDriver, verifyState } from '../../Support/social'
+import { log } from '@stacksjs/logging'
+import { buildOAuthStateCookie, isSocialProvider, OAUTH_STATE_COOKIE, readCookieValue, socialConfigured, socialDriver, verifyState } from '../../Support/social'
 
 /** The id of the account with this email, or null. */
 async function userIdByEmail(email: string): Promise<number | null> {
@@ -13,14 +13,12 @@ async function userIdByEmail(email: string): Promise<number | null> {
   return Number.isInteger(id) && id > 0 ? id : null
 }
 
-function fail(message: string): Response {
-  // Send the user back to /login with a friendly reason. Errors here are rare
-  // (bad state, provider hiccup), so a redirect beats a raw JSON error page.
-  const to = `/login?error=${encodeURIComponent(message)}`
-  // A plain redirect. This used to call `response.html`, which the response
-  // factory does not have, so every failed social sign-in threw inside its own
-  // error path and answered 500 instead of landing back on the sign-in page.
-  return response.redirect(to, 303)
+function fail(code: string): Response {
+  const headers = new Headers({
+    Location: `/login?error=${encodeURIComponent(code)}`,
+  })
+  headers.append('Set-Cookie', buildOAuthStateCookie('', true))
+  return new Response(null, { status: 303, headers })
 }
 
 export default new Action({
@@ -31,51 +29,53 @@ export default new Action({
     const provider = request.getParam('provider')
     const code = String(request.query.code ?? '')
     const state = String(request.query.state ?? '')
+    const cookieState = readCookieValue(request.headers.get('cookie'), OAUTH_STATE_COOKIE)
 
     if (!isSocialProvider(provider) || !socialConfigured(provider))
-      return fail('Unknown sign-in provider.')
+      return fail('oauth_provider')
     const driver = socialDriver(provider)
-    if (!verifyState(state))
-      return fail('Your sign-in link expired. Please try again.')
+    if (!verifyState(state, Date.now(), cookieState))
+      return fail('oauth_state')
     if (!code)
-      return fail('No authorization code was returned.')
+      return fail('oauth_cancelled')
 
     let social
     try {
       const token = await driver.getAccessToken(code)
       social = await driver.getUserByToken(token)
     }
-    catch {
-      return fail('We could not complete sign-in with that provider.')
+    catch (error) {
+      log.warn(`[auth:social] ${provider} callback exchange failed`, error)
+      return fail('oauth_exchange')
     }
 
     const email = (social.email || '').toLowerCase().trim()
     if (!email)
-      return fail('That account did not share an email address.')
+      return fail('oauth_no_email')
 
-    // Find an existing user by email.
     const existing = await userIdByEmail(email)
 
-    // Never link an unverified provider email onto an existing account
-    // (account-takeover vector). A brand new signup is fine.
-    if (existing && social.emailVerified === false)
-      return fail('That email is not verified with the provider.')
+    // Fail closed: only explicit `emailVerified === true` may link onto an
+    // existing account (null/undefined/false refuse to prevent account takeover).
+    if (existing && social.emailVerified !== true)
+      return fail('oauth_unverified')
+
+    // Never bypass two-factor authentication on an existing account.
+    if (existing) {
+      const twoFactor = await getTwoFactorState(existing).catch(() => null)
+      if (twoFactor?.enabled)
+        return fail('oauth_2fa_required')
+    }
 
     let userId = existing
     if (!userId) {
-      // Create the account through the native register flow (handles hashing
-      // and token-client wiring); the password is random and unused for
-      // social accounts.
-      const randomPassword = createHmac('sha256', String(social.id)).update(`${Date.now()}`).digest('hex')
+      const randomPassword = randomBytes(32).toString('hex')
       await register({ name: social.name || email.split('@')[0], email, password: randomPassword })
       userId = await userIdByEmail(email)
       if (!userId)
-        return fail('We could not create your account.')
+        return fail('oauth_create_failed')
     }
 
-    // An avatar URL longer than the column is dropped rather than failing the
-    // sign-in over a picture. COALESCE keeps the one on file when the provider
-    // sends none.
     const avatar = social.avatar && social.avatar.length <= 255 ? social.avatar : null
     await db.unsafe(
       'UPDATE users SET provider = $1, provider_id = $2, avatar = COALESCE($3, avatar) WHERE id = $4',
@@ -84,7 +84,7 @@ export default new Action({
 
     const result = await Auth.loginUsingId(userId)
     if (!result?.token)
-      return fail('We could not sign you in.')
+      return fail('oauth_signin_failed')
 
     // Uniform HQ auth: mirror the issued bearer into the HttpOnly `auth-token`
     // cookie the SSR dashboard authenticates from, written by the framework from

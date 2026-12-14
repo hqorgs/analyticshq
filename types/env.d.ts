@@ -6,7 +6,6 @@
 // declares (LOGHQ_KEY, STRIPE_WEBHOOK_SECRET, …) was missing from `env` and
 // reading one was a type error hidden only by the narrow tsconfig include.
 // Same derivation as the framework's file, pointed at this project's schema.
-
 import type { InferEnv } from '@stacksjs/env'
 
 /** The schema `config/env.ts` default-exports. */

@@ -20,27 +20,51 @@ import { normalizeOrigin } from '../Analytics/install'
  * either form.
  */
 export function sameOrigin(request: { headers?: { get?: (name: string) => string | null } }, configured: string = String(config.app?.url || '')): boolean {
-  const origin = request.headers?.get?.('origin')
-  if (!origin)
+  const fetchSite = request.headers?.get?.('sec-fetch-site')?.trim().toLowerCase()
+  if (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none')
+    return false
+
+  const origin = request.headers?.get?.('origin')?.trim()
+  const referer = request.headers?.get?.('referer')?.trim()
+  const authHeader = request.headers?.get?.('authorization')?.trim()
+  const hasCookie = Boolean(request.headers?.get?.('cookie')?.trim())
+
+  if (!origin) {
+    if (referer) {
+      return matchesConfiguredOrigin(referer, configured)
+    }
+    // Reject cookie-bearing browser mutations that omit both Origin and Referer
+    // (unless authenticated via Authorization: Bearer or explicit Fetch Metadata).
+    if (hasCookie && !authHeader && fetchSite !== 'same-origin')
+      return false
     return true
+  }
 
-  let originHost: string
+  return matchesConfiguredOrigin(origin, configured)
+}
+
+function matchesConfiguredOrigin(candidate: string, configured: string): boolean {
+  let parsed: URL
   try {
-    originHost = new URL(origin).host
+    parsed = new URL(candidate)
   }
   catch {
-    // A malformed Origin is not something any browser of ours sent.
+    return false
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
+    return false
+
+  let target: URL
+  try {
+    target = new URL(normalizeOrigin(configured))
+  }
+  catch {
     return false
   }
 
-  let host: string
-  try {
-    host = new URL(normalizeOrigin(configured)).host
-  }
-  catch {
-    // Nothing configured to compare against: refuse rather than accept anyone.
+  if (parsed.protocol !== target.protocol)
     return false
-  }
-  const bare = host.startsWith('www.') ? host.slice(4) : host
-  return originHost === bare || originHost === `www.${bare}`
+
+  const bare = target.host.startsWith('www.') ? target.host.slice(4) : target.host
+  return parsed.host === bare || parsed.host === `www.${bare}`
 }

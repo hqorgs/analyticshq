@@ -1,14 +1,13 @@
 import type { RequestInstance } from '@stacksjs/types'
 import { Action } from '@stacksjs/actions'
 import { response } from '@stacksjs/router'
-import { isSocialProvider, signState, socialConfigured, socialDriver } from '../../Support/social'
+import { buildOAuthStateCookie, isSocialProvider, signState, socialConfigured, socialDriver } from '../../Support/social'
 
 /**
  * Begin an OAuth sign-in with a social provider (GitHub or Google) using the
- * native @stacksjs/socials drivers. The provider credentials come from
- * config.services.{github,google} (env-driven). We hand the driver a signed,
- * time-bounded `state` value so the callback can reject forged requests
- * without needing server-side session storage (this app uses token auth).
+ * native @stacksjs/socials drivers. Binds a signed, nonce-bearing `state` to an
+ * HttpOnly SameSite=Lax cookie so the callback rejects forged or replayed
+ * login-CSRF requests.
  */
 export default new Action({
   name: 'SocialRedirectAction',
@@ -23,6 +22,12 @@ export default new Action({
       return response.json({ error: `${provider} sign-in is not configured yet.` }, 503)
 
     const url = await socialDriver(provider).withState(state).getAuthUrl()
-    return new Response(null, { status: 302, headers: { Location: url } })
+    return new Response(null, {
+      status: 302,
+      headers: {
+        'Location': url,
+        'Set-Cookie': buildOAuthStateCookie(state),
+      },
+    })
   },
 })

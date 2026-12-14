@@ -1,73 +1,46 @@
 import type { RequestInstance } from '@stacksjs/types'
-import type Stripe from 'stripe'
 import { Action } from '@stacksjs/actions'
 import { services } from '@stacksjs/config'
 import { db } from '@stacksjs/database'
-import { Payment } from '@stacksjs/payments'
+import { log } from '@stacksjs/logging'
+import type { Stripe } from '@stacksjs/payments'
+import { constructEvent, handleWebhookEvent, Payment } from '@stacksjs/payments'
 import { response } from '@stacksjs/router'
 
-/**
- * Stripe webhook receiver. Verifies the signature against
- * services.stripe.webhookSecret using the EXACT raw request body
- * (`request.rawBody()`, added to the router in @stacksjs/bun-router 0.0.17) —
- * a re-serialized jsonBody would not match Stripe's HMAC. It then dispatches
- * the event to the handlers below so the local `subscriptions` table tracks
- * Stripe. CSRF-exempt (third-party callback).
- */
-
-/**
- * Upsert the local subscription row from a Stripe subscription event so
- * `Payment.hasActiveSubscription(user, 'default')` reflects Pro access. The
- * subscription's `customer` maps back to the local user via `users.stripe_id`
- * (set during checkout).
- */
-/**
- * The event a subscription handler is handed, read off the registration
- * itself: the payments package carries its own Stripe types, and an event
- * typed from this app's copy of the SDK is a different type to the compiler.
- */
 type SubscriptionEvent = Parameters<NonNullable<Parameters<typeof Payment.onSubscription>[0]['created']>>[0]
 
 async function syncSubscription(event: SubscriptionEvent): Promise<void> {
   const sub = event.data.object as Stripe.Subscription
   const customerId = typeof sub.customer === 'string' ? sub.customer : sub.customer?.id
-  if (!customerId)
+  if (!customerId) {
+    log.warn('[billing:webhook] subscription event missing customer id', { eventId: event.id, type: event.type })
     return
+  }
 
   const user = await db.selectFrom('users').where('stripe_id', '=', customerId).selectAll().executeTakeFirst()
-  if (!user)
+  if (!user) {
+    log.warn('[billing:webhook] subscription event for unknown stripe customer', { customerId, subscriptionId: sub.id })
     return
+  }
 
   const item = sub.items?.data?.[0]
   const providerPriceId = item?.price?.id ?? ''
   const unitPrice = Number(item?.price?.unit_amount ?? 0)
+  const quantity = item?.quantity ?? 1
 
-  const existing = await db.selectFrom('subscriptions').where('provider_id', '=', sub.id).selectAll().executeTakeFirst()
-  if (existing) {
-    await db.updateTable('subscriptions')
-      .set({ provider_status: sub.status, provider_price_id: providerPriceId, unit_price: unitPrice })
-      .where('provider_id', '=', sub.id)
-      .execute()
-    return
-  }
-
-  await db.insertInto('subscriptions')
-    .values({
-      user_id: (user as { id: number }).id,
-      type: 'default',
-      plan: 'pro',
-      provider_id: sub.id,
-      provider_status: sub.status,
-      provider_type: 'stripe',
-      provider_price_id: providerPriceId,
-      unit_price: unitPrice,
-      quantity: item?.quantity ?? 1,
-    })
-    .execute()
+  // Atomic upsert avoids duplicate-key races when Stripe delivers created + updated concurrently.
+  await db.unsafe(
+    `INSERT INTO subscriptions (user_id, type, plan, provider_id, provider_status, provider_type, provider_price_id, unit_price, quantity)
+     VALUES ($1, 'default', 'pro', $2, $3, 'stripe', $4, $5, $6)
+     ON CONFLICT (provider_id) DO UPDATE SET
+       provider_status = EXCLUDED.provider_status,
+       provider_price_id = EXCLUDED.provider_price_id,
+       unit_price = EXCLUDED.unit_price,
+       quantity = EXCLUDED.quantity`,
+    [(user as { id: number }).id, sub.id, sub.status, providerPriceId, unitPrice, quantity],
+  )
 }
 
-// Register once at module load — keeps the local subscription state in sync
-// when Stripe reports lifecycle changes (upgrade, cancel, payment failure).
 Payment.onSubscription({
   created: syncSubscription,
   updated: syncSubscription,
@@ -85,20 +58,36 @@ export default new Action({
   description: 'Handle Stripe webhook events',
   method: 'POST',
   async handle(request: RequestInstance) {
-    // The exact bytes Stripe signed: a re-serialized JSON body would not verify.
     const raw = (await request.rawBody?.()) ?? ''
     const sig = request.headers.get('stripe-signature') ?? ''
     const secret = services?.stripe?.webhookSecret
-    if (!secret)
-      return response.json({ error: 'Webhook secret not configured' }, 400)
+    if (!secret) {
+      log.error('[billing:webhook] STRIPE_WEBHOOK_SECRET is not configured')
+      return response.json({ error: 'Webhook not configured' }, 503)
+    }
+
+    // Separate signature verification (400: do not retry) from handler/DB
+    // execution (500: Stripe retries transient outages so upgrades are not lost).
+    let event: Awaited<ReturnType<typeof constructEvent>>
     try {
-      const result = await Payment.processWebhook(raw, sig, { secret })
-      if (!result?.success)
-        return response.json({ error: result?.error || 'Invalid signature' }, 400)
+      event = await constructEvent(raw, sig, secret)
+    }
+    catch (error) {
+      log.warn('[billing:webhook] invalid signature', { message: error instanceof Error ? error.message : String(error) })
+      return response.json({ error: 'Invalid signature' }, 400)
+    }
+
+    try {
+      const result = await handleWebhookEvent(event)
+      if (result.errors && result.errors.length > 0) {
+        log.error('[billing:webhook] handler errors', { eventId: event.id, type: event.type, errors: result.errors })
+        return response.json({ error: 'Webhook processing failed' }, 500)
+      }
       return response.json({ received: true })
     }
-    catch {
-      return response.json({ error: 'Invalid signature' }, 400)
+    catch (error) {
+      log.error('[billing:webhook] unhandled processing error', { eventId: event.id, type: event.type, error })
+      return response.json({ error: 'Webhook processing failed' }, 500)
     }
   },
 })

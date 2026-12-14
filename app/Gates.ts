@@ -38,9 +38,8 @@ export const gates = {
   /**
    * Check if user can edit application settings
    */
-  'edit-settings': (user: GateUser | null) => {
-    // Add your logic here
-    return user !== null
+  'edit-settings': async (user: GateUser | null) => {
+    return isPlatformAdmin(user?.id)
   },
 
   /**
@@ -89,23 +88,23 @@ export const policies: Record<string, string | { policy: string, model?: string 
 export const before: Array<(user: GateUser | null, ability: string, args: unknown[]) => boolean | null | Promise<boolean | null>> = [
   // Example: Super admin bypass
   // (user, ability) => {
-  //   if (user?.role === 'super-admin') {
-  //     return true // Allow everything for super admins
-  //   }
-  //   return null // Continue to normal checks
-  // },
-]
+    //   if (user?.role === 'super-admin') {
+      //     return true // Allow everything for super admins
+      //   }
+      //   return null // Continue to normal checks
+      // },
+    ]
 
-/**
+    /**
  * After callbacks
  *
  * Run after gate/policy checks. Can override the result.
  */
-export const after: Array<(user: GateUser | null, ability: string, result: boolean, args: unknown[]) => boolean | void | Promise<boolean | void>> = [
-  // Example: Log all authorization checks
-  // (user, ability, result) => {
-  //   console.log(`User ${user?.id} ${result ? 'allowed' : 'denied'} for ${ability}`)
-  // },
-]
+    export const after: Array<(user: GateUser | null, ability: string, result: boolean, args: unknown[]) => boolean | void | Promise<boolean | void>> = [
+      // Example: Log all authorization checks
+      // (user, ability, result) => {
+        //   console.log(`User ${user?.id} ${result ? 'allowed' : 'denied'} for ${ability}`)
+        // },
+      ]
 
-export default { gates, policies, before, after }
+      export default { gates, policies, before, after }

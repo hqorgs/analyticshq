@@ -5,8 +5,8 @@ import { db } from '@stacksjs/database'
 import { createHqService, sqlConnectCodeStore } from '@stacksjs/hq/service'
 import { normalizeOrigin } from '../Analytics/install'
 import { mintSiteId } from '../Analytics/sites'
-import { mintSiteToken, SITE_SCOPES, siteForToken } from '../Support/site-tokens'
 import { num, text } from '../Support/rows'
+import { mintSiteToken, SITE_SCOPES, siteForToken } from '../Support/site-tokens'
 import { createAnalyticshqAdapter } from './adapter'
 
 /**

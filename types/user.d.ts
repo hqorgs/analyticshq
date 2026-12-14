@@ -7,9 +7,6 @@
 // through that index signature, which is where `(user as any).name` came from.
 // Declare every column the app reads here: anything else still resolves
 // through the framework's index signature.
-
-import type Stripe from 'stripe'
-
 declare module '@stacksjs/types' {
   interface AuthenticatedUser {
     name: string

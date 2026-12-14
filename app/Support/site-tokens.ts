@@ -1,5 +1,5 @@
-import { createToken, findToken, revokeTokenById, tokens } from '@stacksjs/auth'
 import process from 'node:process'
+import { createToken, findToken, revokeTokenById, tokens } from '@stacksjs/auth'
 import { db } from '@stacksjs/database'
 
 /**
@@ -123,11 +123,11 @@ export async function siteTokens(siteId: string, scope: SiteScope): Promise<Site
     .filter(token => isSiteToken({ ...token, subjectType: SITE_TOKEN_OWNER, subjectId: Number(owner.id) }, scope))
     .filter(token => token.expiresAt == null || token.expiresAt.getTime() > now)
     .map(token => ({
-      id: String(token.id),
-      name: token.name,
-      created_at: token.createdAt.toISOString(),
-      expires_at: token.expiresAt ? token.expiresAt.toISOString() : null,
-    }))
+    id: String(token.id),
+    name: token.name,
+    created_at: token.createdAt.toISOString(),
+    expires_at: token.expiresAt ? token.expiresAt.toISOString() : null,
+  }))
 }
 
 /**

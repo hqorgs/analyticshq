@@ -60,10 +60,13 @@ export default new Middleware({
 
     if (sessionId) {
       log.debug(`[middleware:auth] Validating session`)
-      const { sessionCheck } = await import('@stacksjs/auth')
-      const isValid = await sessionCheck(sessionId)
-      if (!isValid)
+      const { sessionUser } = await import('@stacksjs/auth')
+      const user = await sessionUser(sessionId)
+      if (!user)
         throw new HttpError(401, 'Unauthorized. Session expired.')
+
+      Auth.setUser(user)
+      ;(request as { _authenticatedUser?: unknown })._authenticatedUser = user
 
       log.debug(`[middleware:auth] Session valid`)
       return

@@ -1,11 +1,11 @@
 import type { RequestInstance } from '@stacksjs/types'
+import type { Row } from '../Support/rows'
 import { Action } from '@stacksjs/actions'
 import { getTwoFactorState } from '@stacksjs/auth'
 import { db } from '@stacksjs/database'
 import { response } from '@stacksjs/router'
 import { isPlatformAdmin } from '../Analytics/access'
 import { userIsPro } from '../Analytics/entitlements'
-import type { Row } from '../Support/rows'
 import { text } from '../Support/rows'
 
 /** A timestamp column as the account page reads it: ISO text, whatever the driver returned. */

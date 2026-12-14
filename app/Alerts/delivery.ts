@@ -20,13 +20,21 @@
  * launder a request straight past all of it — fetch follows redirects by default,
  * which makes the default the wrong one here.
  */
-
 import type { AlertRow, Evaluation } from '../Analytics/alerts'
-import { log } from '@stacksjs/cli'
 import { config } from '@stacksjs/config'
-import { headlineFor, metricLabel, windowLabel } from '../Mail/AnalyticsAlert'
-import { sendAnalyticsAlert } from '../Mail/AnalyticsAlert'
+import { log } from '@stacksjs/logging'
+import { normalizeOrigin } from '../Analytics/install'
+import { headlineFor, metricLabel, sendAnalyticsAlert, windowLabel } from '../Mail/AnalyticsAlert'
 import { checkWebhookUrl } from './url-safety'
+
+function safeLogUrl(raw: string): string {
+  try {
+    return new URL(raw).origin
+  }
+  catch {
+    return '[invalid-url]'
+  }
+}
 
 export type ChannelType = 'email' | 'slack' | 'webhook'
 
@@ -88,7 +96,7 @@ export function parseChannels(raw: string | null): AlertChannel[] {
 /** The JSON body a generic webhook receives. Documented, versioned by `type`. */
 export function webhookPayload(context: DeliveryContext): Record<string, unknown> {
   const { alert, siteId, siteName, evaluation, window } = context
-  const appUrl = config.app?.url || 'https://analyticshq.org'
+  const appUrl = normalizeOrigin(String(config.app?.url || 'https://analyticshq.org'))
 
   return {
     type: 'analytics.alert',
@@ -120,14 +128,14 @@ export function webhookPayload(context: DeliveryContext): Record<string, unknown
 /** What Slack's incoming-webhook endpoint renders. */
 export function slackPayload(context: DeliveryContext): Record<string, unknown> {
   const { alert, siteName, evaluation } = context
-  const appUrl = config.app?.url || 'https://analyticshq.org'
+  const appUrl = normalizeOrigin(String(config.app?.url || 'https://analyticshq.org'))
   const headline = headlineFor(alert, evaluation)
   const dashboardUrl = `${appUrl}/dashboard?site=${encodeURIComponent(context.siteId)}`
 
   // `text` is not decoration: Slack uses it for the notification preview and for
   // clients that cannot render blocks, so a blocks-only message arrives blank.
   return {
-    text: `${headline} — ${siteName}`,
+    text: `${headline} - ${siteName}`,
     blocks: [
       {
         type: 'section',
@@ -159,9 +167,10 @@ export function slackPayload(context: DeliveryContext): Record<string, unknown> 
  * exception that stops the other channels.
  */
 export async function postJson(url: string, body: unknown): Promise<boolean> {
+  const origin = safeLogUrl(url)
   const verdict = await checkWebhookUrl(url)
   if (!verdict.ok) {
-    log.warn(`[alerts] refusing webhook ${url}: ${verdict.reason}`)
+    log.warn(`[alerts] refusing webhook ${origin}: ${verdict.reason}`)
     return false
   }
 
@@ -179,13 +188,13 @@ export async function postJson(url: string, body: unknown): Promise<boolean> {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })
     if (!response.ok) {
-      log.warn(`[alerts] webhook ${url} returned ${response.status}`)
+      log.warn(`[alerts] webhook ${origin} returned ${response.status}`)
       return false
     }
     return true
   }
   catch (error) {
-    log.warn(`[alerts] webhook ${url} failed`, error)
+    log.warn(`[alerts] webhook ${origin} failed`, error)
     return false
   }
 }

@@ -39,7 +39,6 @@
  * much harder to reach anything useful through it, but this is a mitigation, not
  * a proof, and it is written down here rather than left for someone to assume.
  */
-
 import { lookup } from 'node:dns/promises'
 
 /** IPv4 ranges that must never be reachable from a user-supplied URL. */
@@ -184,6 +183,8 @@ export function isBlockedAddress(ip: string): boolean {
     const lowV4 = () => isBlockedAddress(v4FromGroups(groups[6], groups[7]))
     if (groups.slice(0, 5).every(g => g === 0) && groups[5] === 0xFFFF)
       return lowV4()
+    if (groups.slice(0, 4).every(g => g === 0) && groups[4] === 0xFFFF && groups[5] === 0)
+      return true // ::ffff:0:0:0/96 IPv4-translated (SIIT)
     if (groups.slice(0, 6).every(g => g === 0))
       return lowV4()
     if (groups[0] === 0x64 && groups[1] === 0xFF9B)
@@ -197,7 +198,13 @@ export function isBlockedAddress(ip: string): boolean {
       return true
     if ((groups[0] & 0xFFC0) === 0xFE80) // fe80::/10 link local
       return true
+    if ((groups[0] & 0xFFC0) === 0xFEC0) // fec0::/10 deprecated site-local
+      return true
     if ((groups[0] & 0xFF00) === 0xFF00) // ff00::/8 multicast
+      return true
+    if (groups[0] === 0x0100) // 100::/64 discard-only
+      return true
+    if (groups[0] === 0x2001 && (groups[1] === 0x0DB8 || groups[1] === 0x0002 || groups[1] < 0x0200)) // docs, benchmarking, Teredo/IETF
       return true
 
     return false
