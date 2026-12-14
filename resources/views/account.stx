@@ -234,7 +234,7 @@ onMount(() => {
 @section('content')
 <div class="min-h-[100dvh]">
   <header class="flex items-center justify-between mx-auto px-5 md:px-6 h-16 max-w-3xl">
-    <StxLink to="/" class="text-lg wordmark">analyticshq</StxLink>
+    <StxLink to="/" class="text-lg wordmark"><img src="/brand-mark.svg" width="32" height="32" alt="" class="inline-block mr-2 align-middle">AnalyticsHQ</StxLink>
     <div class="flex gap-2.5 items-center">
       <ThemeToggle />
       @if (authed)

@@ -3,6 +3,13 @@ import type { DeepLinkIntent } from './profiles'
 import process from 'node:process'
 import { createProfileManager, maskKey, normalizeHost, parseDeepLink } from './profiles'
 
+interface ApiBody extends Record<string, unknown> {
+  error?: string
+  project?: { id?: string, name?: string }
+  site?: { name?: string }
+  meters?: unknown[]
+}
+
 export interface AnalyticsHqDesktopAgentOptions {
   dataDir: string
   env?: Record<string, string | undefined>
@@ -50,14 +57,14 @@ export function createAnalyticsHqDesktopAgent(options: AnalyticsHqDesktopAgentOp
     pendingIntent = intent
   }
 
-  async function apiGet(host: string, path: string, readKey: string): Promise<{ status: number, ok: boolean, body: any }> {
+  async function apiGet(host: string, path: string, readKey: string): Promise<{ status: number, ok: boolean, body: ApiBody | null }> {
     const res = await fetcher(`${host}${path}`, {
       headers: {
         Authorization: `Bearer ${readKey}`,
         Accept: 'application/json',
       },
     })
-    const body = await res.json().catch(() => null)
+    const body = await res.json().catch(() => null) as ApiBody | null
     return { status: res.status, ok: res.ok, body }
   }
 
@@ -154,7 +161,7 @@ export function createAnalyticsHqDesktopAgent(options: AnalyticsHqDesktopAgentOp
           headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
           body: JSON.stringify({ app: payload.app || 'AnalyticsHQ Desktop' }),
         })
-        const body = await res.json().catch(() => null) as any
+        const body = await res.json().catch(() => null) as ApiBody | null
         if (!res.ok || !body?.code)
           return json({ error: body?.error || `Connect request failed (HTTP ${res.status}).` }, 502)
         return json({
@@ -185,7 +192,7 @@ export function createAnalyticsHqDesktopAgent(options: AnalyticsHqDesktopAgentOp
         const res = await fetcher(`${host}/api/cli/connect/${encodeURIComponent(code)}`, {
           headers: { Accept: 'application/json' },
         })
-        const body = await res.json().catch(() => null) as any
+        const body = await res.json().catch(() => null) as ApiBody | null
         if (res.status === 200 && body?.readKey && body?.project?.id) {
           const saved = profiles.saveProfile({
             url: host,
@@ -228,7 +235,7 @@ export function createAnalyticsHqDesktopAgent(options: AnalyticsHqDesktopAgentOp
         const usage = Array.isArray(usageRes.body) ? usageRes.body : (usageRes.body?.meters ?? [])
         const summarySupported = summaryRes.ok && typeof summaryRes.body?.pageviews === 'number'
         const summary = summarySupported
-          ? summaryRes.body
+          ? summaryRes.body!
           : {
               site: { id: conn.project, name: conn.name },
               range: { from: from.toISOString(), to: to.toISOString(), granularity: rangeKey === '24h' ? 'hour' : 'day' },

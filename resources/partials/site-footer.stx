@@ -6,9 +6,9 @@
 <footer class="footer shell">
   <div class="footer-top">
     <div class="footer-brand">
-      <StxLink class="brand" to="/" aria-label="analyticshq home">
-        <span class="brand-mark">a</span>
-        <span class="brand-name">analyticshq</span>
+      <StxLink class="brand" to="/" aria-label="AnalyticsHQ home">
+        <img src="/brand-mark.svg" width="32" height="32" alt="" class="shrink-0">
+        <span class="brand-name">AnalyticsHQ</span>
       </StxLink>
       <p>Privacy-first web analytics, powered by Stacks + PostgreSQL.</p>
       <span class="footer-social">

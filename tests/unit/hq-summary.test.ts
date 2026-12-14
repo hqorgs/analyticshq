@@ -56,9 +56,9 @@ describe('GET /api/v1/sites/{siteId}/summary', () => {
     expect(res.status).toBe(200)
     expect(seenFrom).toBe('2026-12-01T00:00:00.000Z')
     expect(seenTo).toBe('2026-12-04T00:00:00.000Z')
-    const body = await res.json() as any
+    const body = await res.json() as { pageviews: number, topPages: Array<{ path: string }> }
     expect(body.pageviews).toBe(1240)
-    expect(body.topPages[0].path).toBe('/docs')
+    expect(body.topPages[0]?.path).toBe('/docs')
   })
 
   it('defaults to 7 days and clamps excessive ranges', () => {

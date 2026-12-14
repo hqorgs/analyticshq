@@ -101,7 +101,7 @@ async function main() {
         sha256,
       }),
     })
-    const initiated = await initRes.json().catch(() => ({})) as any
+    const initiated = await initRes.json().catch(() => ({})) as { uploadId?: string, uploadUrl?: string, uploadHeaders?: Record<string, string>, error?: string }
     if (!initRes.ok || !initiated.uploadId || !initiated.uploadUrl)
       throw new Error(`Initiate failed (HTTP ${initRes.status}): ${initiated.error || JSON.stringify(initiated)}`)
 
@@ -122,7 +122,7 @@ async function main() {
         headers: { ...auth, 'Content-Type': 'application/json' },
         body: JSON.stringify({ uploadId: initiated.uploadId }),
       }).catch(() => null)
-      const body = compRes ? await compRes.json().catch(() => ({})) as any : null
+      const body = compRes ? await compRes.json().catch(() => ({})) as { success?: boolean, error?: string, scan?: { verdict?: string, artifactSha256?: string } } : null
       if (compRes?.ok && body?.success) {
         if (body.scan?.verdict !== 'clean' || body.scan?.artifactSha256 !== sha256)
           throw new Error(`Invalid scan attestation: ${JSON.stringify(body.scan)}`)

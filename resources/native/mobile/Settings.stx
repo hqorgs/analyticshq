@@ -1,4 +1,5 @@
 <script client>
+import { useInterval } from '@stacksjs/stx/composables/use-timer'
 import type { AnalyticsProfile } from '../analytics-client'
 import {
   activeProfile,
@@ -22,11 +23,11 @@ const siteId = state(profile()?.siteId || '')
 const readKey = state('')
 const busy = state(false)
 const notice = state('')
-let pollTimer: ReturnType<typeof setInterval> | null = null
+let pollTimer: ReturnType<typeof useInterval> | null = null
 
 function stopPolling(): void {
   if (pollTimer) {
-    clearInterval(pollTimer)
+    pollTimer.pause()
     pollTimer = null
   }
 }
@@ -61,7 +62,7 @@ async function connectWithBrowser(): Promise<void> {
     const session = await startBrowserConnect(hostUrl(), 'AnalyticsHQ Mobile')
     openExternalUrl(session.approveUrl)
     notice.set(`Approve code ${session.code} in your browser...`)
-    pollTimer = setInterval(async () => {
+    pollTimer = useInterval(async () => {
       const res = await pollBrowserConnect(session)
       if (res.status === 'approved' && res.profile) {
         stopPolling()

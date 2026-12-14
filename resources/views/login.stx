@@ -139,9 +139,9 @@ async function handleVerify(e: SubmitEvent): Promise<void> {
 @section('content')
 @auth
 <div class="max-w-sm w-full text-center" data-signed-in>
-  <StxLink to="/" class="inline-flex flex-col gap-3 items-center no-underline" aria-label="analyticshq home">
-    <span class="auth-mark" aria-hidden="true">a</span>
-    <span class="text-2xl wordmark">analyticshq</span>
+  <StxLink to="/" class="inline-flex flex-col gap-3 items-center no-underline" aria-label="AnalyticsHQ home">
+    <img src="/brand-mark.svg" width="48" height="48" alt="">
+    <span class="text-2xl wordmark">AnalyticsHQ</span>
   </StxLink>
   <p class="mt-6 text-sm text-text-2">You are signed in as <span class="font-medium text-text">{{ auth.user?.email }}</span>.</p>
   <div class="flex flex-col gap-2.5 mt-6">
@@ -153,9 +153,9 @@ async function handleVerify(e: SubmitEvent): Promise<void> {
 @else
 <div class="max-w-sm w-full">
   <div class="mb-8 text-center">
-    <StxLink to="/" class="inline-flex flex-col gap-3 items-center no-underline" aria-label="analyticshq home">
-      <span class="auth-mark" aria-hidden="true">a</span>
-      <span class="text-2xl wordmark">analyticshq</span>
+    <StxLink to="/" class="inline-flex flex-col gap-3 items-center no-underline" aria-label="AnalyticsHQ home">
+      <img src="/brand-mark.svg" width="48" height="48" alt="">
+      <span class="text-2xl wordmark">AnalyticsHQ</span>
     </StxLink>
     <p class="mt-2 text-sm text-text-3">Sign in to your account</p>
   </div>

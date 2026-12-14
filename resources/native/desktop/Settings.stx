@@ -1,4 +1,5 @@
 <script client>
+import { useInterval, useTimeout } from '@stacksjs/stx/composables/use-timer'
 import type { AnalyticsProfile } from '../analytics-client'
 import {
   activeProfile,
@@ -71,7 +72,7 @@ const formName = state('')
 const connectBusy = state(false)
 const connectNotice = state('')
 const connectCode = state('')
-let pollTimer: ReturnType<typeof setInterval> | null = null
+let pollTimer: ReturnType<typeof useInterval> | null = null
 
 const activeWorkspaceLabel = derived(() => profile()?.name || 'No site connected')
 const activeWorkspaceDesc = derived(() => {
@@ -96,7 +97,7 @@ const dashboardUrl = derived(() => `${profile()?.url || DEFAULT_ANALYTICS_URL}/d
 
 function stopPolling(): void {
   if (pollTimer) {
-    clearInterval(pollTimer)
+    pollTimer.pause()
     pollTimer = null
   }
 }
@@ -116,7 +117,7 @@ async function copyActiveKey(): Promise<void> {
     return
   if (await copyToClipboard(key)) {
     copiedKey.set(true)
-    setTimeout(() => copiedKey.set(false), 1800)
+    useTimeout(() => copiedKey.set(false), 1800)
   }
 }
 
@@ -259,7 +260,7 @@ async function beginBrowserSignIn(): Promise<void> {
     connectCode.set(session.code)
     openExternalUrl(session.approveUrl)
     connectNotice.set(`Approve code ${session.code} in your browser to finish signing in.`)
-    pollTimer = setInterval(async () => {
+    pollTimer = useInterval(async () => {
       const res = await pollBrowserConnect(session)
       if (res.status === 'approved' && res.profile) {
         stopPolling()
@@ -570,7 +571,7 @@ onMount(() => {
 
     <SettingsGroup header="Keyboard Shortcuts">
       <SettingsRow label="Switch sections" description="Jump directly between Overview, Top Pages, Sources, and Quotas." setting="shortcut-sections" keywords="keyboard shortcut cmd">
-        <Text class="text-[12px] font-semibold" style="color: secondaryLabel" :text="'⌘1 – ⌘4'" />
+        <Text class="text-[12px] font-semibold" style="color: secondaryLabel" :text="'⌘1 - ⌘4'" />
       </SettingsRow>
       <SettingsRow label="Quick site switcher" description="Open the searchable site switcher in the top-left sidebar." setting="shortcut-switcher" keywords="keyboard shortcut switch site">
         <Text class="text-[12px] font-semibold" style="color: secondaryLabel" :text="'⌘K'" />

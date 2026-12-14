@@ -323,7 +323,8 @@ describe('countries read as names, and the tooltip is visible while doing it', (
 
     const panel = readFileSync(join(root, 'resources/components/BreakdownPanel.stx'), 'utf8')
     expect(panel).toContain('addFilterUrl(filterKey, row[labelKey])')
-    expect(panel).toContain('row[displayKey || labelKey]')
+    expect(panel).toContain('const resolvedDisplayKey = displayKey || labelKey')
+    expect(panel).toContain('row[resolvedDisplayKey]')
   })
 
   test('displayKey stays optional, and never replaces labelKey where it is used', () => {
