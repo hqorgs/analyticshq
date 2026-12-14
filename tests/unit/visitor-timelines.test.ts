@@ -89,7 +89,7 @@ describe('who may turn it on, and who may read it', () => {
 
   test('turning it off deletes the site\'s long salts at once', () => {
     const patch = block(`handlers.patch('/api/sites/{siteId}'`)
-    expect(patch).toContain('DELETE FROM visitor_salts WHERE site_id = ? AND salt_date < ?')
+    expect(patch).toContain('DELETE FROM visitor_salts WHERE site_id = ? AND salt_date <= ?')
   })
 
   test('both endpoints need a role on the site and the opt-in', () => {

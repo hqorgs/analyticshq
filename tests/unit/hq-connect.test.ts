@@ -205,9 +205,11 @@ describe('the approve step', () => {
     const startAction = read('app/Actions/Hq/StartConnectAction.ts')
     const approveAction = read('app/Actions/Hq/ApproveConnectAction.ts')
     expect(startAction).toContain('confirmCode: body.confirmCode ?? await confirmationCode(body.code)')
-    expect(approveAction).toContain('confirmationMatches(code, req.jsonBody?.confirm)')
-    // The check sits before the approval, and the route needs a session.
-    expect(approveAction.indexOf('confirmationMatches(code')).toBeLessThan(approveAction.indexOf('hq.approveConnect(code'))
+    // Confirmation verification is delegated directly to hq.approveConnect so
+    // failed attempts are counted and locked out after 5 wrong guesses.
+    expect(approveAction).toContain('hq.approveConnect(code, { id }, req.jsonBody?.confirm)')
+    expect(approveAction).toContain('confirmation_mismatch')
+    expect(approveAction).toContain('too_many_attempts')
     expect(routes).toMatch(/\/api\/cli\/connect\/\{code\}\/approve[\s\S]*\.middleware\('auth'\)/)
   })
 

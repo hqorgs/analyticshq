@@ -371,10 +371,12 @@ describe('the map talks to nothing but this origin', () => {
     expect(mapScript()).not.toMatch(/services|Nominatim|Photon|geocod/i)
   })
 
-  test('interaction is disabled — this is a report, not an explorer', () => {
+  test('interaction uses cooperative gestures, keyboard support, lazy mount, and cleanup', () => {
     const s = mapScript()
-    for (const opt of ['dragging', 'scrollWheelZoom', 'doubleClickZoom', 'pinchZoom'])
-      expect({ opt, disabled: new RegExp(`${opt}:\\s*false`).test(s) }).toEqual({ opt, disabled: true })
+    expect(s).toMatch(/cooperativeGestures:\s*true/)
+    expect(s).toMatch(/keyboard:\s*true/)
+    expect(s).toContain('IntersectionObserver')
+    expect(s).toContain('map?.remove()')
   })
 
   test('colors are the theme tokens themselves, so a theme flip needs no script', () => {

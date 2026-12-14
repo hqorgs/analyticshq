@@ -65,12 +65,12 @@ describe('app/Scheduler.ts', () => {
   test('every scheduled shell command points at a file that exists', () => {
     const commands = [...source.matchAll(/\.command\(\s*['"]([^'"]+)['"]\s*\)/g)].map(m => m[1]!)
 
-    // Only the `bun <path>` form can be checked from here; anything else is a
-    // binary on PATH and not this test's business.
+    // Match both `bun <path.ts>` and `bun --smol <path.ts>` (or any flags before the script path).
     const scripts = commands
-      .map(cmd => /^bun\s+(\S+\.ts)$/.exec(cmd)?.[1])
+      .map(cmd => /^bun(?:\s+--[\w-]+)*\s+(\S+\.ts)\b/.exec(cmd)?.[1])
       .filter((p): p is string => typeof p === 'string')
 
+    expect(scripts.length).toBeGreaterThanOrEqual(1)
     const missing = scripts.filter(rel => !existsSync(join(root, rel)))
     expect(missing).toEqual([])
   })
