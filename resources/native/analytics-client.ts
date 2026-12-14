@@ -603,6 +603,46 @@ export async function pollBrowserConnect(
   return { status: asRecord(body).status === 'expired' ? 'expired' : 'pending' }
 }
 
+function formatDeviceName(raw: unknown): string {
+  const s = String(raw ?? '').trim()
+  if (!s)
+    return 'Unknown'
+  const lower = s.toLowerCase()
+  if (lower === 'desktop')
+    return 'Desktop'
+  if (lower === 'mobile')
+    return 'Mobile'
+  if (lower === 'tablet')
+    return 'Tablet'
+  return s.charAt(0).toUpperCase() + s.slice(1)
+}
+
+export function rateVital(metric: string, value: number | null): AnalyticsVitalRow['rating'] {
+  if (value == null || !Number.isFinite(value))
+    return 'none'
+  const key = metric.trim().toUpperCase()
+  if (key === 'LCP')
+    return value <= 2500 ? 'good' : (value <= 4000 ? 'needs-improvement' : 'poor')
+  if (key === 'INP')
+    return value <= 200 ? 'good' : (value <= 500 ? 'needs-improvement' : 'poor')
+  if (key === 'FID')
+    return value <= 100 ? 'good' : (value <= 300 ? 'needs-improvement' : 'poor')
+  if (key === 'CLS')
+    return value <= 0.1 ? 'good' : (value <= 0.25 ? 'needs-improvement' : 'poor')
+  if (key === 'FCP')
+    return value <= 1800 ? 'good' : (value <= 3000 ? 'needs-improvement' : 'poor')
+  if (key === 'TTFB')
+    return value <= 800 ? 'good' : (value <= 1800 ? 'needs-improvement' : 'poor')
+  return 'none'
+}
+
+export function abbreviateLocalPath(raw: string): string {
+  const trimmed = String(raw || '').trim()
+  if (!trimmed)
+    return ''
+  return trimmed.replace(/^\/Users\/[^/]+/, '~').replace(/^\/home\/[^/]+/, '~')
+}
+
 function parseSummaryBody(raw: unknown): AnalyticsSummary {
   const s = asRecord(raw)
   const prevRaw = s.previous ? asRecord(s.previous) : null
@@ -669,14 +709,14 @@ function parseSummaryBody(raw: unknown): AnalyticsSummary {
   const devices = Array.isArray(s.devices)
     ? s.devices.map((item) => {
         const r = asRecord(item)
-        return { device: String(r.device ?? 'Unknown'), count: Number(r.count ?? r.views ?? 0) || 0 }
+        return { device: formatDeviceName(r.device ?? r.name ?? r.device_type), count: Number(r.count ?? r.views ?? 0) || 0 }
       })
     : []
 
   const browsers = Array.isArray(s.browsers)
     ? s.browsers.map((item) => {
         const r = asRecord(item)
-        return { browser: String(r.browser ?? 'Unknown'), count: Number(r.count ?? r.views ?? 0) || 0 }
+        return { browser: String(r.browser ?? r.name ?? 'Unknown'), count: Number(r.count ?? r.views ?? 0) || 0 }
       })
     : []
 
@@ -690,14 +730,14 @@ function parseSummaryBody(raw: unknown): AnalyticsSummary {
   const utmSources = Array.isArray(s.utmSources)
     ? s.utmSources.map((item) => {
         const r = asRecord(item)
-        return { source: String(r.source ?? r.utm_source ?? ''), count: Number(r.count ?? r.views ?? 0) || 0 }
+        return { source: String(r.source ?? r.name ?? r.utm_source ?? ''), count: Number(r.count ?? r.views ?? 0) || 0 }
       }).filter(r => r.source)
     : []
 
   const utmCampaigns = Array.isArray(s.utmCampaigns)
     ? s.utmCampaigns.map((item) => {
         const r = asRecord(item)
-        return { campaign: String(r.campaign ?? r.utm_campaign ?? ''), count: Number(r.count ?? r.views ?? 0) || 0 }
+        return { campaign: String(r.campaign ?? r.name ?? r.utm_campaign ?? ''), count: Number(r.count ?? r.views ?? 0) || 0 }
       }).filter(r => r.campaign)
     : []
 
@@ -726,12 +766,14 @@ function parseSummaryBody(raw: unknown): AnalyticsSummary {
   const vitals: AnalyticsVitalRow[] = Array.isArray(s.vitals)
     ? s.vitals.map((item): AnalyticsVitalRow => {
         const r = asRecord(item)
-        const rating: AnalyticsVitalRow['rating'] = r.rating === 'good' || r.rating === 'needs-improvement' || r.rating === 'poor' ? r.rating : 'none'
+        const metric = String(r.metric ?? '')
+        const value = r.value != null && Number.isFinite(Number(r.value)) ? Number(r.value) : null
+        const explicitRating = r.rating === 'good' || r.rating === 'needs-improvement' || r.rating === 'poor' ? r.rating : null
         return {
-          metric: String(r.metric ?? ''),
-          value: r.value != null && Number.isFinite(Number(r.value)) ? Number(r.value) : null,
+          metric,
+          value,
           samples: Number(r.samples ?? 0) || 0,
-          rating,
+          rating: explicitRating ?? rateVital(metric, value),
         }
       }).filter(r => r.metric)
     : []
@@ -752,7 +794,7 @@ function parseSummaryBody(raw: unknown): AnalyticsSummary {
       })
     : []
 
-  const realtimeVisitors = Number(liveRec.activeVisitors ?? s.realtimeVisitors ?? 0) || 0
+  const realtimeVisitors = Number(liveRec.activeVisitors ?? liveRec.current ?? s.realtimeVisitors ?? 0) || 0
 
   return {
     pageviews: Number(s.pageviews ?? 0) || 0,

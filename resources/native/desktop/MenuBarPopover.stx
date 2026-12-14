@@ -7,6 +7,7 @@ import {
   emptyAnalyticsSummary,
   fetchAnalyticsDashboard,
   formatCount,
+  hydrateSecureProfiles,
   loadCachedSnapshot,
   openAnalyticsSettings,
   openExternalUrl,
@@ -22,9 +23,13 @@ const updatedAt = state('')
 const spark = derived(() => buildTimeseriesPaths(summary().timeseries, 296, 68))
 
 async function refresh(): Promise<void> {
-  const current = activeProfile()
+  let current = activeProfile()
+  if (current && !current.readKey) {
+    await hydrateSecureProfiles()
+    current = activeProfile()
+  }
   profile.set(current)
-  if (!current)
+  if (!current || !current.readKey)
     return
   const r = popoverRange()
   const cached = loadCachedSnapshot(current.id, r)
@@ -65,12 +70,12 @@ function openWeb(): void {
 }
 
 const livePoll = useInterval(() => {
-  if (profile() && !loading())
+  if (profile()?.readKey && !loading())
     void refresh()
-}, 30_000, { immediate: true })
+}, 30_000, { immediate: false })
 
 onMount(() => {
-  void refresh()
+  void refresh().finally(() => livePoll.resume())
   return () => livePoll.pause()
 })
 </script>
