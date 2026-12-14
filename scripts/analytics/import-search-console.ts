@@ -35,14 +35,8 @@
  * few people are withheld by Google before we see them, and the count of those
  * is reported rather than quietly dropped.
  */
-import {
-  buildSearchInsert,
-  fetchSearchConsoleHistory,
-  normalizeSiteUrl,
-  searchImportWarnings,
-  searchRowId,
-} from '../../app/Analytics/search-console'
 import { parseServiceAccountKey } from '../../app/Analytics/google-auth'
+import { buildSearchInsert, fetchSearchConsoleHistory, normalizeSiteUrl, searchImportWarnings, searchRowId } from '../../app/Analytics/search-console'
 import { connect, log, parseArgs, requireArg, requireSite } from './lib'
 
 const USAGE = 'usage: import-search-console --site=<analyticshq-id> --property=<sc-domain:example.com> --key=<service-account.json> [--from=YYYY-MM-DD] [--to=YYYY-MM-DD] [--replace] [--dry-run]'
@@ -92,7 +86,7 @@ for (const warning of searchImportWarnings({
   anonymized: history.anonymized,
   skipped: history.skipped,
 }))
-  log(`WARNING: ${warning}`)
+log(`WARNING: ${warning}`)
 
 if (replace && !dryRun) {
   const deleted = await sql`DELETE FROM search_queries WHERE site_id = ${siteId}`

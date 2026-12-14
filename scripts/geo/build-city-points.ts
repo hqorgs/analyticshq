@@ -28,8 +28,8 @@
  * database has no cities, so it writes nothing and the map falls back to
  * country centres.
  */
-import { writeFileSync } from 'node:fs'
 import process from 'node:process'
+import { writeFileSync } from 'node:fs'
 import { cityOf } from '../../app/Analytics/geo'
 import { openTree } from './mmdb-tree'
 

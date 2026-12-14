@@ -33,10 +33,9 @@
  * Re-run when DB-IP renames something. Names that stop matching degrade to "no
  * region" for those visitors, never to an error.
  */
-
+import process from 'node:process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import process from 'node:process'
 import { openTree } from './mmdb-tree'
 
 /**

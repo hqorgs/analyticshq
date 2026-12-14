@@ -12,8 +12,8 @@
  * Timestamps are stored as ISO-8601 varchars, which sort lexicographically, so a
  * plain `"<column>" < cutoff` compare selects exactly the expired rows.
  */
-import { purgeSaltsQuery } from '../../app/Analytics/salt-purge'
 import privacy from '../../config/privacy'
+import { purgeSaltsQuery } from '../../app/Analytics/salt-purge'
 import { connect, log, parseArgs, retentionCutoff, retentionDays } from './lib'
 
 // Each table with the column that dates its rows, and whether that column holds
@@ -25,19 +25,18 @@ import { connect, log, parseArgs, retentionCutoff, retentionDays } from './lib'
 // the shorter string sorts first. Date-granular tables are compared against the
 // date part alone.
 const TABLES: [table: string, column: string, granularity?: 'date'][] = [
-  ['page_views', 'timestamp'],
-  ['sessions', 'started_at'],
-  ['custom_events', 'timestamp'],
+  // Delete child rows before sessions so foreign keys (`*_session_id_fk`) never fail.
   ['conversions', 'timestamp'],
+  ['custom_events', 'timestamp'],
+  ['page_views', 'timestamp'],
   // One row per metric per page view, so this is the highest-volume table here
   // and the one retention matters most for (#41).
   ['web_vitals', 'timestamp'],
   // NOT visitor-level (#25). Search Console rows describe searches, not visits,
-  // and carry no visitor dimension — so pruning them is volume management, not
-  // the data-minimisation the tables above are here for. Included because an
-  // operator who sets a retention window means it for everything, and a table
-  // silently exempt from a policy they configured is a surprise.
+  // and carry no visitor dimension - so pruning them is volume management, not
+  // the data-minimisation the tables above are here for.
   ['search_queries', 'date', 'date'],
+  ['sessions', 'started_at'],
 ]
 
 const args = parseArgs()
@@ -76,8 +75,11 @@ let total = 0
 for (const [table, column, granularity] of TABLES) {
   let n = 0
   const bound = granularity === 'date' ? cutoff.slice(0, 10) : cutoff
+  const whereClause = table === 'sessions'
+    ? `"${column}" < $1 AND NOT EXISTS (SELECT 1 FROM page_views pv WHERE pv.session_id = sessions.id) AND NOT EXISTS (SELECT 1 FROM custom_events ce WHERE ce.session_id = sessions.id) AND NOT EXISTS (SELECT 1 FROM conversions cv WHERE cv.session_id = sessions.id)`
+    : `"${column}" < $1`
   if (dryRun) {
-    const rows = await sql.unsafe(`SELECT COUNT(*)::int AS n FROM "${table}" WHERE "${column}" < $1`, [bound])
+    const rows = await sql.unsafe(`SELECT COUNT(*)::int AS n FROM "${table}" WHERE ${whereClause}`, [bound])
     n = rows[0]?.n ?? 0
   }
   else {
@@ -87,7 +89,7 @@ for (const [table, column, granularity] of TABLES) {
     while (true) {
       const res = await sql.unsafe(
         `WITH doomed AS (
-           SELECT ctid FROM "${table}" WHERE "${column}" < $1 LIMIT ${DELETE_BATCH_SIZE}
+           SELECT ctid FROM "${table}" WHERE ${whereClause} LIMIT ${DELETE_BATCH_SIZE}
          ), del AS (
            DELETE FROM "${table}" WHERE ctid IN (SELECT ctid FROM doomed) RETURNING 1
          )

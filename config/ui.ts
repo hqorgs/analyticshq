@@ -255,7 +255,14 @@ export default {
     head: {
       // The generated stylesheet includes the self-hosted Geist faces.
       link: [
+        { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' },
         { rel: 'preload', href: '/assets/fonts/geist/geist-latin.woff2', as: 'font', type: 'font/woff2', crossorigin: '' },
+      ],
+      meta: [
+        { property: 'og:site_name', content: 'analyticshq' },
+        { property: 'og:type', content: 'website' },
+        { property: 'og:image', content: 'https://analyticshq.org/og.png' },
+        { name: 'twitter:card', content: 'summary_large_image' },
       ],
 
       /**
@@ -279,8 +286,8 @@ export default {
        */
       bodyAttrs: {
         'data-site-mode': 'live',
-        'data-coming-soon-bypass-enabled': 'true',
-        'data-coming-soon-bypass': 'trailhead',
+        'data-coming-soon-bypass-enabled': process.env.COMING_SOON_BYPASS ? 'true' : 'false',
+        'data-coming-soon-bypass': process.env.COMING_SOON_BYPASS || '',
       },
     },
   },

@@ -27,12 +27,7 @@
  * daily totals. `--replace` removes a previous GA import (either importer) for
  * this site without touching real traffic.
  */
-import {
-  buildInsert,
-  GA_PAGE_VIEW_PREFIX,
-  GA_SESSION_PREFIX,
-  synthesizeRecord,
-} from '../../app/Analytics/ga-import'
+import { buildInsert, GA_PAGE_VIEW_PREFIX, GA_SESSION_PREFIX, synthesizeRecord } from '../../app/Analytics/ga-import'
 import { fetchGa4History, parseServiceAccountKey } from '../../app/Analytics/ga4'
 import { connect, log, parseArgs, requireArg, requireSite } from './lib'
 

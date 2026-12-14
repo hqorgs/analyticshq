@@ -81,6 +81,7 @@ const config: PickierOptions = {
     '**/cache/**',
     '**/storage/framework/cache/**',
     '**/storage/framework/auto-imports/**',
+    '**/storage/framework/desktop/**',
     '**/storage/framework/frontend-dist/**',
     '**/storage/framework/server/storage/**',
     // The framework's own default views and components, vendored into

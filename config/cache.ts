@@ -23,7 +23,7 @@ export default {
   /**
    * Key prefix for cache namespacing
    */
-  prefix: 'stacks',
+  prefix: 'analyticshq',
 
   /**
    * Default TTL in seconds (0 = no expiration)
@@ -54,11 +54,11 @@ export default {
      * Redis driver configuration
      */
     redis: {
-      host: '127.0.0.1',
-      port: 6379,
-      username: '',
-      password: '',
-      database: 0,
+      host: String(env.REDIS_HOST || '127.0.0.1'),
+      port: Number(env.REDIS_PORT || 6379),
+      username: String(env.REDIS_USERNAME || ''),
+      password: String(env.REDIS_PASSWORD || ''),
+      database: Number(env.REDIS_DB || 0),
       tls: false,
     },
   },

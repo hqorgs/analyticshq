@@ -55,11 +55,14 @@ if (format === 'json') {
   process.stdout.write(`${JSON.stringify(digest, null, 2)}\n`)
 }
 else {
-  const d = (c: number | null) => (c == null ? '—' : `${c >= 0 ? '+' : ''}${c}%`)
-  log(`Digest for ${siteId} · last ${days} days`)
-  log(`  Visitors ${cur.visitors} (${d(digest.visitors.change)})  Views ${cur.views} (${d(digest.views.change)})  Sessions ${cur.sessions} (${d(digest.sessions.change)})`)
-  log(`  Top pages:   ${digest.topPages.map(p => `${p.name} (${p.views})`).join(', ') || '—'}`)
-  log(`  Top sources: ${digest.topSources.map(s => `${s.name} (${s.views})`).join(', ') || '—'}`)
+  const d = (c: number | null) => (c == null ? '-' : `${c >= 0 ? '+' : ''}${c}%`)
+  const lines = [
+    `Digest for ${siteId} · last ${days} days`,
+    `  Visitors ${cur.visitors} (${d(digest.visitors.change)})  Views ${cur.views} (${d(digest.views.change)})  Sessions ${cur.sessions} (${d(digest.sessions.change)})`,
+    `  Top pages:   ${digest.topPages.map(p => `${p.name} (${p.views})`).join(', ') || '-'}`,
+    `  Top sources: ${digest.topSources.map(s => `${s.name} (${s.views})`).join(', ') || '-'}`,
+  ]
+  process.stdout.write(`${lines.join('\n')}\n`)
 }
 
 await sql.end()

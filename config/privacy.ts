@@ -30,7 +30,6 @@
  * Loosening any of those means updating `resources/data/competitors.ts` in the
  * same change.
  */
-
 import process from 'node:process'
 import { retentionDays } from '../scripts/analytics/lib'
 

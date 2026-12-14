@@ -215,4 +215,7 @@ jobs:
 
       - name: Smoke test production
         if: needs.determine-environment.outputs.environment == 'production'
+        env:
+          SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
         run: bun run deployment:smoke

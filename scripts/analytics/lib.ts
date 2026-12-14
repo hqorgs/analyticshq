@@ -9,12 +9,13 @@
 
 /** Open a Bun.SQL connection from env (or DATABASE_URL), with local-dev defaults. */
 export function connect(): Bun.SQL {
+  const user = encodeURIComponent(process.env.DB_USERNAME || process.env.USER || 'postgres')
+  const pass = encodeURIComponent(process.env.DB_PASSWORD || '')
+  const host = process.env.DB_HOST || '127.0.0.1'
+  const port = process.env.DB_PORT || 5432
+  const dbName = encodeURIComponent(process.env.DB_DATABASE || 'analyticshq')
   const url = process.env.DATABASE_URL
-    || `postgres://${process.env.DB_USERNAME || process.env.USER || 'postgres'}`
-    + `:${process.env.DB_PASSWORD || ''}`
-    + `@${process.env.DB_HOST || '127.0.0.1'}`
-    + `:${process.env.DB_PORT || 5432}`
-    + `/${process.env.DB_DATABASE || 'analyticshq'}`
+    || `postgres://${user}:${pass}@${host}:${port}/${dbName}`
   return new Bun.SQL(url)
 }
 

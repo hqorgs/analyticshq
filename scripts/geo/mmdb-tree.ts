@@ -12,9 +12,9 @@
  * Used only by the offline build scripts next to this one.
  */
 import type { Response as MmdbResponse } from 'mmdb-lib'
+import type { GeoRecord } from '../../app/Analytics/geo'
 import { readFileSync } from 'node:fs'
 import { Reader } from 'mmdb-lib'
-import type { GeoRecord } from '../../app/Analytics/geo'
 
 /** A record as the City database stores it: ours, plus the place's centre. */
 export interface PlaceRecord extends GeoRecord {

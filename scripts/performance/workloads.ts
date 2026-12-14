@@ -1,5 +1,5 @@
-import assert from 'node:assert/strict'
 import type { Workload } from './run'
+import assert from 'node:assert/strict'
 
 export async function workloads(root: string): Promise<Workload[]> {
   const { collectFilters, buildFilterSql } = await import(`${root}/app/Analytics/filters.ts`)

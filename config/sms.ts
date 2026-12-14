@@ -80,22 +80,22 @@ export default {
    */
   templates: [
     // {
-    //   name: 'verification',
-    //   body: 'Your verification code is {code}. Valid for 10 minutes.',
-    //   variables: ['code'],
-    // },
-    // {
-    //   name: 'welcome',
-    //   body: 'Welcome to {appName}! Reply HELP for assistance.',
-    //   variables: ['appName'],
-    // },
-  ],
+      //   name: 'verification',
+      //   body: 'Your verification code is {code}. Valid for 10 minutes.',
+      //   variables: ['code'],
+      // },
+      // {
+        //   name: 'welcome',
+        //   body: 'Welcome to {appName}! Reply HELP for assistance.',
+        //   variables: ['appName'],
+        // },
+      ],
 
-  /**
+      /**
    * Two-way messaging configuration
    */
-  twoWay: {
-    enabled: false,
-    // webhookUrl: 'https://your-app.com/api/sms/webhook',
-  },
-} satisfies SmsConfig
+      twoWay: {
+        enabled: false,
+        // webhookUrl: 'https://your-app.com/api/sms/webhook',
+      },
+    } satisfies SmsConfig

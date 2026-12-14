@@ -37,9 +37,9 @@ export default {
     prefix: env.AWS_S3_PREFIX || '',
     credentials: env.AWS_ACCESS_KEY_ID && env.AWS_SECRET_ACCESS_KEY
       ? {
-          accessKeyId: env.AWS_ACCESS_KEY_ID,
-          secretAccessKey: env.AWS_SECRET_ACCESS_KEY,
-        }
+      accessKeyId: env.AWS_ACCESS_KEY_ID,
+      secretAccessKey: env.AWS_SECRET_ACCESS_KEY,
+    }
       : undefined,
     // S3-compatible endpoint (e.g. Hetzner Object Storage: https://<location>.your-objectstorage.com).
     // Unset for AWS S3. Drives the off-box DB backup upload (buddy db:backup --destination s3://...).

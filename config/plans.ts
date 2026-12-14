@@ -131,7 +131,7 @@ export function isUnlimited(value: number): boolean {
 export function limitReachedMessage(resource: string, limit: number, plan: string): string {
   if (plan === PAID_PLAN) {
     return `You have reached the Pro limit of ${limit} ${resource}. `
-      + `analyticshq is open source — self-host for unlimited ${resource}, or contact us to raise it.`
+    + `analyticshq is open source, so self-host for unlimited ${resource} or contact us to raise it.`
   }
   return `Inviting ${resource} is a Pro feature. Upgrade to add people to this site.`
 }

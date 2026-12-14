@@ -8,12 +8,12 @@ const isProduction = ['production', 'prod'].includes(String(env.APP_ENV || ''))
 const databaseConfig = dialect === 'sqlite'
   ? { database: env.DB_DATABASE_PATH || 'database/stacks.sqlite' }
   : {
-      database: env.DB_DATABASE || 'stacks',
-      username: env.DB_USERNAME || '',
-      password: env.DB_PASSWORD || '',
-      host: env.DB_HOST || 'localhost',
-      port: env.DB_PORT || 5432,
-    }
+  database: env.DB_DATABASE || 'stacks',
+  username: env.DB_USERNAME || '',
+  password: env.DB_PASSWORD || '',
+  host: env.DB_HOST || 'localhost',
+  port: env.DB_PORT || 5432,
+}
 
 export default {
   verbose: !isProduction && Boolean(env.DB_VERBOSE),

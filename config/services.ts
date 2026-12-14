@@ -122,67 +122,67 @@ export default {
   },
 
   // lemonSqueezy: {
-  //   appId: '',
-  //   apiKey: '',
-  // },
+    //   appId: '',
+    //   apiKey: '',
+    // },
 
-  slack: {
-    appId: String(env.SLACK_APP_ID || ''),
-    clientId: String(env.SLACK_CLIENT_ID || ''),
-    secretKey: String(env.SLACK_SECRET_KEY || ''),
-    webhookUrl: String(env.SLACK_WEBHOOK_URL || ''),
-    botToken: String(env.SLACK_BOT_TOKEN || ''),
-    maxRetries: Number(env.SLACK_MAX_RETRIES || 3),
-    retryTimeout: Number(env.SLACK_RETRY_TIMEOUT || 1000),
-  },
+    slack: {
+      appId: String(env.SLACK_APP_ID || ''),
+      clientId: String(env.SLACK_CLIENT_ID || ''),
+      secretKey: String(env.SLACK_SECRET_KEY || ''),
+      webhookUrl: String(env.SLACK_WEBHOOK_URL || ''),
+      botToken: String(env.SLACK_BOT_TOKEN || ''),
+      maxRetries: Number(env.SLACK_MAX_RETRIES || 3),
+      retryTimeout: Number(env.SLACK_RETRY_TIMEOUT || 1000),
+    },
 
-  discord: {
-    webhookUrl: String(env.DISCORD_WEBHOOK_URL || ''),
-    botToken: String(env.DISCORD_BOT_TOKEN || ''),
-    maxRetries: Number(env.DISCORD_MAX_RETRIES || 3),
-    retryTimeout: Number(env.DISCORD_RETRY_TIMEOUT || 1000),
-  },
+    discord: {
+      webhookUrl: String(env.DISCORD_WEBHOOK_URL || ''),
+      botToken: String(env.DISCORD_BOT_TOKEN || ''),
+      maxRetries: Number(env.DISCORD_MAX_RETRIES || 3),
+      retryTimeout: Number(env.DISCORD_RETRY_TIMEOUT || 1000),
+    },
 
-  teams: {
-    webhookUrl: String(env.TEAMS_WEBHOOK_URL || ''),
-    maxRetries: Number(env.TEAMS_MAX_RETRIES || 3),
-    retryTimeout: Number(env.TEAMS_RETRY_TIMEOUT || 1000),
-  },
+    teams: {
+      webhookUrl: String(env.TEAMS_WEBHOOK_URL || ''),
+      maxRetries: Number(env.TEAMS_MAX_RETRIES || 3),
+      retryTimeout: Number(env.TEAMS_RETRY_TIMEOUT || 1000),
+    },
 
-  // Push Notification Services
-  expo: {
-    accessToken: String(env.EXPO_ACCESS_TOKEN || ''),
-  },
+    // Push Notification Services
+    expo: {
+      accessToken: String(env.EXPO_ACCESS_TOKEN || ''),
+    },
 
-  fcm: {
-    projectId: String(env.FCM_PROJECT_ID || ''),
-    clientEmail: String(env.FCM_CLIENT_EMAIL || ''),
-    privateKey: String(env.FCM_PRIVATE_KEY || ''),
-  },
+    fcm: {
+      projectId: String(env.FCM_PROJECT_ID || ''),
+      clientEmail: String(env.FCM_CLIENT_EMAIL || ''),
+      privateKey: String(env.FCM_PRIVATE_KEY || ''),
+    },
 
-  // AI Services
-  openai: {
-    apiKey: String(env.OPENAI_API_KEY || ''),
-    model: String(env.OPENAI_MODEL || 'gpt-4o'),
-    embeddingModel: String(env.OPENAI_EMBEDDING_MODEL || 'text-embedding-3-small'),
-    baseUrl: String(env.OPENAI_BASE_URL || 'https://api.openai.com/v1'),
-  },
+    // AI Services
+    openai: {
+      apiKey: String(env.OPENAI_API_KEY || ''),
+      model: String(env.OPENAI_MODEL || 'gpt-4o'),
+      embeddingModel: String(env.OPENAI_EMBEDDING_MODEL || 'text-embedding-3-small'),
+      baseUrl: String(env.OPENAI_BASE_URL || 'https://api.openai.com/v1'),
+    },
 
-  anthropic: {
-    apiKey: String(env.ANTHROPIC_API_KEY || ''),
-    model: String(env.ANTHROPIC_MODEL || 'claude-sonnet-4-20250514'),
-    maxTokens: Number(env.ANTHROPIC_MAX_TOKENS || 4096),
-  },
+    anthropic: {
+      apiKey: String(env.ANTHROPIC_API_KEY || ''),
+      model: String(env.ANTHROPIC_MODEL || 'claude-sonnet-4-20250514'),
+      maxTokens: Number(env.ANTHROPIC_MAX_TOKENS || 4096),
+    },
 
-  ollama: {
-    host: String(env.OLLAMA_HOST || 'http://localhost:11434'),
-    model: String(env.OLLAMA_MODEL || 'llama3.2'),
-    embeddingModel: String(env.OLLAMA_EMBEDDING_MODEL || 'nomic-embed-text'),
-  },
+    ollama: {
+      host: String(env.OLLAMA_HOST || 'http://localhost:11434'),
+      model: String(env.OLLAMA_MODEL || 'llama3.2'),
+      embeddingModel: String(env.OLLAMA_EMBEDDING_MODEL || 'nomic-embed-text'),
+    },
 
-  stripe: {
-    secretKey: String(env.STRIPE_SECRET_KEY || ''),
-    publicKey: String(env.STRIPE_PUBLISHABLE_KEY || ''),
-    webhookSecret: String(env.STRIPE_WEBHOOK_SECRET || ''),
-  },
-} satisfies ServicesConfig
+    stripe: {
+      secretKey: String(env.STRIPE_SECRET_KEY || ''),
+      publicKey: String(env.STRIPE_PUBLISHABLE_KEY || ''),
+      webhookSecret: String(env.STRIPE_WEBHOOK_SECRET || ''),
+    },
+  } satisfies ServicesConfig

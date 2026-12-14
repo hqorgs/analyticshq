@@ -1,8 +1,8 @@
 import { mkdir, writeFile } from 'node:fs/promises'
+import { arch, cpus, platform } from 'node:os'
 import { dirname, resolve } from 'node:path'
-import { cpus, platform, arch } from 'node:os'
-import { workloads } from './workloads'
 import { median } from './compare'
+import { workloads } from './workloads'
 
 export interface Workload { name: string, run: () => unknown | Promise<unknown>, verify: () => void | Promise<void> }
 const root = resolve(process.env.BENCH_ROOT || process.cwd())

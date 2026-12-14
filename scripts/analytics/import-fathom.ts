@@ -24,16 +24,9 @@
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { buildInsert, synthesizeRecord } from '../../app/Analytics/ga-import'
-import {
-  FATHOM_FILES,
-  FATHOM_PAGE_VIEW_PREFIX,
-  FATHOM_SESSION_PREFIX,
-  fathomImportWarnings,
-  readFathomExport,
-  toRecords,
-} from '../../app/Analytics/fathom-import'
+import { FATHOM_FILES, FATHOM_PAGE_VIEW_PREFIX, FATHOM_SESSION_PREFIX, fathomImportWarnings, readFathomExport, toRecords } from '../../app/Analytics/fathom-import'
 import { readFathomZip } from '../../app/Analytics/fathom-zip'
+import { buildInsert, synthesizeRecord } from '../../app/Analytics/ga-import'
 import { connect, log, parseArgs, requireArg, requireSite } from './lib'
 
 const USAGE = 'usage: import-fathom --site=<analyticshq-id> --dir=<export.zip or export folder> [--replace] [--dry-run] [--force-filtered]'

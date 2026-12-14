@@ -75,28 +75,28 @@ for (const file of files) {
   }
 
   const fences = text.match(/^(?:```|~~~)/gm) ?? []
-  if (fences.length % 2 !== 0) issues.add(`${name}: unbalanced fenced code blocks`)
-  if (/[—–]/.test(prose)) issues.add(`${name}: contains a prohibited long dash`)
-  if (/\b(?:TODO|TBD|FIXME|XXX)\b/.test(prose)) issues.add(`${name}: contains an unfinished marker`)
+    if (fences.length % 2 !== 0) issues.add(`${name}: unbalanced fenced code blocks`)
+    if (/[—–]/.test(prose)) issues.add(`${name}: contains a prohibited long dash`)
+    if (/\b(?:TODO|TBD|FIXME|XXX)\b/.test(prose)) issues.add(`${name}: contains an unfinished marker`)
 
-  for (const match of prose.matchAll(/\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)) checkTarget(file, match[1])
-  for (const match of prose.matchAll(/\b(?:href|src)=["']([^"']+)["']/g)) checkTarget(file, match[1])
-}
-
-if (existsSync(configPath)) {
-  const config = readFileSync(configPath, 'utf8')
-  for (const match of config.matchAll(/\blink:\s*['"]([^'"]+)['"]/g)) checkTarget(configPath, match[1])
-}
-
-for (const file of files) {
-  const route = routeForFile(file)
-  if (route !== '/' && !incomingRoutes.has(route)) {
-    issues.add(`${relative(root, file)}: not linked from navigation or another documentation page`)
+    for (const match of prose.matchAll(/\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)) checkTarget(file, match[1])
+    for (const match of prose.matchAll(/\b(?:href|src)=["']([^"']+)["']/g)) checkTarget(file, match[1])
   }
-}
 
-console.log(`Validated ${files.length} documentation pages.`)
-if (issues.size > 0) {
-  for (const issue of [...issues].sort()) console.error(`- ${issue}`)
-  process.exit(1)
-}
+  if (existsSync(configPath)) {
+    const config = readFileSync(configPath, 'utf8')
+    for (const match of config.matchAll(/\blink:\s*['"]([^'"]+)['"]/g)) checkTarget(configPath, match[1])
+  }
+
+  for (const file of files) {
+    const route = routeForFile(file)
+    if (route !== '/' && !incomingRoutes.has(route)) {
+      issues.add(`${relative(root, file)}: not linked from navigation or another documentation page`)
+    }
+  }
+
+  console.log(`Validated ${files.length} documentation pages.`)
+  if (issues.size > 0) {
+    for (const issue of [...issues].sort()) console.error(`- ${issue}`)
+    process.exit(1)
+  }

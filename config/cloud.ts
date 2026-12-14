@@ -1,7 +1,7 @@
-import type { CloudConfig } from '@stacksjs/types'
 import type { CloudConfig as TsCloudConfig } from '@stacksjs/ts-cloud'
-import { servers } from '~/cloud/servers'
+import type { CloudConfig } from '@stacksjs/types'
 import { env } from '@stacksjs/env'
+import { servers } from '~/cloud/servers'
 
 /**
  * Stacks Cloud Configuration
@@ -81,104 +81,104 @@ export const tsCloud: TsCloudConfig = {
        * @see https://ts-cloud.stacksjs.com/features/serverless
        */
       // app: {
-      //   // Runtime + application kind. Common Node versions use the AWS managed
-      //   // runtime; Bun and newer Node (e.g. 24) run on a ts-cloud-built
-      //   // provided.al2023 custom layer (built once via `buddy cloud` / the
-      //   // `serverless:build-{node,bun,php}-layer` ts-cloud CLI commands).
-      //   kind: 'node', // 'node' | 'bun' | 'php'
-      //   runtimeVersion: '22', // node: 18/20/22 (managed) or 24+ (custom layer); bun: a release
-      //   // runtime: 'provided.al2023', // override (usually derived from kind + runtimeVersion)
-      //   entry: 'server.ts', // entry exporting { fetch, queue, cli } (node/bun)
-      //
-      //   // HTTP function.
-      //   memory: 1024, // MB
-      //   timeout: 28, // seconds (API Gateway v2 caps at 29)
-      //   concurrency: undefined, // reserved concurrency, optional
-      //   gatewayVersion: 2, // 2 = HTTP API (default), 1 = REST API
-      //   warm: 2, // keep N containers warm via scheduled pings
-      //
-      //   // CLI function (scheduler + commands/migrations).
-      //   cliMemory: 1024,
-      //   cliTimeout: 900,
-      //
-      //   // Queue worker.
-      //   queues: true, // true = single default queue; or ['emails', { invoices: 10 }]; false = disabled
-      //   queueConcurrency: 1000,
-      //   queueTimeout: 120,
-      //   queueMemory: 1024,
-      //   queueTries: 3, // max receives before DLQ
-      //
-      //   // Scheduler: 'on' | 'off' | 'sub-minute'.
-      //   scheduler: 'on',
-      //
-      //   // Build hooks (local, before packaging) + deploy hooks (remote, via CLI fn).
-      //   build: ['bun install', 'bun run build'],
-      //   deploy: ['migrate'],
-      //
-      //   // Persistent mode (Laravel Octane / long-lived server). Lower latency.
-      //   octane: false,
-      //
-      //   // Packaging: 'zip' (default) or 'image' (ECR container, for >250MB apps).
-      //   packaging: 'zip',
-      //
-      //   // Static assets → S3 + CloudFront, exposed as ASSET_URL.
-      //   assets: 'public',
-      //
-      //   // Custom domain + ACM certificate.
-      //   domain: 'app.stacksjs.com',
-      //   // certificateArn: 'arn:aws:acm:us-east-1:...:certificate/...',
-      //
-      //   // Managed data (require vpc.subnets — private subnets):
-      //   // vpc: { subnets: ['subnet-aaa', 'subnet-bbb'], securityGroups: [] },
-      //   // database: { connection: 'aurora-serverless' },
-      //   // rdsProxy: true,
-      //   cache: { driver: 'dynamodb' }, // 'dynamodb' (zero-NAT default) | 'elasticache'
-      //   // storage: { bucket: 'stacks-production-app' },
-      //
-      //   // Managed WAF in front of the HTTP API.
-      //   // firewall: { enabled: true, rateLimit: 2000, rules: ['common', 'sqlInjection'] },
-      //
-      //   // Env vars + secrets (secrets resolved from Secrets Manager / SSM at deploy).
-      //   env: { APP_ENV: 'production' },
-      //   // secrets: ['APP_KEY', 'DB_PASSWORD'],
-      //
-      //   // Ephemeral /tmp size in MB (512–10240).
-      //   tmpStorage: 512,
-      //
-      //   // PHP-only (kind: 'php'):
-      //   // phpVersion: '8.3',
-      //   // architecture: 'x86_64', // or 'arm64'
-      //   // layers: ['arn:aws:lambda:us-east-1:...:layer:tscloud-php-83-x86_64:1'],
-      // },
-    },
-    staging: {
-      type: 'staging',
-      deployBranch: 'stage',
-      domainPrefix: 'staging',
-      region: 'us-east-1',
-      variables: {
-        NODE_ENV: 'staging',
-        LOG_LEVEL: 'debug',
+        //   // Runtime + application kind. Common Node versions use the AWS managed
+        //   // runtime; Bun and newer Node (e.g. 24) run on a ts-cloud-built
+        //   // provided.al2023 custom layer (built once via `buddy cloud` / the
+        //   // `serverless:build-{node,bun,php}-layer` ts-cloud CLI commands).
+        //   kind: 'node', // 'node' | 'bun' | 'php'
+        //   runtimeVersion: '22', // node: 18/20/22 (managed) or 24+ (custom layer); bun: a release
+        //   // runtime: 'provided.al2023', // override (usually derived from kind + runtimeVersion)
+        //   entry: 'server.ts', // entry exporting { fetch, queue, cli } (node/bun)
+        //
+        //   // HTTP function.
+        //   memory: 1024, // MB
+        //   timeout: 28, // seconds (API Gateway v2 caps at 29)
+        //   concurrency: undefined, // reserved concurrency, optional
+        //   gatewayVersion: 2, // 2 = HTTP API (default), 1 = REST API
+        //   warm: 2, // keep N containers warm via scheduled pings
+        //
+        //   // CLI function (scheduler + commands/migrations).
+        //   cliMemory: 1024,
+        //   cliTimeout: 900,
+        //
+        //   // Queue worker.
+        //   queues: true, // true = single default queue; or ['emails', { invoices: 10 }]; false = disabled
+        //   queueConcurrency: 1000,
+        //   queueTimeout: 120,
+        //   queueMemory: 1024,
+        //   queueTries: 3, // max receives before DLQ
+        //
+        //   // Scheduler: 'on' | 'off' | 'sub-minute'.
+        //   scheduler: 'on',
+        //
+        //   // Build hooks (local, before packaging) + deploy hooks (remote, via CLI fn).
+        //   build: ['bun install', 'bun run build'],
+        //   deploy: ['migrate'],
+        //
+        //   // Persistent mode (Laravel Octane / long-lived server). Lower latency.
+        //   octane: false,
+        //
+        //   // Packaging: 'zip' (default) or 'image' (ECR container, for >250MB apps).
+        //   packaging: 'zip',
+        //
+        //   // Static assets → S3 + CloudFront, exposed as ASSET_URL.
+        //   assets: 'public',
+        //
+        //   // Custom domain + ACM certificate.
+        //   domain: 'app.stacksjs.com',
+        //   // certificateArn: 'arn:aws:acm:us-east-1:...:certificate/...',
+        //
+        //   // Managed data (require vpc.subnets — private subnets):
+        //   // vpc: { subnets: ['subnet-aaa', 'subnet-bbb'], securityGroups: [] },
+        //   // database: { connection: 'aurora-serverless' },
+        //   // rdsProxy: true,
+        //   cache: { driver: 'dynamodb' }, // 'dynamodb' (zero-NAT default) | 'elasticache'
+        //   // storage: { bucket: 'stacks-production-app' },
+        //
+        //   // Managed WAF in front of the HTTP API.
+        //   // firewall: { enabled: true, rateLimit: 2000, rules: ['common', 'sqlInjection'] },
+        //
+        //   // Env vars + secrets (secrets resolved from Secrets Manager / SSM at deploy).
+        //   env: { APP_ENV: 'production' },
+        //   // secrets: ['APP_KEY', 'DB_PASSWORD'],
+        //
+        //   // Ephemeral /tmp size in MB (512–10240).
+        //   tmpStorage: 512,
+        //
+        //   // PHP-only (kind: 'php'):
+        //   // phpVersion: '8.3',
+        //   // architecture: 'x86_64', // or 'arm64'
+        //   // layers: ['arn:aws:lambda:us-east-1:...:layer:tscloud-php-83-x86_64:1'],
+        // },
+      },
+      staging: {
+        type: 'staging',
+        deployBranch: 'stage',
+        domainPrefix: 'staging',
+        region: 'us-east-1',
+        variables: {
+          NODE_ENV: 'staging',
+          LOG_LEVEL: 'debug',
+        },
+      },
+      development: {
+        type: 'development',
+        deployBranch: 'dev',
+        domainPrefix: 'dev',
+        region: 'us-east-1',
+        variables: {
+          NODE_ENV: 'development',
+          LOG_LEVEL: 'debug',
+        },
       },
     },
-    development: {
-      type: 'development',
-      deployBranch: 'dev',
-      domainPrefix: 'dev',
-      region: 'us-east-1',
-      variables: {
-        NODE_ENV: 'development',
-        LOG_LEVEL: 'debug',
-      },
-    },
-  },
 
-  /**
+    /**
    * Infrastructure configuration
    * Define your cloud resources here
    */
-  infrastructure: {
-    /**
+    infrastructure: {
+      /**
      * Compute Configuration
      *
      * For mode: 'server'
@@ -213,49 +213,49 @@ export const tsCloud: TsCloudConfig = {
      *   },
      * }
      */
-    compute: {
-      instances: 1,
-      size: 'small', // Provider-agnostic: 'nano', 'micro', 'small', 'medium', 'large', 'xlarge', '2xlarge' (small = 2GB RAM, needed for bun install)
-      disk: {
-        size: 20,
-        type: 'ssd', // Provider-agnostic: 'standard', 'ssd', 'premium'
-        encrypted: true,
-      },
-      webServer: 'rpx',
-      proxy: {
-        engine: 'rpx',
-        onDemandTls: true,
-        onDemandTlsEmail: 'hello@stacksjs.com',
-      },
-      // Declares which engine this project's tenant database lives on. The
-      // shared box's OWNER (`stacks`) installs and runs the engine — pantry's
-      // postgresql-pantry.service, already serving bughq and training on
-      // 127.0.0.1:5432. In attach mode ts-cloud never touches the install; it
-      // only runs the idempotent role+database setup for `appDatabase` below
-      // (ensureAttachModeDatabase), because our cloud-init never ran on a box
-      // we did not provision, so the tenant role would otherwise not exist.
-      managedServices: { postgres: true },
-      // Uncomment for auto-scaling:
-      // autoScaling: {
-      //   min: 1,
-      //   max: 5,
-      //   scaleUpThreshold: 70,
-      //   scaleDownThreshold: 30,
-      // },
-      // Uncomment for mixed instance fleet:
-      // fleet: [
-      //   { size: 'micro', weight: 1 },
-      //   { size: 'small', weight: 2 },
-      //   { size: 'micro', weight: 1, spot: true },
-      // ],
-      // spotConfig: {
-      //   baseCapacity: 1,
-      //   onDemandPercentage: 50,
-      //   strategy: 'capacity-optimized',
-      // },
-    },
+      compute: {
+        instances: 1,
+        size: 'small', // Provider-agnostic: 'nano', 'micro', 'small', 'medium', 'large', 'xlarge', '2xlarge' (small = 2GB RAM, needed for bun install)
+        disk: {
+          size: 20,
+          type: 'ssd', // Provider-agnostic: 'standard', 'ssd', 'premium'
+          encrypted: true,
+        },
+        webServer: 'rpx',
+        proxy: {
+          engine: 'rpx',
+          onDemandTls: true,
+          onDemandTlsEmail: 'hello@stacksjs.com',
+        },
+        // Declares which engine this project's tenant database lives on. The
+        // shared box's OWNER (`stacks`) installs and runs the engine — pantry's
+        // postgresql-pantry.service, already serving bughq and training on
+        // 127.0.0.1:5432. In attach mode ts-cloud never touches the install; it
+        // only runs the idempotent role+database setup for `appDatabase` below
+        // (ensureAttachModeDatabase), because our cloud-init never ran on a box
+        // we did not provision, so the tenant role would otherwise not exist.
+        managedServices: { postgres: true },
+        // Uncomment for auto-scaling:
+        // autoScaling: {
+          //   min: 1,
+          //   max: 5,
+          //   scaleUpThreshold: 70,
+          //   scaleDownThreshold: 30,
+          // },
+          // Uncomment for mixed instance fleet:
+          // fleet: [
+            //   { size: 'micro', weight: 1 },
+            //   { size: 'small', weight: 2 },
+            //   { size: 'micro', weight: 1, spot: true },
+            // ],
+            // spotConfig: {
+              //   baseCapacity: 1,
+              //   onDemandPercentage: 50,
+              //   strategy: 'capacity-optimized',
+              // },
+            },
 
-    /**
+            /**
      * Application database — the analytics store.
      *
      * A tenant role + database on the shared box's co-located Postgres, created
@@ -270,29 +270,29 @@ export const tsCloud: TsCloudConfig = {
      * dashboard runs aggregate reads, and SQLite's single writer would serialize
      * the two behind a file lock.
      */
-    appDatabase: {
-      engine: 'postgres',
-      name: 'analyticshq',
-      username: 'analyticshq',
-      // No literal fallback: an unset password must fail the deploy loudly
-      // rather than quietly provision a well-known credential on a box that
-      // hosts other tenants.
-      password: env.DB_PASSWORD,
-      port: 5432,
-    },
+            appDatabase: {
+              engine: 'postgres',
+              name: 'analyticshq',
+              username: 'analyticshq',
+              // No literal fallback: an unset password must fail the deploy loudly
+              // rather than quietly provision a well-known credential on a box that
+              // hosts other tenants.
+              password: env.DB_PASSWORD,
+              port: 5432,
+            },
 
-    /**
+            /**
      * Server Definitions
      * EC2 instances for server mode deployment
      */
-    servers: {
-      app: servers.app,
-      // app2: servers.app2,
-      // web: servers.web,
-      // cache: servers.cache,
-    } as NonNullable<TsCloudConfig['infrastructure']>['servers'],
+            servers: {
+              app: servers.app,
+              // app2: servers.app2,
+              // web: servers.web,
+              // cache: servers.cache,
+            } as NonNullable<TsCloudConfig['infrastructure']>['servers'],
 
-    /**
+            /**
      * Jump Box / Bastion Host
      *
      * Provides SSH access to your private cloud resources.
@@ -301,17 +301,17 @@ export const tsCloud: TsCloudConfig = {
      * Connect via: buddy cloud:ssh
      * Or via SSM: aws ssm start-session --target <instance-id>
      */
-    // jumpBox: true,
-    // jumpBox: {
-    //   enabled: true,
-    //   size: 'micro',
-    //   keyName: 'stacks-production',
-    //   allowedCidrs: ['0.0.0.0/0'],
-    //   databaseTools: true,
-    //   mountEfs: true,
-    // },
+            // jumpBox: true,
+            // jumpBox: {
+              //   enabled: true,
+              //   size: 'micro',
+              //   keyName: 'stacks-production',
+              //   allowedCidrs: ['0.0.0.0/0'],
+              //   databaseTools: true,
+              //   mountEfs: true,
+              // },
 
-    /**
+              /**
      * Container Configuration (for serverless mode only)
      *
      * Defines ECS Fargate containers running your Bun API.
@@ -342,23 +342,23 @@ export const tsCloud: TsCloudConfig = {
      *   }
      * }
      */
-    containers: {
-      api: {
-        cpu: 512, // 256, 512, 1024, 2048, 4096
-        memory: 1024, // Must be compatible with CPU (512 MB - 16 GB)
-        port: 3000,
-        healthCheck: '/health',
-        desiredCount: 2,
-        autoScaling: {
-          min: 1,
-          max: 10,
-          targetCpuUtilization: 70,
-          targetMemoryUtilization: 80,
-        },
-      },
-    },
+              containers: {
+                api: {
+                  cpu: 512, // 256, 512, 1024, 2048, 4096
+                  memory: 1024, // Must be compatible with CPU (512 MB - 16 GB)
+                  port: 3000,
+                  healthCheck: '/health',
+                  desiredCount: 2,
+                  autoScaling: {
+                    min: 1,
+                    max: 10,
+                    targetCpuUtilization: 70,
+                    targetMemoryUtilization: 80,
+                  },
+                },
+              },
 
-    /**
+              /**
      * Load Balancer Configuration
      *
      * Controls whether to use an Application Load Balancer (ALB) for traffic distribution.
@@ -375,18 +375,18 @@ export const tsCloud: TsCloudConfig = {
      * - Simple single-instance deployments
      * - Using Let's Encrypt for SSL instead of ACM
      */
-    loadBalancer: {
-      enabled: true,
-      type: 'application',
-      healthCheck: {
-        path: '/health',
-        interval: 30,
-        healthyThreshold: 2,
-        unhealthyThreshold: 5,
-      },
-    },
+              loadBalancer: {
+                enabled: true,
+                type: 'application',
+                healthCheck: {
+                  path: '/health',
+                  interval: 30,
+                  healthyThreshold: 2,
+                  unhealthyThreshold: 5,
+                },
+              },
 
-    /**
+              /**
      * SSL/TLS Configuration
      *
      * Supports two providers:
@@ -403,31 +403,31 @@ export const tsCloud: TsCloudConfig = {
      *   - Certificates are obtained and renewed automatically on EC2
      *   - Requires port 80 for HTTP-01 challenge or DNS for DNS-01
      */
-    ssl: {
-      enabled: true,
-      provider: 'acm', // 'acm' | 'letsencrypt'
-      domains: env.SSL_DOMAINS?.split(',') || ['analyticshq.org', 'www.analyticshq.org'],
-      redirectHttp: true,
-      // Porkbun manages DNS for the analytics domain. ts-cloud auto-detects the
-      // provider from the domain's nameservers and reads PORKBUN_API_KEY /
-      // PORKBUN_SECRET_KEY from the environment (.env) to manage records.
-      // Let's Encrypt configuration (used when provider: 'letsencrypt' or loadBalancer.enabled: false)
-      letsEncrypt: {
-        email: env.LETSENCRYPT_EMAIL || 'admin@stacksjs.com',
-        staging: false, // Set to true for testing
-        autoRenew: true,
-      },
-    },
+              ssl: {
+                enabled: true,
+                provider: 'acm', // 'acm' | 'letsencrypt'
+                domains: env.SSL_DOMAINS?.split(',') || ['analyticshq.org', 'www.analyticshq.org'],
+                redirectHttp: true,
+                // Porkbun manages DNS for the analytics domain. ts-cloud auto-detects the
+                // provider from the domain's nameservers and reads PORKBUN_API_KEY /
+                // PORKBUN_SECRET_KEY from the environment (.env) to manage records.
+                // Let's Encrypt configuration (used when provider: 'letsencrypt' or loadBalancer.enabled: false)
+                letsEncrypt: {
+                  email: env.LETSENCRYPT_EMAIL || 'admin@stacksjs.com',
+                  staging: false, // Set to true for testing
+                  autoRenew: true,
+                },
+              },
 
-    /**
+              /**
      * DNS Configuration
      */
-    dns: {
-      domain: env.APP_DOMAIN || 'analyticshq.org',
-      provider: 'cloudflare',
-    },
+              dns: {
+                domain: env.APP_DOMAIN || 'analyticshq.org',
+                provider: 'cloudflare',
+              },
 
-    /**
+              /**
      * Storage Configuration
      * S3 buckets for frontend, assets, uploads, etc.
      *
@@ -447,57 +447,57 @@ export const tsCloud: TsCloudConfig = {
      * production, these three website-hosting buckets (and their CloudFront)
      * can be decommissioned.
      */
-    storage: {
-      'public': {
-        public: true,
-        encryption: true,
-        versioning: true,
-        website: {
-          indexDocument: 'index.html',
-          errorDocument: 'index.html',
-        },
-      },
-      'private': {
-        encryption: true,
-        versioning: true,
-      },
-      'docs': {
-        public: true,
-        encryption: true,
-        versioning: true,
-        path: '/docs',
-        pathRewriteStyle: 'flat',
-        website: {
-          indexDocument: 'index.html',
-          errorDocument: '404.html',
-        },
-      },
-      'blog': {
-        public: true,
-        encryption: true,
-        versioning: true,
-        path: '/blog',
-        website: {
-          indexDocument: 'index.html',
-          errorDocument: '404.html',
-        },
-      },
-      'logs': {
-        encryption: true,
-        versioning: false,
-      },
-      'backups': {
-        encryption: true,
-        versioning: true,
-      },
-      'email': {
-        public: false,
-        encryption: true,
-        versioning: false,
-      },
-    },
+              storage: {
+                'public': {
+                  public: true,
+                  encryption: true,
+                  versioning: true,
+                  website: {
+                    indexDocument: 'index.html',
+                    errorDocument: 'index.html',
+                  },
+                },
+                'private': {
+                  encryption: true,
+                  versioning: true,
+                },
+                'docs': {
+                  public: true,
+                  encryption: true,
+                  versioning: true,
+                  path: '/docs',
+                  pathRewriteStyle: 'flat',
+                  website: {
+                    indexDocument: 'index.html',
+                    errorDocument: '404.html',
+                  },
+                },
+                'blog': {
+                  public: true,
+                  encryption: true,
+                  versioning: true,
+                  path: '/blog',
+                  website: {
+                    indexDocument: 'index.html',
+                    errorDocument: '404.html',
+                  },
+                },
+                'logs': {
+                  encryption: true,
+                  versioning: false,
+                },
+                'backups': {
+                  encryption: true,
+                  versioning: true,
+                },
+                'email': {
+                  public: false,
+                  encryption: true,
+                  versioning: false,
+                },
+              },
 
-    /**
+              /**
      * Functions Configuration (optional)
      * Lambda functions for specific serverless workloads
      *
@@ -508,98 +508,98 @@ export const tsCloud: TsCloudConfig = {
      * - Image processing
      * - Scheduled tasks
      */
-    functions: {
-      // Example background worker (optional)
-      // 'background-worker': {
-      //   handler: 'worker.handler',
-      //   runtime: 'nodejs20.x',
-      //   timeout: 300,
-      //   memorySize: 1024,
-      // },
-    },
+              functions: {
+                // Example background worker (optional)
+                // 'background-worker': {
+                  //   handler: 'worker.handler',
+                  //   runtime: 'nodejs20.x',
+                  //   timeout: 300,
+                  //   memorySize: 1024,
+                  // },
+                },
 
-    /**
+                /**
      * Queue Configuration (SQS)
      * Background job processing, event-driven tasks, and scheduled work.
      *
      * Jobs defined in app/Jobs/*.ts are auto-discovered at deploy time
      * and scheduled via EventBridge rules targeting these queues.
      */
-    queues: {
-      jobs: {
-        visibilityTimeout: 120,
-        deadLetterQueue: true,
-        maxReceiveCount: 3,
-      },
-      // Uncomment for ordered processing:
-      // orders: {
-      //   fifo: true,
-      //   contentBasedDeduplication: true,
-      // },
-    },
+                queues: {
+                  jobs: {
+                    visibilityTimeout: 120,
+                    deadLetterQueue: true,
+                    maxReceiveCount: 3,
+                  },
+                  // Uncomment for ordered processing:
+                  // orders: {
+                    //   fifo: true,
+                    //   contentBasedDeduplication: true,
+                    // },
+                  },
 
-    /**
+                  /**
      * Database Configuration (optional)
      */
-    databases: {
-      // Uncomment to add a database
-      // 'main': {
-      //   engine: 'postgres',
-      //   instanceClass: 'db.t3.micro',
-      //   storage: 20,
-      //   username: 'admin',
-      //   password: 'changeme123', // Use AWS Secrets Manager in production
-      // },
-    },
+                  databases: {
+                    // Uncomment to add a database
+                    // 'main': {
+                      //   engine: 'postgres',
+                      //   instanceClass: 'db.t3.micro',
+                      //   storage: 20,
+                      //   username: 'admin',
+                      //   password: 'changeme123', // Use AWS Secrets Manager in production
+                      // },
+                    },
 
-    /**
+                    /**
      * CDN Configuration
      * CloudFront distribution for global content delivery
      */
-    cdn: {
-      // Uncomment to enable CloudFront CDN
-      // 'frontend': {
-      //   origin: 'stacks-production-frontend.s3.us-east-1.amazonaws.com',
-      //   customDomain: 'cdn.stacks-js.org',
-      // },
-    },
+                    cdn: {
+                      // Uncomment to enable CloudFront CDN
+                      // 'frontend': {
+                        //   origin: 'stacks-production-frontend.s3.us-east-1.amazonaws.com',
+                        //   customDomain: 'cdn.stacks-js.org',
+                        // },
+                      },
 
-    /**
+                      /**
      * Redirects Configuration
      * Domain-level and path-level URL redirects.
      *
      * Domain redirects create S3 redirect buckets.
      * Path redirects create CloudFront Functions.
      */
-    // redirects: {
-    //   // Redirect these domains to your primary domain
-    //   // domains: ['www.stacksjs.com', 'stacks.dev'],
-    //   // target: 'stacksjs.com',
-    //
-    //   // Path-level redirects (source -> target)
-    //   // paths: {
-    //   //   '/old-page': '/new-page',
-    //   //   '/blog/old-post': '/blog/new-post',
-    //   // },
-    // },
+                      // redirects: {
+                        //   // Redirect these domains to your primary domain
+                        //   // domains: ['www.stacksjs.com', 'stacks.dev'],
+                        //   // target: 'stacksjs.com',
+                        //
+                        //   // Path-level redirects (source -> target)
+                        //   // paths: {
+                          //   //   '/old-page': '/new-page',
+                          //   //   '/blog/old-post': '/blog/new-post',
+                          //   // },
+                          // },
 
-    /**
+                          /**
      * Cache Configuration (ElastiCache)
      * Redis or Memcached for in-memory caching
      */
-    // Cache temporarily disabled for initial deployment - enable after stack is stable
-    // cache: {
-    //   type: 'redis',
-    //   nodeType: 'cache.t3.micro',
-    //   redis: {
-    //     engineVersion: '7.1',
-    //     numCacheNodes: 2,
-    //     automaticFailoverEnabled: true,
-    //     snapshotRetentionLimit: 7,
-    //   },
-    // },
+                          // Cache temporarily disabled for initial deployment - enable after stack is stable
+                          // cache: {
+                            //   type: 'redis',
+                            //   nodeType: 'cache.t3.micro',
+                            //   redis: {
+                              //     engineVersion: '7.1',
+                              //     numCacheNodes: 2,
+                              //     automaticFailoverEnabled: true,
+                              //     snapshotRetentionLimit: 7,
+                              //   },
+                              // },
 
-    /**
+                              /**
      * Email Configuration (SES)
      * Amazon SES for transactional email sending
      *
@@ -609,54 +609,54 @@ export const tsCloud: TsCloudConfig = {
      * Note: 'email' is not a valid property on InfrastructureConfig.
      * Uncomment and move to a supported config section when the type supports it.
      */
-    // email: {
-    //   domain: 'stacksjs.com',
-    //   configurationSet: true,
-    //   enableDkim: true,
-    //   server: {
-    //     enabled: true,
-    //   },
-    // },
+                              // email: {
+                                //   domain: 'stacksjs.com',
+                                //   configurationSet: true,
+                                //   enableDkim: true,
+                                //   server: {
+                                  //     enabled: true,
+                                  //   },
+                                  // },
 
-    /**
+                                  /**
      * Search Configuration (OpenSearch)
      * Full-text search engine powered by OpenSearch
      */
-    // search: {
-    //   instanceType: 't3.small.search',
-    //   instanceCount: 1,
-    //   volumeSize: 10,
-    //   volumeType: 'gp3',
-    //   encryption: {
-    //     atRest: true,
-    //     nodeToNode: true,
-    //   },
-    //   autoTune: true,
-    // },
+                                  // search: {
+                                    //   instanceType: 't3.small.search',
+                                    //   instanceCount: 1,
+                                    //   volumeSize: 10,
+                                    //   volumeType: 'gp3',
+                                    //   encryption: {
+                                      //     atRest: true,
+                                      //     nodeToNode: true,
+                                      //   },
+                                      //   autoTune: true,
+                                      // },
 
-    /**
+                                      /**
      * File System Configuration (EFS)
      * Elastic File System for shared storage across instances
      */
-    // fileSystem: {
-    //   shared: {
-    //     encrypted: true,
-    //     performanceMode: 'generalPurpose',
-    //     throughputMode: 'bursting',
-    //   },
-    // },
+                                      // fileSystem: {
+                                        //   shared: {
+                                          //     encrypted: true,
+                                          //     performanceMode: 'generalPurpose',
+                                          //     throughputMode: 'bursting',
+                                          //   },
+                                          // },
 
-    /**
+                                          /**
      * AI Configuration (Bedrock)
      * Amazon Bedrock for AI/ML model access
      */
-    // ai: {
-    //   models: ['anthropic.claude-3-5-sonnet-20241022-v2:0'],
-    //   allowStreaming: true,
-    //   service: 'ecs', // 'ecs' | 'ec2' | 'lambda'
-    // },
+                                          // ai: {
+                                            //   models: ['anthropic.claude-3-5-sonnet-20241022-v2:0'],
+                                            //   allowStreaming: true,
+                                            //   service: 'ecs', // 'ecs' | 'ec2' | 'lambda'
+                                            // },
 
-    /**
+                                            /**
      * Tunnel Configuration
      *
      * Deploy a custom tunnel server for `buddy share`.
@@ -666,30 +666,30 @@ export const tsCloud: TsCloudConfig = {
      * Set enabled: true and provide a custom domain to deploy a
      * dedicated tunnel server via `buddy deploy:tunnel`.
      */
-    // tunnel: {
-    //   enabled: false,
-    //   // domain: 'tunnel.mycompany.com',  // must NOT be localtunnel.dev
-    //   // region: 'us-east-1',
-    //   // ssl: { enabled: true },
-    // },
+                                            // tunnel: {
+                                              //   enabled: false,
+                                              //   // domain: 'tunnel.mycompany.com',  // must NOT be localtunnel.dev
+                                              //   // region: 'us-east-1',
+                                              //   // ssl: { enabled: true },
+                                              // },
 
-    /**
+                                              /**
      * Monitoring Configuration (optional)
      */
-    monitoring: {
-      // Uncomment to add alarms
-      // alarms: {
-      //   'high-cpu': {
-      //     metricName: 'CPUUtilization',
-      //     namespace: 'AWS/EC2',
-      //     threshold: 80,
-      //     comparisonOperator: 'GreaterThanThreshold',
-      //   },
-      // },
-    },
-  },
+                                              monitoring: {
+                                                // Uncomment to add alarms
+                                                // alarms: {
+                                                  //   'high-cpu': {
+                                                    //     metricName: 'CPUUtilization',
+                                                    //     namespace: 'AWS/EC2',
+                                                    //     threshold: 80,
+                                                    //     comparisonOperator: 'GreaterThanThreshold',
+                                                    //   },
+                                                    // },
+                                                  },
+                                                },
 
-  /**
+                                                /**
    * Sites Configuration (optional)
    * For multi-site deployments
    *
@@ -710,196 +710,196 @@ export const tsCloud: TsCloudConfig = {
    * The Stacks root is served by the `main` server app; do not add a second
    * static `/` site for analyticshq.org or it will compete with the app route.
    */
-  sites: {
-    // The analyticshq app itself — a Bun server (`buddy serve`) that renders
-    // the stx dashboard + serves the /collect ingest + /api/* stats routes on
-    // :3000, fronted by the reverse proxy on analyticshq.org. This is the
-    // main application site, with BunPress documentation mounted at /docs.
-    //
-    // On the shared `stacks` box (attachTo) ts-cloud namespaces every install
-    // dir by project slug — this ships to /var/www/analyticshq-main via the
-    // `analyticshq-main` service, so the generic `main` key can never
-    // collide with the box owner's own `main` site (see ts-cloud
-    // siteInstallBase).
-    main: {
-      root: '.',
-      path: '/',
-      domain: env.APP_DOMAIN || 'analyticshq.org',
-      // Resolve the framework CLI from node_modules (@stacksjs/buddy) — no
-      // vendored storage/framework/core needed. Port 3024 is analyticshq's
-      // slot on the shared box (localhost-only; rpx fronts it by domain).
-      start: 'bun --smol storage/framework/runtime/production/serve.js',
-      port: 3024,
-      memoryHigh: '384M',
-      memoryMax: '768M',
-      // Install, then migrate. Without the migrate step a fresh box served the
-      // app against an empty schema: ts-cloud creates the role + database from
-      // `appDatabase`, but nothing ever created the tables, so every ingest
-      // write failed against a database with zero relations.
-      //
-      // Migrate runs ONLY here, on `main`. The `api` site shares the same
-      // database, so migrating from both would race two writers over one
-      // schema on every deploy. Additive migrations re-apply as a no-op; a
-      // destructive change is refused in this non-interactive context and
-      // logged rather than silently dropping columns.
-      preStart: [
-        'bun install',
-        // Re-vendor the framework defaults from the package that was just
-        // installed. `defaultsAppPath()` resolves to storage/framework/defaults
-        // (via frameworkPath -> storagePath), and the generated auto-import
-        // barrels reach into it by relative path, so THAT tree is the code that
-        // runs -- not node_modules/@stacksjs/defaults.
-        //
-        // Nothing else writes it. `bun install` advances node_modules and leaves
-        // it untouched, there is no postinstall here, and it is gitignored so a
-        // checkout never carries it. Left alone it silently pins the app to
-        // whenever it was last written: locally that was 2026-07-23, which is how
-        // /password/forgot went on answering 404 "No account found with this
-        // email address." for months after stacksjs/stacks#2214 fixed the
-        // account-enumeration leak in the shipped action. 592 files had drifted.
-        //
-        // cp rather than rsync: rsync is not guaranteed on the box. The rm makes
-        // it an exact copy rather than an overlay, so files DELETED upstream (121
-        // of them) do not linger and keep resolving.
-        'rm -rf storage/framework/defaults && mkdir -p storage/framework && cp -R node_modules/@stacksjs/defaults storage/framework/defaults',
-        // And drop the generated auto-import barrels, because they are generated
-        // AGAINST the tree above by bun-plugin-auto-imports and re-exported from it
-        // by relative path. Replacing defaults/ without clearing these leaves the
-        // barrel pointing at modules the new tree no longer has — locally that was
-        // `../defaults/functions/settings/mail`, which made functions.ts fail to load
-        // whole, so every symbol it exports became "is not defined" at runtime. The
-        // plugin rewrites them on next boot; deleting is the whole fix.
-        'rm -rf storage/framework/auto-imports',
-        'mkdir -p storage/framework/runtime/production',
-        'bun build --production --target=bun --packages=external app/ProductionServer.ts --outdir storage/framework/runtime/production --entry-naming serve.js',
-        // The schema snapshot is the differ's baseline. Its default lives in
-        // the project, and every release is a fresh releases/<sha> directory,
-        // so without a shared path the baseline is absent on every deploy: the
-        // differ re-derives it from scratch and proposes the same drops
-        // forever. That is what refused three deploys in a row on 2026-08-23,
-        // each one asking to drop columns the models had already stopped
-        // declaring. DB_SNAPSHOT_PATH (set in .env.production) points at the
-        // directory below; it has to exist before migrate runs.
-        'mkdir -p /var/www/analyticshq-shared/db-snapshot',
-        'bun node_modules/@stacksjs/buddy/dist/cli.js migrate',
-        // After migrate, the framework's own check of the queue's tables. The
-        // tables themselves come from migration 0000000064, which is named so
-        // this command finds them provided. What it adds is the safeguard
-        // tables a later framework release may introduce: every statement is
-        // IF NOT EXISTS, so it is safe on each deploy.
-        'bun node_modules/@stacksjs/buddy/dist/cli.js queue:table',
-        // Then prove it: fail unless every migration in this release is applied
-        // and in effect. preStart runs before ts-cloud switches the release
-        // live, so a failure here keeps the previous release serving.
-        // scripts/check-migrations.ts says what counts as a failure.
-        'bun scripts/check-migrations.ts',
-      ],
-      // The worker that runs what the app dispatches. In production the
-      // framework queues every job to the database, and a job with nothing
-      // reading the queue never runs: the password reset email sat undelivered
-      // for exactly that reason. `emails` is where the framework's mail jobs
-      // (SendPasswordResetEmailJob among them) go, and it is read first.
-      //
-      // One process, because the box is shared and short of memory, and the
-      // work is a handful of emails. The worker restarts itself past 256 MB.
-      queues: [
-        { connection: 'database', queue: 'emails,default', processes: 1, timeout: 120, tries: 5, memory: 256, stopWaitSecs: 60 },
-      ],
-      // Pin the proxy target. `buddy serve` otherwise falls back to
-      // 127.0.0.1:3008, which on this SHARED box is the `stacks` project's own
-      // API — analyticshq's `POST /collect` would silently cross tenants.
-      //
-      // BUN_CONFIG_MAX_HTTP_REQUESTS: this process forwards /api/* to the `api`
-      // site with fetch(), and Bun allows 256 in-flight fetches per process by
-      // default. A live dashboard's event stream is one fetch for as long as the
-      // dashboard is open, so at the default the 257th open dashboard would make
-      // every other forwarded request, /collect included, wait. 24000 matches the
-      // rpx gateway's RPX_MAX_UPSTREAM_CONNS (set in a drop-in on the box, see
-      // DEPLOY.md) and leaves headroom over api's ANALYTICSHQ_LIVE_MAX_STREAMS.
-      env: { API_URL: 'http://127.0.0.1:3025', APP_ENV: 'production', NODE_ENV: 'production', BUN_CONFIG_MAX_HTTP_REQUESTS: '24000' },
-    },
+                                                sites: {
+                                                  // The analyticshq app itself — a Bun server (`buddy serve`) that renders
+                                                  // the stx dashboard + serves the /collect ingest + /api/* stats routes on
+                                                  // :3000, fronted by the reverse proxy on analyticshq.org. This is the
+                                                  // main application site, with BunPress documentation mounted at /docs.
+                                                  //
+                                                  // On the shared `stacks` box (attachTo) ts-cloud namespaces every install
+                                                  // dir by project slug — this ships to /var/www/analyticshq-main via the
+                                                  // `analyticshq-main` service, so the generic `main` key can never
+                                                  // collide with the box owner's own `main` site (see ts-cloud
+                                                  // siteInstallBase).
+                                                  main: {
+                                                    root: '.',
+                                                    path: '/',
+                                                    domain: env.APP_DOMAIN || 'analyticshq.org',
+                                                    // Resolve the framework CLI from node_modules (@stacksjs/buddy) — no
+                                                    // vendored storage/framework/core needed. Port 3024 is analyticshq's
+                                                    // slot on the shared box (localhost-only; rpx fronts it by domain).
+                                                    start: 'bun --smol storage/framework/runtime/production/serve.js',
+                                                    port: 3024,
+                                                    memoryHigh: '384M',
+                                                    memoryMax: '768M',
+                                                    // Install, then migrate. Without the migrate step a fresh box served the
+                                                    // app against an empty schema: ts-cloud creates the role + database from
+                                                    // `appDatabase`, but nothing ever created the tables, so every ingest
+                                                    // write failed against a database with zero relations.
+                                                    //
+                                                    // Migrate runs ONLY here, on `main`. The `api` site shares the same
+                                                    // database, so migrating from both would race two writers over one
+                                                    // schema on every deploy. Additive migrations re-apply as a no-op; a
+                                                    // destructive change is refused in this non-interactive context and
+                                                    // logged rather than silently dropping columns.
+                                                    preStart: [
+                                                      'bun install',
+                                                      // Re-vendor the framework defaults from the package that was just
+                                                      // installed. `defaultsAppPath()` resolves to storage/framework/defaults
+                                                      // (via frameworkPath -> storagePath), and the generated auto-import
+                                                      // barrels reach into it by relative path, so THAT tree is the code that
+                                                      // runs -- not node_modules/@stacksjs/defaults.
+                                                      //
+                                                      // Nothing else writes it. `bun install` advances node_modules and leaves
+                                                      // it untouched, there is no postinstall here, and it is gitignored so a
+                                                      // checkout never carries it. Left alone it silently pins the app to
+                                                      // whenever it was last written: locally that was 2026-07-23, which is how
+                                                      // /password/forgot went on answering 404 "No account found with this
+                                                      // email address." for months after stacksjs/stacks#2214 fixed the
+                                                      // account-enumeration leak in the shipped action. 592 files had drifted.
+                                                      //
+                                                      // cp rather than rsync: rsync is not guaranteed on the box. The rm makes
+                                                      // it an exact copy rather than an overlay, so files DELETED upstream (121
+                                                      // of them) do not linger and keep resolving.
+                                                      'rm -rf storage/framework/defaults && mkdir -p storage/framework && cp -R node_modules/@stacksjs/defaults storage/framework/defaults',
+                                                      // And drop the generated auto-import barrels, because they are generated
+                                                      // AGAINST the tree above by bun-plugin-auto-imports and re-exported from it
+                                                      // by relative path. Replacing defaults/ without clearing these leaves the
+                                                      // barrel pointing at modules the new tree no longer has — locally that was
+                                                      // `../defaults/functions/settings/mail`, which made functions.ts fail to load
+                                                      // whole, so every symbol it exports became "is not defined" at runtime. The
+                                                      // plugin rewrites them on next boot; deleting is the whole fix.
+                                                      'rm -rf storage/framework/auto-imports',
+                                                      'mkdir -p storage/framework/runtime/production',
+                                                      'bun build --production --target=bun --packages=external app/ProductionServer.ts --outdir storage/framework/runtime/production --entry-naming serve.js',
+                                                      // The schema snapshot is the differ's baseline. Its default lives in
+                                                      // the project, and every release is a fresh releases/<sha> directory,
+                                                      // so without a shared path the baseline is absent on every deploy: the
+                                                      // differ re-derives it from scratch and proposes the same drops
+                                                      // forever. That is what refused three deploys in a row on 2026-08-23,
+                                                      // each one asking to drop columns the models had already stopped
+                                                      // declaring. DB_SNAPSHOT_PATH (set in .env.production) points at the
+                                                      // directory below; it has to exist before migrate runs.
+                                                      'mkdir -p /var/www/analyticshq-shared/db-snapshot',
+                                                      'bun node_modules/@stacksjs/buddy/dist/cli.js migrate',
+                                                      // After migrate, the framework's own check of the queue's tables. The
+                                                      // tables themselves come from migration 0000000064, which is named so
+                                                      // this command finds them provided. What it adds is the safeguard
+                                                      // tables a later framework release may introduce: every statement is
+                                                      // IF NOT EXISTS, so it is safe on each deploy.
+                                                      'bun node_modules/@stacksjs/buddy/dist/cli.js queue:table',
+                                                      // Then prove it: fail unless every migration in this release is applied
+                                                      // and in effect. preStart runs before ts-cloud switches the release
+                                                      // live, so a failure here keeps the previous release serving.
+                                                      // scripts/check-migrations.ts says what counts as a failure.
+                                                      'bun scripts/check-migrations.ts',
+                                                    ],
+                                                    // The worker that runs what the app dispatches. In production the
+                                                    // framework queues every job to the database, and a job with nothing
+                                                    // reading the queue never runs: the password reset email sat undelivered
+                                                    // for exactly that reason. `emails` is where the framework's mail jobs
+                                                    // (SendPasswordResetEmailJob among them) go, and it is read first.
+                                                    //
+                                                    // One process, because the box is shared and short of memory, and the
+                                                    // work is a handful of emails. The worker restarts itself past 256 MB.
+                                                    queues: [
+                                                      { connection: 'database', queue: 'emails,default', processes: 1, timeout: 120, tries: 5, memory: 256, stopWaitSecs: 60 },
+                                                    ],
+                                                    // Pin the proxy target. `buddy serve` otherwise falls back to
+                                                    // 127.0.0.1:3008, which on this SHARED box is the `stacks` project's own
+                                                    // API — analyticshq's `POST /collect` would silently cross tenants.
+                                                    //
+                                                    // BUN_CONFIG_MAX_HTTP_REQUESTS: this process forwards /api/* to the `api`
+                                                    // site with fetch(), and Bun allows 256 in-flight fetches per process by
+                                                    // default. A live dashboard's event stream is one fetch for as long as the
+                                                    // dashboard is open, so at the default the 257th open dashboard would make
+                                                    // every other forwarded request, /collect included, wait. 24000 matches the
+                                                    // rpx gateway's RPX_MAX_UPSTREAM_CONNS (set in a drop-in on the box, see
+                                                    // DEPLOY.md) and leaves headroom over api's ANALYTICSHQ_LIVE_MAX_STREAMS.
+                                                    env: { API_URL: 'http://127.0.0.1:3025', APP_ENV: 'production', NODE_ENV: 'production', BUN_CONFIG_MAX_HTTP_REQUESTS: '24000' },
+                                                  },
 
-    // The ingest + stats API (bun-router), behind `buddy serve`'s same-origin
-    // proxy on the `main` site. Without this site NOTHING served the routes in
-    // `routes/analytics.ts`: `buddy serve` renders STX views and proxies
-    // `/api/*` + mutating methods to `API_URL`, but no process was listening
-    // there, so `POST /collect` 502'd and the whole ingest path was dead.
-    //
-    // Deliberately NO `domain`/`path`: ts-cloud's rpx gateway skips
-    // domain-less sites, so this stays loopback-only and is reachable
-    // exclusively through the :3024 proxy. HOST pins the bind to 127.0.0.1 —
-    // the box is shared, so a 0.0.0.0 bind would expose the unauthenticated
-    // ingest endpoint of every tenant's neighbour.
-    //
-    // Port 3025 is analyticshq's API slot on the shared box (3024 is `main`).
-    api: {
-      root: '.',
-      // The API entry module directly, not `buddy serve:api`: that subcommand is
-      // advertised by the published CLI's --help but is not actually registered,
-      // so invoking it exits with "Command not found". This is the same module
-      // the subcommand imports, and it mirrors how the `stacks` project starts
-      // its own API site (a direct path to the serve/api entry).
-      start: 'bun --smol node_modules/@stacksjs/actions/dist/serve/api.js',
-      port: 3025,
-      memoryHigh: '512M',
-      memoryMax: '1024M',
-      // Same re-vendor as `main`, and this is the site that needs it most: the
-      // API process is what resolves and runs Actions, so it is the one serving
-      // the password-reset endpoints off the vendored tree.
-      preStart: [
-        'bun install',
-        'rm -rf storage/framework/defaults && mkdir -p storage/framework && cp -R node_modules/@stacksjs/defaults storage/framework/defaults',
-        // And drop the generated auto-import barrels, because they are generated
-        // AGAINST the tree above by bun-plugin-auto-imports and re-exported from it
-        // by relative path. Replacing defaults/ without clearing these leaves the
-        // barrel pointing at modules the new tree no longer has — locally that was
-        // `../defaults/functions/settings/mail`, which made functions.ts fail to load
-        // whole, so every symbol it exports became "is not defined" at runtime. The
-        // plugin rewrites them on next boot; deleting is the whole fix.
-        'rm -rf storage/framework/auto-imports',
-      ],
-      // ANALYTICSHQ_LIVE_MAX_STREAMS: live dashboards this process streams to at
-      // once (app/Analytics/realtime.ts). Kept below the two proxy pools in front
-      // of it: `main`'s BUN_CONFIG_MAX_HTTP_REQUESTS and the gateway's
-      // RPX_MAX_UPSTREAM_CONNS, both 24000. Raise all three together or not at all.
-      env: { HOST: '127.0.0.1', APP_ENV: 'production', NODE_ENV: 'production', ANALYTICSHQ_LIVE_MAX_STREAMS: '20000' },
-    },
+                                                  // The ingest + stats API (bun-router), behind `buddy serve`'s same-origin
+                                                  // proxy on the `main` site. Without this site NOTHING served the routes in
+                                                  // `routes/analytics.ts`: `buddy serve` renders STX views and proxies
+                                                  // `/api/*` + mutating methods to `API_URL`, but no process was listening
+                                                  // there, so `POST /collect` 502'd and the whole ingest path was dead.
+                                                  //
+                                                  // Deliberately NO `domain`/`path`: ts-cloud's rpx gateway skips
+                                                  // domain-less sites, so this stays loopback-only and is reachable
+                                                  // exclusively through the :3024 proxy. HOST pins the bind to 127.0.0.1 —
+                                                  // the box is shared, so a 0.0.0.0 bind would expose the unauthenticated
+                                                  // ingest endpoint of every tenant's neighbour.
+                                                  //
+                                                  // Port 3025 is analyticshq's API slot on the shared box (3024 is `main`).
+                                                  api: {
+                                                    root: '.',
+                                                    // The API entry module directly, not `buddy serve:api`: that subcommand is
+                                                    // advertised by the published CLI's --help but is not actually registered,
+                                                    // so invoking it exits with "Command not found". This is the same module
+                                                    // the subcommand imports, and it mirrors how the `stacks` project starts
+                                                    // its own API site (a direct path to the serve/api entry).
+                                                    start: 'bun --smol node_modules/@stacksjs/actions/dist/serve/api.js',
+                                                    port: 3025,
+                                                    memoryHigh: '512M',
+                                                    memoryMax: '1024M',
+                                                    // Same re-vendor as `main`, and this is the site that needs it most: the
+                                                    // API process is what resolves and runs Actions, so it is the one serving
+                                                    // the password-reset endpoints off the vendored tree.
+                                                    preStart: [
+                                                      'bun install',
+                                                      'rm -rf storage/framework/defaults && mkdir -p storage/framework && cp -R node_modules/@stacksjs/defaults storage/framework/defaults',
+                                                      // And drop the generated auto-import barrels, because they are generated
+                                                      // AGAINST the tree above by bun-plugin-auto-imports and re-exported from it
+                                                      // by relative path. Replacing defaults/ without clearing these leaves the
+                                                      // barrel pointing at modules the new tree no longer has — locally that was
+                                                      // `../defaults/functions/settings/mail`, which made functions.ts fail to load
+                                                      // whole, so every symbol it exports became "is not defined" at runtime. The
+                                                      // plugin rewrites them on next boot; deleting is the whole fix.
+                                                      'rm -rf storage/framework/auto-imports',
+                                                    ],
+                                                    // ANALYTICSHQ_LIVE_MAX_STREAMS: live dashboards this process streams to at
+                                                    // once (app/Analytics/realtime.ts). Kept below the two proxy pools in front
+                                                    // of it: `main`'s BUN_CONFIG_MAX_HTTP_REQUESTS and the gateway's
+                                                    // RPX_MAX_UPSTREAM_CONNS, both 24000. Raise all three together or not at all.
+                                                    env: { HOST: '127.0.0.1', APP_ENV: 'production', NODE_ENV: 'production', ANALYTICSHQ_LIVE_MAX_STREAMS: '20000' },
+                                                  },
 
-    // BunPress documentation, built as static files and mounted under /docs.
-    docs: {
-      root: './dist/docs/.bunpress',
-      path: '/docs',
-      domain: env.APP_DOMAIN || 'analyticshq.org',
-      deploy: 'server',
-      build: 'PATH="$PWD/node_modules/.bin:$PATH" bun node_modules/@stacksjs/buddy/dist/cli.js build docs && test -d dist/docs/.bunpress',
-    },
+                                                  // BunPress documentation, built as static files and mounted under /docs.
+                                                  docs: {
+                                                    root: './dist/docs/.bunpress',
+                                                    path: '/docs',
+                                                    domain: env.APP_DOMAIN || 'analyticshq.org',
+                                                    deploy: 'server',
+                                                    build: 'PATH="$PWD/node_modules/.bin:$PATH" bun node_modules/@stacksjs/buddy/dist/cli.js build docs && test -d dist/docs/.bunpress',
+                                                  },
 
-    // www → apex redirect.
-    www: { domain: `www.${env.APP_DOMAIN || 'analyticshq.org'}`, redirect: `https://${env.APP_DOMAIN || 'analyticshq.org'}` },
+                                                  // www → apex redirect.
+                                                  www: { domain: `www.${env.APP_DOMAIN || 'analyticshq.org'}`, redirect: `https://${env.APP_DOMAIN || 'analyticshq.org'}` },
 
-    // ---- legacy domain (pre-rename) ----
-    // The app shipped as `ghostanalytics` on ghostanalytics.org. We still own
-    // that domain, so both its apex and www 301 to the new one rather than
-    // going dark: inbound links, the tracking snippets already embedded on
-    // customer sites, and the OAuth callback URLs all still resolve.
-    //
-    // `preservePath` is left at its default (true) so a deep link such as
-    // /sites/abc/goals lands on the same page here.
-    //
-    // The status is 308, not the 301 default, because this domain serves more
-    // than HTML: already-deployed tracking snippets `POST /collect`. A 301/302
-    // lets the agent rewrite the request to GET and drop the body, which would
-    // silently discard every pageview from a not-yet-updated snippet. 308 is
-    // the permanent redirect that is *required* to preserve method and body,
-    // and search engines treat it as equivalent to 301 for canonicalization.
-    legacyApex: { domain: 'ghostanalytics.org', redirect: { to: `https://${env.APP_DOMAIN || 'analyticshq.org'}`, status: 308 } },
-    legacyWww: { domain: 'www.ghostanalytics.org', redirect: { to: `https://${env.APP_DOMAIN || 'analyticshq.org'}`, status: 308 } },
-  },
-}
+                                                  // ---- legacy domain (pre-rename) ----
+                                                  // The app shipped as `ghostanalytics` on ghostanalytics.org. We still own
+                                                  // that domain, so both its apex and www 301 to the new one rather than
+                                                  // going dark: inbound links, the tracking snippets already embedded on
+                                                  // customer sites, and the OAuth callback URLs all still resolve.
+                                                  //
+                                                  // `preservePath` is left at its default (true) so a deep link such as
+                                                  // /sites/abc/goals lands on the same page here.
+                                                  //
+                                                  // The status is 308, not the 301 default, because this domain serves more
+                                                  // than HTML: already-deployed tracking snippets `POST /collect`. A 301/302
+                                                  // lets the agent rewrite the request to GET and drop the body, which would
+                                                  // silently discard every pageview from a not-yet-updated snippet. 308 is
+                                                  // the permanent redirect that is *required* to preserve method and body,
+                                                  // and search engines treat it as equivalent to 301 for canonicalization.
+                                                  legacyApex: { domain: 'ghostanalytics.org', redirect: { to: `https://${env.APP_DOMAIN || 'analyticshq.org'}`, status: 308 } },
+                                                  legacyWww: { domain: 'www.ghostanalytics.org', redirect: { to: `https://${env.APP_DOMAIN || 'analyticshq.org'}`, status: 308 } },
+                                                },
+                                              }
 
-// Stacks cloud configuration (for existing Stacks cloud features)
-const config: CloudConfig = {
-  // Add Stacks-specific cloud config here if needed
-}
+                                              // Stacks cloud configuration (for existing Stacks cloud features)
+                                              const config: CloudConfig = {
+                                                // Add Stacks-specific cloud config here if needed
+                                              }
 
-export default config
+                                              export default config

@@ -88,5 +88,5 @@ for (const table of TABLES) {
   log(`  ${table}: ${inserted}/${rows.length} inserted (rest already present)`)
 }
 
-log(`restore complete: ${total} rows${rehome ? ` (re-homed onto "${rehome}")` : ''}`)
+log(`restore complete: ${total} rows${rehome ? ` (re-homed onto '${rehome}')` : ''}`)
 await sql.end()

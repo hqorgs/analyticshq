@@ -226,7 +226,7 @@ else {
   --grant-admin --email=                    let a user see and manage every site
   --revoke-admin --email=                   take that back
   --segment-size --site= --size=<n|default> set one site's disclosure floor (0 = off)`)
-  process.exit(1)
-}
+    process.exit(1)
+  }
 
-await sql.end()
+  await sql.end()

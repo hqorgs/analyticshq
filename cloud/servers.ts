@@ -35,48 +35,48 @@ export const servers = {
     type: 'web',
     size: 't3.micro',
     diskSize: 20, // in GB
-        // privateNetwork: 'vpc-123456789', // set to existing VPC ID or omit to create new
+    // privateNetwork: 'vpc-123456789', // set to existing VPC ID or omit to create new
     // subnet: 'subnet-123456789',
     serverOS: 'ubuntu-20-lts-x86_64',
     bunVersion: '1.1.26',
   },
 
   // worker: {
-  //   name: 'worker-server',
-  //   domain: 'stacksjs.com',
-  //   region: 'us-east-1',
-  //   type: 'worker',
-  //   size: 't3.micro',
-  //   diskSize: 20, // in GB
-  //   privateNetwork: 'vpc-123456789', // or create new
-  //   subnet: 'subnet-123456789',
-  //   serverOS: 'ubuntu-20-lts-x86_64',
-  //   bunVersion: '1.1.26',
-  // },
+    //   name: 'worker-server',
+    //   domain: 'stacksjs.com',
+    //   region: 'us-east-1',
+    //   type: 'worker',
+    //   size: 't3.micro',
+    //   diskSize: 20, // in GB
+    //   privateNetwork: 'vpc-123456789', // or create new
+    //   subnet: 'subnet-123456789',
+    //   serverOS: 'ubuntu-20-lts-x86_64',
+    //   bunVersion: '1.1.26',
+    // },
 
-  cache: {
-    // redis or memcached
-    name: 'cache-server',
-    domain: 'stacksjs.com',
-    region: 'us-east-1',
-    type: 'cache',
-    size: 't3.micro',
-    diskSize: 20, // in GB
-        // privateNetwork: 'vpc-123456789', // set to existing VPC ID or omit to create new
-    // subnet: 'subnet-123456789',
-    serverOS: 'ubuntu-20-lts-x86_64',
-    bunVersion: '1.1.26',
-  },
+    cache: {
+      // redis or memcached
+      name: 'cache-server',
+      domain: 'stacksjs.com',
+      region: 'us-east-1',
+      type: 'cache',
+      size: 't3.micro',
+      diskSize: 20, // in GB
+      // privateNetwork: 'vpc-123456789', // set to existing VPC ID or omit to create new
+      // subnet: 'subnet-123456789',
+      serverOS: 'ubuntu-20-lts-x86_64',
+      bunVersion: '1.1.26',
+    },
 
-  // search: {
-  //   name: 'search-server',
-  //   domain: 'stacksjs.com',
-  //   region: 'us-east-1',
-  //   type: 'meilisearch',
-  //   size: 't3.micro',
-  //   diskSize: 20, // in GB
-  //   privateNetwork: 'vpc-123456789', // or create new
-  //   subnet: 'subnet-123456789',
-  //   serverOS: 'ubuntu-20-lts-x86_64',
-  // },
-}
+    // search: {
+      //   name: 'search-server',
+      //   domain: 'stacksjs.com',
+      //   region: 'us-east-1',
+      //   type: 'meilisearch',
+      //   size: 't3.micro',
+      //   diskSize: 20, // in GB
+      //   privateNetwork: 'vpc-123456789', // or create new
+      //   subnet: 'subnet-123456789',
+      //   serverOS: 'ubuntu-20-lts-x86_64',
+      // },
+    }

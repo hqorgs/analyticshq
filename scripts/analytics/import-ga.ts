@@ -27,15 +27,7 @@
  * export prefixes metadata lines with `#`, which are skipped; the first real row
  * is treated as the header.
  */
-import {
-  buildInsert,
-  GA_PAGE_VIEW_PREFIX,
-  GA_SESSION_PREFIX,
-  resolveColumns,
-  splitCsv,
-  synthesizeRecord,
-  toRecord,
-} from '../../app/Analytics/ga-import'
+import { buildInsert, GA_PAGE_VIEW_PREFIX, GA_SESSION_PREFIX, resolveColumns, splitCsv, synthesizeRecord, toRecord } from '../../app/Analytics/ga-import'
 import { connect, log, parseArgs, requireArg, requireSite } from './lib'
 
 const USAGE = 'usage: import-ga --site=<analyticshq-id> --file=<ga4-export.csv> [--from=YYYY-MM-DD] [--to=YYYY-MM-DD] [--replace] [--dry-run]'

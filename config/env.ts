@@ -32,13 +32,13 @@ export default {
   },
 
   APP_ENV: {
-    validation: schema.enum(['local', 'dev', 'stage', 'prod']),
+    validation: schema.enum(['local', 'development', 'dev', 'staging', 'stage', 'production', 'prod', 'test', 'testing']),
     default: 'local',
   },
 
   APP_KEY: {
     validation: schema.string(),
-    default: 'base64:1234567890',
+    default: '',
   },
 
   ALERTS_DISCORD_WEBHOOK_URL: {

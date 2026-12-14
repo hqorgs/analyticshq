@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { extname, join, resolve } from 'node:path'
 
 interface AppContract {
@@ -138,7 +138,7 @@ for (const [route, expectedText] of Object.entries(contract.routes)) {
   if (/<h[12]\b[^>]*>\s*<\/h[12]>/i.test(withoutCode))
     failures.push(`${route}: an empty primary heading was emitted`)
   if (/\b(?:AWS_SECRET_ACCESS_KEY|DB_PASSWORD|STRIPE_SECRET_KEY)\s*[:=]\s*["']?[^\s"'<]{4,}/i.test(artifact.html))
-    failures.push(`${route}: a secret-shaped assignment was emitted`)
+  failures.push(`${route}: a secret-shaped assignment was emitted`)
 
   const assetPattern = /(?:src|href)=["'](\/[^"'?#]+)["']/gi
   let match: RegExpExecArray | null

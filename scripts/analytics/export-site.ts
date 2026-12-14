@@ -36,7 +36,7 @@ const site = await requireSite(sql, siteId)
 // Keyset-paginate a table by its `id` PK so huge tables never load fully in memory.
 async function* pages(table: Table, keyCol: 'id' | 'site_id', batch = 5000): AsyncGenerator<Row[]> {
   let last = ''
-  for (;;) {
+  for (;; ) {
     const rows: Row[] = await sql.unsafe(
       `SELECT * FROM ${table} WHERE ${keyCol} = $1 AND id > $2 ORDER BY id LIMIT $3`,
       [siteId, last, batch],

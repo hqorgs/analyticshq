@@ -74,7 +74,7 @@ for (const file of markupFiles) {
   for (const match of source.matchAll(/<(input|select|textarea)\b([^>]*)>/gi)) {
     const attributes = match[2]
     if (/\btype=["']hidden["']/i.test(attributes) || named(attributes))
-      continue
+    continue
     const id = attributes.match(/\bid=["']([^"']+)["']/i)?.[1]
     const before = source.slice(0, match.index)
     const wrapped = before.lastIndexOf('<label') > before.lastIndexOf('</label>')
@@ -84,11 +84,11 @@ for (const file of markupFiles) {
   }
 
   for (const match of source.matchAll(/\btabindex=["']([1-9]\d*)["']/gi))
-    report(file, source, match.index, `positive tabindex ${match[1]} overrides natural keyboard order`)
+  report(file, source, match.index, `positive tabindex ${match[1]} overrides natural keyboard order`)
 
   for (const match of source.matchAll(/<(?:div|span)\b([^>]*\bonclick=[^>]*)>/gi)) {
     if (!/\brole=["'](?:button|link)["']/i.test(match[1]) || !/\btabindex=["']0["']/i.test(match[1]))
-      report(file, source, match.index, 'clickable non-interactive element is not keyboard accessible')
+    report(file, source, match.index, 'clickable non-interactive element is not keyboard accessible')
   }
 }
 
@@ -123,7 +123,7 @@ for (const file of filesIn(resources, /\.(?:stx|html|ts)$/)) {
     const before = source.slice(Math.max(0, match.index - 1), match.index)
     const after = source.slice(match.index + 1, match.index + 2)
     if (/['"`>]/.test(before) && /['"`<]/.test(after))
-      continue
+    continue
     if (match[0] === '\u2013' && /\d/.test(before) && /\d/.test(after))
       continue
     report(file, source, match.index, 'em-dash in user-visible copy: use a hyphen, a comma, or two sentences')
@@ -187,10 +187,12 @@ for (const file of filesIn(resources, /\.(?:stx|html|ts)$/)) {
  *                                without being named.
  */
 const shipsOwnStylesheet = (file: string): boolean =>
-  files.some(other => other.endsWith('.css') && other.slice(0, other.lastIndexOf('/')) === file.slice(0, file.lastIndexOf('/')))
+files.some(other => other.endsWith('.css') && other.slice(0, other.lastIndexOf('/')) === file.slice(0, file.lastIndexOf('/')))
 
 for (const file of markupFiles) {
-  if (file.includes('/emails/') || shipsOwnStylesheet(file))
+  // Craft native views (resources/native/) use semantic AppKit/UIKit `style="color: label"`
+  // tokens rather than web CSS classes, and emails inline styles for Gmail compatibility.
+  if (file.includes('/emails/') || file.includes('/resources/native/') || shipsOwnStylesheet(file))
     continue
   const source = withoutComments(readFileSync(file, 'utf8'))
   for (const match of source.matchAll(/(?:^|[^:\w-])style="([^"]*)"/g)) {
@@ -218,7 +220,7 @@ if (!/(?:focus-visible|:focus|focus:|focus-within)/.test(combined))
  * where every @media block could be removed and the check still passed.
  */
 if (!/(?:@media|(?:^|[\s"'`:])(?:sm|md|lg|xl):)/m.test(combined))
-  issues.add('resources: no responsive breakpoint treatment found')
+issues.add('resources: no responsive breakpoint treatment found')
 
 console.log(`Validated ${markupFiles.length} UI templates across desktop, tablet, and mobile contracts.`)
 if (issues.size) {

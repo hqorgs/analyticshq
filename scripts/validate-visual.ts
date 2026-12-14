@@ -394,32 +394,32 @@ async function main(): Promise<void> {
             document.documentElement.setAttribute('data-color-mode', theme)
             document.documentElement.setAttribute('color-mode', theme)
           })()`)
-          await Bun.sleep(500)
-          if (route === '/dashboard') await cdp.evaluate(dashboardFixtureExpression)
-          const audit = await cdp.evaluate<PageAudit>(auditExpression)
-          if (route === '/dashboard') await cdp.evaluate("document.getElementById('visual-dashboard-fixture')?.remove()")
-          const key = `${route} at ${viewport.name}/${theme}`
-          if (audit.overflow > 1) failures.push(`${key}: ${audit.overflow}px horizontal overflow`)
-          if (viewport.mobile && audit.undersizedDashboardControls.length)
-            failures.push(`${key}: undersized dashboard controls ${audit.undersizedDashboardControls.join(', ')}`)
-          if (viewport.mobile && audit.wrappedDashboardValues.length)
-            failures.push(`${key}: wrapped dashboard metric values ${audit.wrappedDashboardValues.join(', ')}`)
-          if (audit.unresolved) failures.push(`${key}: unresolved template expression is visible`)
-          if (audit.imagesWithoutAlt) failures.push(`${key}: ${audit.imagesWithoutAlt} image(s) have no alt attribute`)
-          if (audit.unnamedControls.length) failures.push(`${key}: unnamed controls ${audit.unnamedControls.join(', ')}`)
-          for (const issue of audit.contrast) failures.push(`${key}: low text contrast ${issue}`)
+            await Bun.sleep(500)
+            if (route === '/dashboard') await cdp.evaluate(dashboardFixtureExpression)
+            const audit = await cdp.evaluate<PageAudit>(auditExpression)
+            if (route === '/dashboard') await cdp.evaluate("document.getElementById('visual-dashboard-fixture')?.remove()")
+            const key = `${route} at ${viewport.name}/${theme}`
+            if (audit.overflow > 1) failures.push(`${key}: ${audit.overflow}px horizontal overflow`)
+            if (viewport.mobile && audit.undersizedDashboardControls.length)
+              failures.push(`${key}: undersized dashboard controls ${audit.undersizedDashboardControls.join(', ')}`)
+            if (viewport.mobile && audit.wrappedDashboardValues.length)
+              failures.push(`${key}: wrapped dashboard metric values ${audit.wrappedDashboardValues.join(', ')}`)
+            if (audit.unresolved) failures.push(`${key}: unresolved template expression is visible`)
+            if (audit.imagesWithoutAlt) failures.push(`${key}: ${audit.imagesWithoutAlt} image(s) have no alt attribute`)
+            if (audit.unnamedControls.length) failures.push(`${key}: unnamed controls ${audit.unnamedControls.join(', ')}`)
+            for (const issue of audit.contrast) failures.push(`${key}: low text contrast ${issue}`)
 
-          if (audit.focusable) {
-            await cdp.evaluate("document.body.setAttribute('tabindex', '-1'); document.body.focus()")
-            await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
-            await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
-            const focused = await cdp.evaluate("document.activeElement && document.activeElement !== document.body && document.activeElement !== document.documentElement")
-            if (!focused) failures.push(`${key}: Tab did not move focus to a control`)
-          }
+            if (audit.focusable) {
+              await cdp.evaluate("document.body.setAttribute('tabindex', '-1'); document.body.focus()")
+              await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+              await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+              const focused = await cdp.evaluate('document.activeElement && document.activeElement !== document.body && document.activeElement !== document.documentElement')
+              if (!focused) failures.push(`${key}: Tab did not move focus to a control`)
+            }
 
-          const shot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, fromSurface: true })
-          writeFileSync(join(OUTPUT, `${routeName(route)}-${theme}-${viewport.name}.png`), Buffer.from(String(asRecord(shot).data), 'base64'))
-          screenshots += 1
+            const shot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, fromSurface: true })
+            writeFileSync(join(OUTPUT, `${routeName(route)}-${theme}-${viewport.name}.png`), Buffer.from(String(asRecord(shot).data), 'base64'))
+            screenshots += 1
         }
       }
     }
@@ -442,4 +442,4 @@ async function main(): Promise<void> {
   }
 }
 
-await main()
+  await main()
