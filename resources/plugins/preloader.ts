@@ -52,10 +52,10 @@ if (!skipPreloader) {
     const flagEnv = args.includes('--production') || args.includes('--prod')
       ? 'production'
       : args.includes('--staging')
-        ? 'staging'
-        : args.includes('--development') || args.includes('--dev')
-          ? 'development'
-          : undefined
+      ? 'staging'
+      : args.includes('--development') || args.includes('--dev')
+      ? 'development'
+      : undefined
     const positionalEnv = args[1] && !args[1].startsWith('-') ? args[1] : undefined
     const deployEnv = flagEnv ?? positionalEnv ?? 'production'
     process.env.APP_ENV = deployEnv

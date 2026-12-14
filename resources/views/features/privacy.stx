@@ -15,13 +15,13 @@ const crumbs = [
 // so the page ships coloured HTML and no highlighter.
 const { highlightCode } = await import('../../../app/Support/highlight')
 const snippet1Html = await highlightCode(`{
-  "d": "yoursite.com",      // domain
-  "p": "/pricing",          // path
-  "r": "google.com",        // referrer
-  "h": "a3f9c2...",          // hash, rotates every 24h by default
-  "w": 1440                 // viewport width
+  "s": "YOUR_SITE_ID",              // site id
+  "t": "pageview",                  // event type
+  "u": "https://yoursite.com/pricing",
+  "r": "https://google.com/",       // referrer
+  "sw": 1440, "sh": 900             // screen dimensions
 }
-// no cookie, no stored IP, no name, no device id`, 'typescript')
+// no cookie, no stored IP, no client hash, no device id`, 'typescript')
 </script>
 
 @extends('marketing')

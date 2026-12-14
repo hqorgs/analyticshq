@@ -57,7 +57,6 @@ async function upgrade(): Promise<void> {
 
 @extends('marketing')
 
-
 {{-- No <style> block, and no @push('styles'): rule 3 / §11.1. Everything the
     block declared is a utility on the element below, spelled against
     public/marketing.css's own tokens (--surface, --ink, --muted, --faint,

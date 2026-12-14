@@ -1,9 +1,9 @@
 <script server>
 const email = props.email || ''
 const unsubscribeUrl = props.unsubscribeUrl || '#'
-const appName = props.appName || 'Stacks'
-const appUrl = props.appUrl || 'https://stacksjs.com'
-const primaryColor = props.primaryColor || '#3451b2'
+const appName = props.appName || 'analyticshq'
+const appUrl = props.appUrl || 'https://analyticshq.org'
+const primaryColor = props.primaryColor || '#059669'
 const year = props.year || new Date().getFullYear()
 </script>
 
@@ -35,11 +35,11 @@ const year = props.year || new Date().getFullYear()
               <h2 style="color: #ececec; font-size: 22px; font-weight: 600; margin: 0 0 16px;">Thanks for subscribing!</h2>
 
               <p style="color: #a0a0a0; font-size: 16px; line-height: 1.6; margin: 0 0 16px;">
-                You're now on the list. We'll keep you in the loop on new releases, features, and framework updates.
+                You're now on the list. We'll keep you in the loop on new releases, features, and product updates.
               </p>
 
               <p style="color: #a0a0a0; font-size: 16px; line-height: 1.6; margin: 0 0 24px;">
-                {{ appName }} is a rapid application development framework that helps you build type-safe web apps, APIs, and cloud infrastructure with ease.
+                {{ appName }} is privacy-first, cookieless web analytics backed by your own PostgreSQL database.
               </p>
 
               <!-- CTA Button -->
@@ -64,11 +64,9 @@ const year = props.year || new Date().getFullYear()
               <table role="presentation" cellpadding="0" cellspacing="0" style="width: 100%;">
                 <tr>
                   <td style="color: #666; font-size: 13px;">
-                    <a href="https://stacksjs.com/docs" style="color: #888; text-decoration: none;">Docs</a>
+                    <a href="https://analyticshq.org/docs" style="color: #888; text-decoration: none;">Docs</a>
                     &nbsp;&middot;&nbsp;
-                    <a href="https://github.com/stacksjs/stacks" style="color: #888; text-decoration: none;">GitHub</a>
-                    &nbsp;&middot;&nbsp;
-                    <a href="https://discord.gg/stacksjs" style="color: #888; text-decoration: none;">Discord</a>
+                    <a href="https://github.com/hqorgs/analyticshq" style="color: #888; text-decoration: none;">GitHub</a>
                   </td>
                 </tr>
               </table>

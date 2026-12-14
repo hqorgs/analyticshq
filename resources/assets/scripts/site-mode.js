@@ -62,12 +62,12 @@
       .map(cookie => cookie.trim())
       .filter(Boolean)
       .map((cookie) => {
-        const index = cookie.indexOf('=')
-        if (index === -1)
-          return [cookie, '']
+      const index = cookie.indexOf('=')
+      if (index === -1)
+        return [cookie, '']
 
-        return [cookie.slice(0, index), decodeURIComponent(cookie.slice(index + 1))]
-      }),
+      return [cookie.slice(0, index), decodeURIComponent(cookie.slice(index + 1))]
+    }),
   )
 
   if (cookies[cookieName] === expectedValue)

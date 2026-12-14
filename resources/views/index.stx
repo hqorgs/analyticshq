@@ -2,43 +2,80 @@
 useSeoMeta({
   canonical: 'https://analyticshq.org/',
   title: 'analyticshq - Privacy-first web analytics',
-  description: 'analyticshq is privacy-first, cookieless web analytics. Real-time visitors, sources, and conversions with no cookies, no consent banner, and no personal data. Powered by Stacks and PostgreSQL.',
+  description: 'analyticshq is privacy-first, cookieless web analytics. Real-time visitors, interactive vector maps, sources, Core Web Vitals, and conversions with no cookies, no consent banner, and no personal data. Powered by Stacks and PostgreSQL.',
 })
-
-// appName, siteMode, comingSoonBypassEnabled and comingSoonBypassToken used to live
-// here. All four existed only to fill the coming-soon <body> attributes and heading,
-// which are now the marketing layout's and config/ui.ts app.head.bodyAttrs' job.
 
 // Feature bento cells link to their dedicated pages.
 const featureCells = [
   { slug: 'real-time', cls: 'cell lead', title: 'Real-time visitors', body: 'See who is on your site right now, which pages they are reading, and where they arrived from. Updated live, with no refresh.', spark: true },
-  { slug: 'metrics', cls: 'cell b tint', title: 'Pageviews, sessions and bounce', body: 'Every hit rolls up into sessions with entry and exit paths, duration, and bounce rate.' },
+  { slug: 'metrics', cls: 'cell b tint', title: 'Pageviews, sessions and bounce', body: 'Every hit rolls up into sessions with entry and exit paths, duration, and bounce rate. Exact, never sampled.' },
   { slug: 'sources', cls: 'cell c', title: 'Sources and referrers', body: 'Each referrer is classified automatically, so search, social, and direct traffic separate at a glance.' },
   { slug: 'goals', cls: 'cell d', title: 'Goals, events and campaigns', body: 'Tag inbound links with UTM parameters and fire a conversion with a one-line analyticshq() call.' },
-  { slug: 'geography', cls: 'cell e tint', title: 'Geography and devices', body: 'Country, device, browser, and OS. Country resolves on your own server, never a third-party lookup.' },
-  { slug: 'web-vitals', cls: 'cell f', title: 'Core Web Vitals', body: 'Real-user LCP, INP, and CLS beside your traffic, so a slow page shows up before it costs you visitors.' },
+  { slug: 'geography', cls: 'cell e tint', title: 'Geography and devices', body: 'Country, opt-in region and city, device, browser, and OS, rendered with first-party vector maps.', mapThumb: true },
+  { slug: 'web-vitals', cls: 'cell f', title: 'Core Web Vitals', body: 'Real-user p75 LCP, INP, and CLS beside your traffic so slow pages surface immediately.', vitalsThumb: true },
 ]
 
-// hero live-panel data (real values drive the SVG chart, no fake chrome)
-const rawSeries = [31, 42, 38, 55, 49, 63, 58, 71, 66, 52, 60, 74, 69, 81, 77, 68, 84, 79, 90, 86, 73, 88, 94, 91]
-const seriesMax = Math.max(...rawSeries)
-const chartBars = rawSeries.map((v, i) => {
-  const h = Math.max(3, Math.round((v / seriesMax) * 72))
-  return { x: 6 + i * 13, y: 84 - h, h, op: i >= 21 ? 0.92 : 0.4 }
-})
+// Interactive hero live-panel data across 24h / 7d / 30d (real geometry precomputed on server)
+function buildHeroChart(views: readonly number[], visitors: readonly number[]): { area: string, viewsLine: string, visitorsLine: string } {
+  const w = 340
+  const h = 92
+  const padY = 8
+  const max = Math.max(1, ...views)
+  const xFor = (i: number): number => +(i * (w / (views.length - 1))).toFixed(1)
+  const yFor = (v: number): number => +(padY + (1 - v / max) * (h - padY * 2)).toFixed(1)
+  const vPts = views.map((v, i) => `${xFor(i)} ${yFor(v)}`)
+  const uPts = visitors.map((v, i) => `${xFor(i)} ${yFor(v)}`)
+  return {
+    viewsLine: `M${vPts.join(' L')}`,
+    visitorsLine: `M${uPts.join(' L')}`,
+    area: `M0 ${h - padY} L${vPts.join(' L')} L${w} ${h - padY} Z`,
+  }
+}
+
+const heroViews24h = [48, 62, 55, 74, 68, 86, 81, 98, 92, 76, 84, 108, 102, 121, 114, 105, 132, 124, 146, 138, 122, 149, 162, 154]
+const heroVis24h = [31, 42, 38, 55, 49, 63, 58, 71, 66, 52, 60, 74, 69, 81, 77, 68, 84, 79, 90, 86, 73, 88, 94, 91]
+const heroViews7d = [4120, 4890, 4610, 5420, 6180, 5840, 6720]
+const heroVis7d = [2410, 2890, 2740, 3190, 3640, 3420, 3910]
+const heroViews30d = [3200, 3550, 3410, 3920, 4280, 4120, 4690, 4910, 4520, 5180, 5620, 5340, 6190, 6480, 6210]
+const heroVis30d = [1940, 2110, 2030, 2340, 2590, 2480, 2790, 2940, 2710, 3120, 3360, 3180, 3680, 3840, 3720]
+
+const heroChart24h = buildHeroChart(heroViews24h, heroVis24h)
+const heroChart7d = buildHeroChart(heroViews7d, heroVis7d)
+const heroChart30d = buildHeroChart(heroViews30d, heroVis30d)
 
 const topPages = [
-  { path: '/pricing', count: '214' },
-  { path: '/blog/analyticshq-vs-ga', count: '168' },
-  { path: '/', count: '132' },
+  { path: '/pricing', count: '214', pct: 100 },
+  { path: '/blog/analyticshq-vs-ga', count: '168', pct: 79 },
+  { path: '/features/geography', count: '149', pct: 70 },
+  { path: '/', count: '132', pct: 62 },
 ]
 
-// lead-feature sparkline points (real data viz, not decoration)
+// Below-the-fold ts-maps audience showcase sample (lazy-initialized via IntersectionObserver)
+const homeAudience = [
+  { code: 'US', name: 'United States', visitors: 1240 },
+  { code: 'DE', name: 'Germany', visitors: 580 },
+  { code: 'GB', name: 'United Kingdom', visitors: 420 },
+  { code: 'JP', name: 'Japan', visitors: 315 },
+  { code: 'CA', name: 'Canada', visitors: 260 },
+  { code: 'SG', name: 'Singapore', visitors: 190 },
+]
+const homeMapTotals = JSON.stringify(Object.fromEntries(homeAudience.map(c => [c.code, c.visitors])))
+const homeMapNames = JSON.stringify(Object.fromEntries(homeAudience.map(c => [c.code, c.name])))
+const homeMapLive = JSON.stringify([
+  { country: 'US', label: 'New York', visitors: 12, at: [40.71, -74.01] },
+  { country: 'GB', label: 'London', visitors: 8, at: [51.51, -0.13] },
+  { country: 'DE', label: 'Berlin', visitors: 6, at: [52.52, 13.4] },
+  { country: 'SG', label: 'Singapore', visitors: 5, at: [1.35, 103.82] },
+])
+const maxHomeAudience = homeAudience[0].visitors
+
+// lead-feature sparkline geometry (real data viz, not decoration)
 const spark = [12, 18, 15, 24, 20, 30, 27, 36, 33, 42]
 const sparkMax = Math.max(...spark)
 const leadPoints = spark
-  .map((v, i) => `${+(i * (220 / (spark.length - 1))).toFixed(1)},${+(44 - (v / sparkMax) * 40).toFixed(1)}`)
+  .map((v, i) => `${+(i * (220 / (spark.length - 1))).toFixed(1)},${+(44 - (v / sparkMax) * 38).toFixed(1)}`)
   .join(' ')
+const leadArea = `M0 46 L${spark.map((v, i) => `${+(i * (220 / (spark.length - 1))).toFixed(1)} ${+(44 - (v / sparkMax) * 38).toFixed(1)}`).join(' L')} L220 46 Z`
 
 const privacyChips = [
   { title: 'No cookies, no banner', text: 'Nothing is written to a visitor device, so there is no cookie prompt to show and nothing to opt out of.' },
@@ -49,64 +86,67 @@ const privacyChips = [
 
 const comparison = [
   { dim: 'Consent', ga: 'Cookie banner and Consent Mode required', ours: 'Cookieless. Nothing to consent to.' },
-  { dim: 'Your data', ga: 'Flows into the Google ad graph', ours: 'Stays in your PostgreSQL database' },
+  { dim: 'Data ownership', ga: 'Flows into the Google ad graph', ours: 'Stays in your own PostgreSQL database' },
   { dim: 'Accuracy', ga: 'Sampled and thresholded reports', ours: 'Every event counted, exact numbers' },
-  { dim: 'Weight', ga: 'About 50 KB gtag.js, often blocked', ours: 'Under 2 KB, first-party, resilient' },
-  { dim: 'Leaving', ga: 'Export is a project', ours: 'One-click GA import, both ways' },
+  { dim: 'Maps & geo', ga: 'IP processed by third-party servers', ours: 'Local DB lookup + first-party ts-maps vectors' },
+  { dim: 'Script weight', ga: 'About 50 KB gtag.js, often blocked', ours: 'Under 2 KB, first-party, resilient' },
+  { dim: 'Portability', ga: 'Export is a multi-week project', ours: 'One-click GA4 & Fathom import + CSV/API' },
 ]
-// The code samples below, highlighted on the server (app/Support/highlight.ts)
-// so the page ships coloured HTML and no highlighter.
+
+// Plain source snippets (server-highlighted below AND bridged for one-click copy)
+const rawHtml = `\x3C!-- analyticshq -->\n\x3Cscript defer src="https://analyticshq.org/script.js" data-site="YOUR_SITE_ID">\x3C/script>`
+const rawStacks = `// bun add @ts-analytics/tracking (official Stacks / stx config)\nimport { tsAnalyticsStxConfig } from '@ts-analytics/tracking/stx'\n\nexport default {\n  analytics: tsAnalyticsStxConfig({ appId: 'YOUR_SITE_ID' }),\n}`
+const rawVue = `// npm i @ts-analytics/tracking (official Vue 3 plugin)\nimport { tsAnalytics } from '@ts-analytics/tracking/vue'\n\ncreateApp(App)\n  .use(tsAnalytics, { appId: 'YOUR_SITE_ID' })\n  .mount('#app')`
+const rawReact = `\x3C!-- analyticshq · add to index.html (or public/index.html) -->\n\x3Cscript defer src="https://analyticshq.org/script.js" data-site="YOUR_SITE_ID">\x3C/script>`
+const rawNuxt = `// npm i @ts-analytics/tracking (official Nuxt module)\nexport default defineNuxtConfig({\n  modules: ['@ts-analytics/tracking/nuxt'],\n  tsAnalytics: {\n    appId: 'YOUR_SITE_ID',\n  },\n})`
+const rawNext = `import Script from 'next/script'\n\n<Script\n  src="https://analyticshq.org/script.js"\n  data-site="YOUR_SITE_ID"\n  strategy="afterInteractive"\n/>`
+const rawEvent = `analyticshq('signup', { plan: 'pro' })`
+
 const { highlightCode } = await import('../../app/Support/highlight')
-const snippet1Html = await highlightCode(`\x3C!-- analyticshq -->
-\x3Cscript defer src="https://analyticshq.org/script.js" data-site="YOUR_SITE_ID">\x3C/script>`, 'html')
-const snippet2Html = await highlightCode(`// bun add @ts-analytics/tracking (official Stacks / stx config)
-import { tsAnalyticsStxConfig } from '@ts-analytics/tracking/stx'
-
-export default {
-  analytics: tsAnalyticsStxConfig({ appId: 'YOUR_SITE_ID' }),
-}`, 'typescript')
-const snippet3Html = await highlightCode(`// npm i @ts-analytics/tracking (official Vue 3 plugin)
-import { tsAnalytics } from '@ts-analytics/tracking/vue'
-
-createApp(App)
-  .use(tsAnalytics, { appId: 'YOUR_SITE_ID' })
-  .mount('#app')`, 'typescript')
-const snippet4Html = await highlightCode(`\x3C!-- analyticshq · add to index.html (or public/index.html) -->
-\x3Cscript defer src="https://analyticshq.org/script.js" data-site="YOUR_SITE_ID">\x3C/script>`, 'html')
-const snippet5Html = await highlightCode(`// npm i @ts-analytics/tracking (official Nuxt module)
-export default defineNuxtConfig({
-  modules: ['@ts-analytics/tracking/nuxt'],
-  tsAnalytics: {
-    appId: 'YOUR_SITE_ID',
-  },
-})`, 'typescript')
-const snippet6Html = await highlightCode(`import Script from 'next/script'
-
-<Script
-  src="https://analyticshq.org/script.js"
-  data-site="YOUR_SITE_ID"
-  strategy="afterInteractive"
-/>`, 'tsx')
-const snippet7Html = await highlightCode(`analyticshq('signup', { plan: 'pro' })`, 'typescript')
+const snippet1Html = await highlightCode(rawHtml, 'html')
+const snippet2Html = await highlightCode(rawStacks, 'typescript')
+const snippet3Html = await highlightCode(rawVue, 'typescript')
+const snippet4Html = await highlightCode(rawReact, 'html')
+const snippet5Html = await highlightCode(rawNuxt, 'typescript')
+const snippet6Html = await highlightCode(rawNext, 'tsx')
+const snippet7Html = await highlightCode(rawEvent, 'typescript')
 </script>
 
 <script client>
-// Install-snippet framework picker (HTML / Stacks / Vue / Nuxt / React / Next).
-// HTML and React get the plain script tag in their entry HTML; Stacks, Vue, Nuxt
-// and Next each have a real integration, so they show that instead — Stacks, Vue
-// and Nuxt from @ts-analytics/tracking, Next through next/script.
-//
-// Stacks is a config block rather than a tag because stx injects the script
-// itself on every render; pasting a tag as well would double every pageview.
-//
-// These snippets are a second copy of app/Analytics/install.ts, which is what
-// the signed-in dashboard renders. They drifted once already, naming a package
-// that had been renamed seven weeks earlier, so tests/unit/install.test.ts now
-// asserts this file agrees with that module on the package name.
-const framework = state('html')
-const FILE_FOR: Record<string, string> = { html: 'index.html', stacks: 'config/ui.ts', vue: 'main.ts', react: 'index.html', nuxt: 'nuxt.config.ts', next: 'app/layout.tsx' }
+// Interactive hero range switcher (24h / 7d / 30d) + install framework picker & copy.
+type HeroRange = '24h' | '7d' | '30d'
+const heroRange: StxSignal<HeroRange> = state('24h' as HeroRange)
+
+function setHeroRange(next: HeroRange): void {
+  heroRange.set(next)
+}
+
+const framework: StxSignal<string> = state('html')
+const copiedInstall: StxSignal<boolean> = state(false)
+const copiedReset = useTimeout(() => copiedInstall.set(false), 1800)
+
+const END_TAG = '</' + 'script>'
+const COPY_FOR: Record<string, string> = {
+  html: `<!-- analyticshq -->\n<script defer src="https://analyticshq.org/script.js" data-site="YOUR_SITE_ID">${END_TAG}`,
+  stacks: `import { tsAnalyticsStxConfig } from '@ts-analytics/tracking/stx'\n\nexport default {\n  analytics: tsAnalyticsStxConfig({ appId: 'YOUR_SITE_ID' }),\n}`,
+  vue: `import { tsAnalytics } from '@ts-analytics/tracking/vue'\n\ncreateApp(App)\n  .use(tsAnalytics, { appId: 'YOUR_SITE_ID' })\n  .mount('#app')`,
+  react: `<!-- analyticshq · add to index.html -->\n<script defer src="https://analyticshq.org/script.js" data-site="YOUR_SITE_ID">${END_TAG}`,
+  nuxt: `export default defineNuxtConfig({\n  modules: ['@ts-analytics/tracking/nuxt'],\n  tsAnalytics: { appId: 'YOUR_SITE_ID' },\n})`,
+  next: `import Script from 'next/script'\n\n<Script src="https://analyticshq.org/script.js" data-site="YOUR_SITE_ID" strategy="afterInteractive" />`,
+}
+
 function pickFramework(e: Event): void {
   framework.set((e.target as HTMLSelectElement).value)
+}
+
+function copyInstall(): void {
+  const snippet = COPY_FOR[framework()] || COPY_FOR.html
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(snippet).then(() => {
+      copiedInstall.set(true)
+      copiedReset.start()
+    }, () => {})
+  }
 }
 </script>
 
@@ -118,7 +158,7 @@ function pickFramework(e: Event): void {
             <p class="eyebrow">Privacy-first web analytics</p>
             <h1 class="hero-title">Web analytics that leaves no trace.</h1>
             <p class="hero-sub">
-              Real-time visitors, traffic sources, and conversions with no cookies, no consent banner, and no personal data stored. Ever.
+              Real-time visitors, interactive vector maps, traffic sources, and Core Web Vitals with no cookies, no consent banner, and no personal data stored. Ever.
             </p>
             <div class="hero-actions">
               <a class="btn primary" href="#install">Get your script tag</a>
@@ -126,20 +166,76 @@ function pickFramework(e: Event): void {
             </div>
           </div>
 
-          <aside class="panel" aria-label="Live analytics preview">
+          <aside class="panel" aria-label="Interactive live analytics preview">
             <div class="panel-head">
               <span class="live"><span class="live-dot" aria-hidden="true"></span>47 online now</span>
-              <span class="panel-tag">Sample data</span>
+              <div class="mkt-tabs" role="group" aria-label="Preview reporting window">
+                <button type="button" class="mkt-tab" :class="heroRange() === '24h' ? 'mkt-tab-on' : ''" :aria-pressed="heroRange() === '24h' ? 'true' : 'false'" @click="setHeroRange('24h')">24h</button>
+                <button type="button" class="mkt-tab" :class="heroRange() === '7d' ? 'mkt-tab-on' : ''" :aria-pressed="heroRange() === '7d' ? 'true' : 'false'" @click="setHeroRange('7d')">7d</button>
+                <button type="button" class="mkt-tab" :class="heroRange() === '30d' ? 'mkt-tab-on' : ''" :aria-pressed="heroRange() === '30d' ? 'true' : 'false'" @click="setHeroRange('30d')">30d</button>
+              </div>
             </div>
-            <p class="stat-big">2,847</p>
-            <p class="stat-label">visitors today</p>
+
+            <div class="mkt-kpis">
+              <div class="mkt-kpi">
+                <div class="mkt-kpi-k">
+                  <span>Visitors</span>
+                  <span class="mkt-delta">
+                    <span :show="heroRange() === '24h'">+18%</span>
+                    <span :show="heroRange() === '7d'" style="display:none">+24%</span>
+                    <span :show="heroRange() === '30d'" style="display:none">+31%</span>
+                  </span>
+                </div>
+                <div class="mkt-kpi-v">
+                  <span :show="heroRange() === '24h'">2,847</span>
+                  <span :show="heroRange() === '7d'" style="display:none">19,420</span>
+                  <span :show="heroRange() === '30d'" style="display:none">84,610</span>
+                </div>
+              </div>
+              <div class="mkt-kpi">
+                <div class="mkt-kpi-k"><span>Pageviews</span></div>
+                <div class="mkt-kpi-v">
+                  <span :show="heroRange() === '24h'">7,412</span>
+                  <span :show="heroRange() === '7d'" style="display:none">51,840</span>
+                  <span :show="heroRange() === '30d'" style="display:none">229,300</span>
+                </div>
+              </div>
+              <div class="mkt-kpi">
+                <div class="mkt-kpi-k"><span>Bounce</span></div>
+                <div class="mkt-kpi-v">
+                  <span :show="heroRange() === '24h'">34%</span>
+                  <span :show="heroRange() === '7d'" style="display:none">31%</span>
+                  <span :show="heroRange() === '30d'" style="display:none">29%</span>
+                </div>
+              </div>
+            </div>
 
             <div class="chart-wrap">
-              <span class="chart-cap">Last 24 hours</span>
-              <svg class="chart" viewBox="0 0 320 88" role="img" aria-label="Hourly visitors over the last 24 hours">
-                @foreach (chartBars as bar)
-                  <rect class="fill-[var(--accent)]" x="{{ bar.x }}" y="{{ bar.y }}" width="8" height="{{ bar.h }}" rx="2" fill-opacity="{{ bar.op }}"></rect>
-                @endforeach
+              <span class="chart-cap">
+                <span :show="heroRange() === '24h'">Last 24 hours · Views &amp; visitors</span>
+                <span :show="heroRange() === '7d'" style="display:none">Last 7 days · Views &amp; visitors</span>
+                <span :show="heroRange() === '30d'" style="display:none">Last 30 days · Views &amp; visitors</span>
+              </span>
+              <svg :show="heroRange() === '24h'" class="chart" viewBox="0 0 340 92" role="img" aria-label="Pageviews and visitors over the last 24 hours">
+                <line class="stroke-[var(--line)]" x1="0" y1="28" x2="340" y2="28" stroke-width="1"></line>
+                <line class="stroke-[var(--line)]" x1="0" y1="56" x2="340" y2="56" stroke-width="1"></line>
+                <path class="fill-[var(--accent)]" d="{{ heroChart24h.area }}" fill-opacity="0.14"></path>
+                <path class="stroke-[var(--accent)]" d="{{ heroChart24h.viewsLine }}" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
+                <path class="stroke-[var(--faint)]" d="{{ heroChart24h.visitorsLine }}" fill="none" stroke-width="1.5" stroke-dasharray="3 3" stroke-linecap="round" stroke-linejoin="round"></path>
+              </svg>
+              <svg :show="heroRange() === '7d'" style="display:none" class="chart" viewBox="0 0 340 92" role="img" aria-label="Pageviews and visitors over the last 7 days">
+                <line class="stroke-[var(--line)]" x1="0" y1="28" x2="340" y2="28" stroke-width="1"></line>
+                <line class="stroke-[var(--line)]" x1="0" y1="56" x2="340" y2="56" stroke-width="1"></line>
+                <path class="fill-[var(--accent)]" d="{{ heroChart7d.area }}" fill-opacity="0.14"></path>
+                <path class="stroke-[var(--accent)]" d="{{ heroChart7d.viewsLine }}" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
+                <path class="stroke-[var(--faint)]" d="{{ heroChart7d.visitorsLine }}" fill="none" stroke-width="1.5" stroke-dasharray="3 3" stroke-linecap="round" stroke-linejoin="round"></path>
+              </svg>
+              <svg :show="heroRange() === '30d'" style="display:none" class="chart" viewBox="0 0 340 92" role="img" aria-label="Pageviews and visitors over the last 30 days">
+                <line class="stroke-[var(--line)]" x1="0" y1="28" x2="340" y2="28" stroke-width="1"></line>
+                <line class="stroke-[var(--line)]" x1="0" y1="56" x2="340" y2="56" stroke-width="1"></line>
+                <path class="fill-[var(--accent)]" d="{{ heroChart30d.area }}" fill-opacity="0.14"></path>
+                <path class="stroke-[var(--accent)]" d="{{ heroChart30d.viewsLine }}" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
+                <path class="stroke-[var(--faint)]" d="{{ heroChart30d.visitorsLine }}" fill="none" stroke-width="1.5" stroke-dasharray="3 3" stroke-linecap="round" stroke-linejoin="round"></path>
               </svg>
             </div>
 
@@ -147,6 +243,7 @@ function pickFramework(e: Event): void {
               @foreach (topPages as page)
                 <div class="top-row">
                   <span class="path">{{ page.path }}</span>
+                  <span class="bar" aria-hidden="true"><span style="width: {{ page.pct }}%"></span></span>
                   <span class="count">{{ page.count }}</span>
                 </div>
               @endforeach
@@ -181,8 +278,28 @@ function pickFramework(e: Event): void {
                 @if (cell.spark)
                   <div class="lead-spark" aria-hidden="true">
                     <svg viewBox="0 0 220 48" preserveAspectRatio="none" role="img" aria-label="Live visitor trend">
+                      <path class="fill-[var(--accent)]" d="{{ leadArea }}" fill-opacity="0.14"></path>
                       <polyline class="stroke-[var(--accent)]" points="{{ leadPoints }}" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline>
                     </svg>
+                  </div>
+                @endif
+                @if (cell.mapThumb)
+                  <div class="ahq-bento-map" aria-hidden="true">
+                    <svg viewBox="0 0 220 56" role="img" aria-label="Vector world map preview">
+                      <path d="M18 14 L46 10 L58 18 L50 28 L34 26 L22 22 Z" fill="var(--accent)" fill-opacity="0.78" />
+                      <path d="M46 31 L60 33 L64 46 L52 52 L44 41 Z" fill="var(--accent)" fill-opacity="0.34" />
+                      <path d="M92 12 L116 10 L122 20 L108 23 L94 20 Z" fill="var(--accent)" fill-opacity="0.68" />
+                      <path d="M96 25 L118 25 L124 41 L110 49 L98 38 Z" fill="var(--accent)" fill-opacity="0.28" />
+                      <path d="M124 11 L176 12 L186 24 L164 31 L138 28 L126 21 Z" fill="var(--accent)" fill-opacity="0.54" />
+                      <path d="M168 38 L194 37 L198 48 L174 50 Z" fill="var(--accent)" fill-opacity="0.46" />
+                    </svg>
+                  </div>
+                @endif
+                @if (cell.vitalsThumb)
+                  <div class="mkt-vitals-row" aria-hidden="true">
+                    <div class="mkt-vital-chip"><span>LCP</span><strong>1.1s</strong></div>
+                    <div class="mkt-vital-chip"><span>INP</span><strong>38ms</strong></div>
+                    <div class="mkt-vital-chip"><span>CLS</span><strong>0.02</strong></div>
                   </div>
                 @endif
                 <span class="cell-more">View feature</span>
@@ -191,10 +308,72 @@ function pickFramework(e: Event): void {
           </div>
         </section>
 
-        <section class="reveal section shell" aria-label="Migrate from Google Analytics">
-          <div class="migrate">
-            <p>Moving off Google Analytics? Import your GA history in one click and keep every chart you already track.</p>
-            <StxLink class="textlink" to="/features/import">See the import guide</StxLink>
+        <section class="reveal section shell" aria-labelledby="world-map-heading">
+          <div class="section-head">
+            <p class="eyebrow">Built-in vector maps</p>
+            <h2 id="world-map-heading" class="section-title">Your global audience, without third-party tiles.</h2>
+            <p class="section-intro">Every dashboard ships with interactive country choropleths and live visitor pulses powered by ts-maps. Geometry is served from your own host, so zero visitor data leaves your server.</p>
+          </div>
+          <div class="ahq-map-shell" data-ahq-showcase-root>
+            <div class="ahq-map-head">
+              <div class="ahq-map-pills" role="group" aria-label="Zoom world showcase">
+                <button type="button" class="ahq-map-on ahq-map-pill" data-map-region="world" aria-pressed="true">World</button>
+                <button type="button" class="ahq-map-pill" data-map-region="na" aria-pressed="false">North America</button>
+                <button type="button" class="ahq-map-pill" data-map-region="eu" aria-pressed="false">Europe</button>
+                <button type="button" class="ahq-map-pill" data-map-region="apac" aria-pressed="false">APAC</button>
+              </div>
+              <span class="ahq-map-chip" data-map-selection hidden>
+                <span data-map-selection-label></span>
+                <button type="button" data-map-reset aria-label="Reset map selection">Reset</button>
+              </span>
+            </div>
+            <div class="ahq-map-grid">
+              <div
+                class="ahq-map-canvas"
+                data-ahq-map-showcase
+                data-map-totals="{{ homeMapTotals }}"
+                data-map-names="{{ homeMapNames }}"
+                data-map-live="{{ homeMapLive }}"
+                data-map-metric="visitors"
+                role="region"
+                aria-label="Interactive global audience choropleth map"
+              ></div>
+              <div class="ahq-map-side">
+                @foreach (homeAudience as row)
+                  <button type="button" class="ahq-map-row" data-map-country="{{ row.code }}" data-map-country-name="{{ row.name }}" aria-pressed="false">
+                    <span><span class="ahq-cc">{{ row.code }}</span>{{ row.name }}</span>
+                    <span class="bar"><span style="width: {{ Math.round((row.visitors / maxHomeAudience) * 100) }}%"></span></span>
+                    <span class="ahq-map-row-val">{{ row.visitors.toLocaleString() }}</span>
+                  </button>
+                @endforeach
+                <div class="ahq-geo-floor">
+                  Click any country on the map or list to focus. <StxLink class="textlink" to="/features/geography">Explore geography</StxLink>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="reveal section shell" aria-label="Migration and native apps">
+          <div class="mkt-proof-grid">
+            <div class="mkt-proof-card">
+              <div>
+                <h3>Import your history in one click.</h3>
+                <p>Bring years of Google Analytics or Fathom data straight into your own PostgreSQL database and keep every trend intact.</p>
+              </div>
+              <div>
+                <StxLink class="textlink" to="/features/import">See the import guide</StxLink>
+              </div>
+            </div>
+            <div class="mkt-proof-card">
+              <div>
+                <h3>Web, macOS, and iOS built in.</h3>
+                <p>Watch live visitors from the browser, a native macOS menu bar popover with offline vector maps, or your iPhone with Keychain-stored read keys.</p>
+              </div>
+              <div>
+                <StxLink class="textlink" to="/dashboard?site=analyticshq-demo&share=5d3a9c0e7b1f4a6d8e2c0b9a7f1e3d5c">Explore the live demo</StxLink>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -206,17 +385,30 @@ function pickFramework(e: Event): void {
           <div class="code-grid">
             <div class="code">
               <div class="code-bar">
-                <span>{{ FILE_FOR[framework()] }}</span>
-                <select class="code-lang" @change="pickFramework" aria-label="Choose your framework">
-                  <option value="html">HTML</option>
-                  <option value="stacks">Stacks</option>
-                  <option value="vue">Vue</option>
-                  <option value="nuxt">Nuxt</option>
-                  <option value="react">React</option>
-                  <option value="next">Next.js</option>
-                </select>
+                <span>
+                  <span :show="framework() === 'html'">index.html</span>
+                  <span :show="framework() === 'stacks'" style="display:none">config/ui.ts</span>
+                  <span :show="framework() === 'vue'" style="display:none">main.ts</span>
+                  <span :show="framework() === 'react'" style="display:none">index.html</span>
+                  <span :show="framework() === 'nuxt'" style="display:none">nuxt.config.ts</span>
+                  <span :show="framework() === 'next'" style="display:none">app/layout.tsx</span>
+                </span>
+                <div class="flex gap-2 items-center">
+                  <select class="code-lang" @change="pickFramework" aria-label="Choose your framework">
+                    <option value="html">HTML</option>
+                    <option value="stacks">Stacks</option>
+                    <option value="vue">Vue</option>
+                    <option value="nuxt">Nuxt</option>
+                    <option value="react">React</option>
+                    <option value="next">Next.js</option>
+                  </select>
+                  <button type="button" class="mkt-copy-btn" @click="copyInstall" aria-label="Copy install snippet">
+                    <span :show="!copiedInstall()" class="inline-flex gap-1.5 items-center"><span class="inline-block h-3.5 w-3.5 i-hugeicons-copy-01" aria-hidden="true"></span>Copy</span>
+                    <span :show="copiedInstall()" style="display:none" class="inline-flex gap-1.5 items-center"><span class="inline-block h-3.5 w-3.5 i-hugeicons-tick-02" aria-hidden="true"></span>Copied</span>
+                  </button>
+                </div>
               </div>
-              <pre :show="framework() === 'html'" style="display:none">{!! snippet1Html !!}</pre>
+              <pre :show="framework() === 'html'">{!! snippet1Html !!}</pre>
               <pre :show="framework() === 'stacks'" style="display:none">{!! snippet2Html !!}</pre>
               <pre :show="framework() === 'vue'" style="display:none">{!! snippet3Html !!}</pre>
               <pre :show="framework() === 'react'" style="display:none">{!! snippet4Html !!}</pre>
@@ -237,12 +429,20 @@ function pickFramework(e: Event): void {
             <h2 id="compare-heading" class="section-title">Why teams leave Google Analytics.</h2>
             <p class="section-intro">GA4 was built to feed an ad network. analyticshq was built to answer one question, how your site is doing, and to answer it without touching your visitors' privacy.</p>
           </div>
-          <div class="cmp">
+          <div class="mkt-cmp" role="table" aria-label="Comparison between Google Analytics 4 and analyticshq">
+            <div class="mkt-cmp-head" role="row">
+              <span role="columnheader">Dimension</span>
+              <span role="columnheader">Google Analytics 4</span>
+              <span class="mkt-cmp-head-ours" role="columnheader">analyticshq</span>
+            </div>
             @foreach (comparison as row)
-              <div class="cmp-cell">
-                <span class="cmp-dim">{{ row.dim }}</span>
-                <span class="cmp-ga">{{ row.ga }}</span>
-                <span class="cmp-ours">{{ row.ours }}</span>
+              <div class="mkt-cmp-row" role="row">
+                <span class="mkt-cmp-dim" role="cell">{{ row.dim }}</span>
+                <span class="mkt-cmp-ga" role="cell">{{ row.ga }}</span>
+                <span class="mkt-cmp-ours" role="cell">
+                  <span class="inline-block h-4 w-4 i-hugeicons-tick-02 mkt-cmp-check" aria-hidden="true"></span>
+                  <span>{{ row.ours }}</span>
+                </span>
               </div>
             @endforeach
           </div>
@@ -253,12 +453,7 @@ function pickFramework(e: Event): void {
             <h2>Your numbers. Your visitors' privacy. Both intact.</h2>
             <div class="cta-actions">
               <a class="btn primary" href="#install">Get your script tag</a>
-              {{-- /docs is proxied to BunPress in dev (dev/views.js:99), so a fragment fetch
-              would get a document the router cannot swap. Production serves docs.stx
-              directly (no proxy in production-server.js; dist/docs.html is built), so
-              this opt-out is a dev artefact and should go once #37 removes the proxy.
-              Matches the same decision in resources/components/SiteNav.stx. --}}
-          <StxLink class="btn ghost" to="/docs">Read the docs</StxLink>
+              <StxLink class="btn ghost" to="/docs">Read the docs</StxLink>
             </div>
           </div>
         </section>

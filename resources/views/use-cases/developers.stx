@@ -20,11 +20,10 @@ const snippet2Html = await highlightCode(`// a custom event with whatever proper
 analyticshq('plan_upgraded', { from: 'free', to: 'pro', seats: 3 })
 
 // read your numbers back over the API
-fetch('/api/stats?range=30d').then(r => r.json())`, 'typescript')
+fetch('/api/sites/YOUR_SITE_ID/stats?from=2026-07-01&to=2026-07-31').then(r => r.json())`, 'typescript')
 </script>
 
 @extends('marketing')
-
 
 @section('content')
       @include('breadcrumbs', { crumbs })
@@ -125,7 +124,7 @@ fetch('/api/stats?range=30d').then(r => r.json())`, 'typescript')
           </div>
           <aside class="panel" aria-label="Sample API response">
             <div class="panel-head">
-              <span class="live">GET /api/stats</span>
+              <span class="live">GET /api/sites/{siteId}/stats</span>
               <span class="panel-tag">Sample data</span>
             </div>
             <div class="!gap-[1.25rem_1.5rem] !grid-cols-[1fr_1fr] mt-[1.1rem] metrics">

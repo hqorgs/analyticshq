@@ -31,9 +31,9 @@
 
     <div class="footer-col">
       <h2>Developers</h2>
-      <StxLink to="/docs">Script and API reference</StxLink>
+      <StxLink to="/docs#api">Script and API reference</StxLink>
       <StxLink to="/features/import">Import from GA</StxLink>
-      <StxLink to="/docs">Self-hosting</StxLink>
+      <StxLink to="/docs#self-hosting">Self-hosting</StxLink>
       <a href="https://github.com/hqorgs/analyticshq">GitHub</a>
     </div>
 

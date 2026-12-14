@@ -36,7 +36,7 @@ const auth = await sessionFrom(typeof cookies !== 'undefined' ? cookies : {})
 {{-- Marketing-only. Deliberately NOT in config/ui.ts app.head, which is global and
     would push these onto the 5 app/auth pages that intentionally do without them. --}}
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0a0c0e">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fafbfb">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f7f8f7">
 {{-- /marketing.css is gone: it is the MARKETING preflight in
     config/css.ts, scoped to this layout's group
     (stx-standards rule 3, §11.2). --}}
@@ -67,12 +67,13 @@ const auth = await sessionFrom(typeof cookies !== 'undefined' ? cookies : {})
     must wrap all three pieces of chrome -- nav, main and footer -- exactly as it did
     in index.stx. --}}
 <div class="site-content">
+  <a class="skip-link" href="#main-content">Skip to content</a>
   <SiteNav :auth="auth" />
 
   {{-- The single router container. Pages must NOT declare their own <main>: fragment
       extraction slices from the first <main> to the LAST </main>, so a second one
       makes the router swap the wrong span and duplicate the chrome. --}}
-  <main>
+  <main id="main-content">
 {{-- Inside the container, not in @head. A pushed <style> in the head is never
     removed -- the router only manages style[data-crosswind] and
     style[data-stx-page] -- so whichever page the visitor entered on kept its
@@ -86,6 +87,7 @@ const auth = await sessionFrom(typeof cookies !== 'undefined' ? cookies : {})
 </div>
 
 <script src="/assets/scripts/site-mode.js" defer></script>
+<script type="module" src="/vendor/ahq-showcase.js" defer></script>
 
 {{-- BreadcrumbList JSON-LD for any page that defines `crumbs`, from the same array
     that renders the visible nav via @include('breadcrumbs') — so the two cannot

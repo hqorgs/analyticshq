@@ -230,7 +230,7 @@ export const competitors: Record<string, Competitor> = {
       { dim: 'Consent', them: 'Cookie banner and Consent Mode v2 required in the EU', us: 'Cookieless. Nothing stored on the device, so no banner.' },
       { dim: 'Where your data goes', them: 'Into the Google ad graph, shared across Google products', us: 'Into your own PostgreSQL database, and nowhere else.' },
       { dim: 'Accuracy', them: 'Sampled and thresholded once traffic grows', us: 'Every event counted, exact numbers, no sampling.' },
-      { dim: 'Legality in the EU', them: 'Found unlawful by several EU DPAs over US transfers (2022–23)', us: 'No personal data collected, so there is nothing to transfer.' },
+      { dim: 'Legality in the EU', them: 'Found unlawful by several EU DPAs over US transfers (2022-23)', us: 'No personal data collected, so there is nothing to transfer.' },
       { dim: 'Script weight', them: 'About 50 KB of gtag.js, widely ad-blocked', us: 'Under 2 KB, first-party, counts even with blockers.' },
       { dim: 'Learning curve', them: 'Explorations, dimensions, and a manual to read', us: 'One screen with the reports you actually open.' },
       { dim: 'Leaving', them: 'Export is a project', us: 'One-click GA import in, full export out, both ways.' },

@@ -14,6 +14,11 @@ Disallow: /dashboard
 Disallow: /account
 Disallow: /login
 Disallow: /register
+Disallow: /forgot-password
+Disallow: /reset-password
+Disallow: /invite
+Disallow: /cli/
+Disallow: /visitor
 Disallow: /sites/
 
 # The tracking endpoint and the JSON API: no HTML, nothing to index, and crawling them

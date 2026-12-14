@@ -23,7 +23,6 @@ analyticshq('add_to_cart', { product: 'tote', value: 34.00 })`, 'typescript')
 
 @extends('marketing')
 
-
 @section('content')
       @include('breadcrumbs', { crumbs })
 

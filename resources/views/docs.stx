@@ -60,7 +60,7 @@ fetch('https://analyticshq.org/api/sites/demo/stats?from=2026-07-01&to=2026-07-1
         </div>
       </section>
 
-      <section class="reveal section shell" aria-label="Install the script">
+      <section id="install" class="reveal section shell" aria-label="Install the script">
         <div class="section-head">
           <h2 class="section-title">Install the script</h2>
           <p class="section-intro">Add one tag to your site head with your site ID. It loads deferred and first-party, and starts counting page views right away, including client-side route changes in single-page apps.</p>
@@ -71,7 +71,7 @@ fetch('https://analyticshq.org/api/sites/demo/stats?from=2026-07-01&to=2026-07-1
         </div>
       </section>
 
-      <section class="reveal section shell" aria-label="Track custom events">
+      <section id="events" class="reveal section shell" aria-label="Track custom events">
         <div class="section-head">
           <h2 class="section-title">Track custom events</h2>
           <p class="section-intro">Once the script has loaded it puts an analyticshq() function on the page. Call it on any event that matters, with optional properties, to record a conversion beside your traffic.</p>
@@ -82,7 +82,7 @@ fetch('https://analyticshq.org/api/sites/demo/stats?from=2026-07-01&to=2026-07-1
         </div>
       </section>
 
-      <section class="reveal section shell" aria-label="Read your numbers with the API">
+      <section id="api" class="reveal section shell" aria-label="Read your numbers with the API">
         <div class="section-head">
           <h2 class="section-title">Read your numbers with the API</h2>
           <p class="section-intro">Every figure on the dashboard is available over a small read API, scoped to your site ID and an optional date range. Wire it into a status board, a scheduled report, or your own UI.</p>
@@ -93,7 +93,7 @@ fetch('https://analyticshq.org/api/sites/demo/stats?from=2026-07-01&to=2026-07-1
         </div>
       </section>
 
-      <section class="reveal section shell" aria-label="Own your data">
+      <section id="self-hosting" class="reveal section shell" aria-label="Own your data">
         <div class="section-head">
           <h2 class="section-title">Own your data, self-host if you want</h2>
           <p class="section-intro">Every event lands in your own PostgreSQL database, so the numbers never leave your infrastructure and there is no third party to trust. The whole stack is open source.</p>

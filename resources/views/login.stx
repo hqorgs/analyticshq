@@ -49,10 +49,31 @@ const challengeToken: StxSignal<string> = state('')
 // request) issues the same session tier the user picked.
 const rememberChoice: StxSignal<boolean> = state(false)
 
+// Allowlist of OAuth callback error codes emitted by SocialCallbackAction.
+// Never reflect raw arbitrary ?error= query strings into the alert banner.
+const OAUTH_ERRORS: Readonly<Record<string, string>> = {
+  oauth_provider: 'That sign-in provider is not available.',
+  oauth_state: 'Your sign-in session expired or did not match. Please try again.',
+  oauth_cancelled: 'Sign-in was cancelled before completing.',
+  oauth_exchange: 'Could not complete sign-in with that provider. Please try again.',
+  oauth_no_email: 'That provider did not return an email address for your account.',
+  oauth_unverified: 'Your email address is not verified with that provider. Sign in with your password instead.',
+  oauth_2fa_required: 'Two-factor authentication is enabled on this account. Sign in with your email and password.',
+  oauth_create_failed: 'Could not create your account. Please try again.',
+  oauth_signin_failed: 'Could not start your session. Please try again.',
+}
+
+function safeInviteReturn(raw: unknown): string {
+  const value = Array.isArray(raw) ? raw[0] : raw
+  if (typeof value !== 'string')
+    return ''
+  return /^\/invite\?token=[a-f0-9]{16,128}$/i.test(value) ? value : ''
+}
+
 onMount(() => {
-  const msg = useSearchParams().get('error')
-  if (msg)
-    oauthError.set(msg)
+  const code = useSearchParams().get('error')
+  if (code)
+    oauthError.set(OAUTH_ERRORS[code] || 'Sign-in could not be completed. Please try again.')
 })
 
 async function handleSubmit(e: SubmitEvent): Promise<void> {
@@ -88,7 +109,7 @@ async function handleSubmit(e: SubmitEvent): Promise<void> {
     // arrives with THIS response (LoginAction sets it), so a full navigation lands
     // on data rather than the signed-out gate. reload bypasses the router, so
     // this is a real document load and not a client-side route swap.
-    navigate(connectReturn(route.query.next) || '/dashboard', { reload: true })
+    navigate(connectReturn(route.query.next) || safeInviteReturn(route.query.next) || '/dashboard', { reload: true })
   }
   catch {
     error.set('Something went wrong. Please try again.')
@@ -115,7 +136,7 @@ async function handleVerify(e: SubmitEvent): Promise<void> {
     })
     const data: AuthResponse = await res.json().catch(() => ({}))
     if (res.ok && (data.token || data.access_token)) {
-      navigate(connectReturn(route.query.next) || '/dashboard', { reload: true })
+      navigate(connectReturn(route.query.next) || safeInviteReturn(route.query.next) || '/dashboard', { reload: true })
       return
     }
     // Challenge tokens are single-use; a failed code sends the user back to step 1.
@@ -131,8 +152,6 @@ async function handleVerify(e: SubmitEvent): Promise<void> {
   }
 }
 </script>
-
-
 
 @extends('auth')
 
@@ -157,7 +176,7 @@ async function handleVerify(e: SubmitEvent): Promise<void> {
       <img src="/brand-mark.svg" width="48" height="48" alt="">
       <span class="text-2xl wordmark">AnalyticsHQ</span>
     </StxLink>
-    <p class="mt-2 text-sm text-text-3">Sign in to your account</p>
+    <h1 class="mt-2 font-medium text-sm text-text-3">Sign in to your account</h1>
   </div>
 
   @if (error())

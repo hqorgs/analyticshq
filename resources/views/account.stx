@@ -33,6 +33,8 @@ defineClientPayload({ authed })
 // `auth-token` cookie: the SSR gate above renders a signed-out panel when it is
 // absent, and this block only runs its data fetch when the server said `authed`.
 const loaded: StxSignal<boolean> = state(false)
+const loadError: StxSignal<string> = state('')
+const loggingOut: StxSignal<boolean> = state(false)
 const name: StxSignal<string> = state('')
 const email: StxSignal<string> = state('')
 const since: StxSignal<string> = state('--')
@@ -174,10 +176,9 @@ function fmtDate(v: string | null | undefined): string {
 }
 
 async function logout(): Promise<void> {
-  // Ask the SERVER to clear the HttpOnly auth-token cookie (only it can) and
-  // revoke the token, then navigate once that has settled so the Set-Cookie is
-  // not raced by the next document request. A failure still sends the visitor to
-  // /login rather than trapping them here.
+  if (loggingOut())
+    return
+  loggingOut.set(true)
   try {
     await fetch('/logout', { method: 'POST', credentials: 'same-origin' })
   }
@@ -185,40 +186,46 @@ async function logout(): Promise<void> {
   navigate('/login', { reload: true })
 }
 
+async function loadAccount(): Promise<void> {
+  loadError.set('')
+  try {
+    const r = await fetch('/api/me', { credentials: 'same-origin' })
+    if (r.status === 401) {
+      navigate('/login', { reload: true })
+      return
+    }
+    if (!r.ok) {
+      loadError.set('Could not load your account details. Please try again.')
+      return
+    }
+    const d = await r.json() as MeResponse | null
+    if (!d || !d.user) {
+      loadError.set('Could not load your account details. Please try again.')
+      return
+    }
+    const u: SessionUser = d.user
+    name.set(u.name || 'Your account')
+    email.set(u.email || '')
+    since.set(fmtDate(u.created_at))
+    initialCh.set(initial(u.name || u.email))
+    if (u.avatar)
+      avatarUrl.set(u.avatar)
+    if (u.provider)
+      provider.set(u.provider)
+    pro.set(d.pro === true)
+    admin.set(d.platformAdmin === true)
+    twoFaEnabled.set(u.two_factor_enabled === true)
+    loaded.set(true)
+  }
+  catch {
+    loadError.set('Could not reach the server. Check your connection and try again.')
+  }
+}
+
 onMount(() => {
-  // `authed` is bridged from the server gate. When false the signed-out panel is
-  // what rendered, so there is nothing to fetch.
   if (!authed)
     return
-  fetch('/api/me', { credentials: 'same-origin' })
-    .then((r: Response) => {
-      if (r.status === 401) {
-        // The cookie is gone or expired: leave for /login (the server-cleared
-        // cookie means the SSR gate will show the signed-out panel there too).
-        navigate('/login', { reload: true })
-        return null
-      }
-      return r.json() as Promise<MeResponse>
-    })
-    .then((d: MeResponse | null) => {
-      if (!d || !d.user)
-        return
-      const u: SessionUser = d.user
-      name.set(u.name || 'Your account')
-      email.set(u.email || '')
-      since.set(fmtDate(u.created_at))
-      if (u.avatar)
-        avatarUrl.set(u.avatar)
-      else
-        initialCh.set(initial(u.name || u.email))
-      if (u.provider)
-        provider.set(u.provider)
-      pro.set(d.pro === true)
-      admin.set(d.platformAdmin === true)
-      twoFaEnabled.set(u.two_factor_enabled === true)
-      loaded.set(true)
-    })
-    .catch(() => {})
+  void loadAccount()
 })
 </script>
 
@@ -239,7 +246,7 @@ onMount(() => {
       <ThemeToggle />
       @if (authed)
         <StxLink to="/dashboard" class="px-3.5 py-2 text-sm btn-ghost">Dashboard</StxLink>
-        <button type="button" @click="logout" class="px-3.5 py-2 text-sm btn-ghost">Log out</button>
+        <button type="button" @click="logout" :disabled="loggingOut()" :aria-busy="loggingOut()" class="px-3.5 py-2 text-sm btn-ghost">Log out</button>
       @else
         <StxLink to="/login" class="px-3.5 py-2 text-sm btn-ghost">Sign in</StxLink>
       @endif
@@ -268,6 +275,13 @@ onMount(() => {
   <div class="mx-auto px-5 py-8 md:px-6 max-w-3xl">
     <h1 class="mb-6 text-2xl wordmark">Account</h1>
 
+    @if (loadError())
+      <div role="alert" class="flex gap-3 items-center justify-between mb-5 py-2.5 err notice-box">
+        <span>{{ loadError() }}</span>
+        <button type="button" @click="loadAccount" class="px-3 py-1 text-xs btn-ghost">Retry</button>
+      </div>
+    @endif
+
     <section class="mb-5 p-6 card">
       <div class="flex gap-4 items-center">
         <!--
@@ -282,7 +296,7 @@ onMount(() => {
         <div class="relative shrink-0 h-14 w-14">
           <div class="grid place-items-center h-14 w-14 font-bold text-[1.25rem] text-[var(--accent-text)] avatar">{{ initialCh() }}</div>
           @if (avatarUrl())
-            <img class="absolute inset-0 h-14 w-14 avatar" :src="avatarUrl()" alt="" width="56" height="56" onerror="this.hidden = true">
+            <img class="absolute inset-0 h-14 w-14 avatar" :src="avatarUrl()" alt="" width="56" height="56" referrerpolicy="no-referrer" onerror="this.hidden = true">
           @endif
         </div>
         <div class="min-w-0">

@@ -75,8 +75,6 @@ async function handleSubmit(e: SubmitEvent): Promise<void> {
 }
 </script>
 
-
-
 @extends('auth')
 
 @section('content')

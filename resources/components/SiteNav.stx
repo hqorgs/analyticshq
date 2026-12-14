@@ -33,19 +33,35 @@ const { auth } = defineProps<{ auth: PageSession }>()
 // pre-paint boot has already set, so the button never renders the wrong glyph
 // while hydration catches up.
 const theme = useStore('theme') as { toggle: () => void }
+const menuOpen: StxSignal<boolean> = state(false)
 
 function toggleTheme(): void {
   theme.toggle()
 }
+
+function toggleMenu(e: Event): void {
+  const el = e.currentTarget as HTMLDetailsElement | null
+  if (el)
+    menuOpen.set(el.open)
+}
+
+function closeMenu(): void {
+  menuOpen.set(false)
+}
+
+useEventListener('keydown', (e: KeyboardEvent) => {
+  if (e.key === 'Escape' && menuOpen())
+    menuOpen.set(false)
+})
 </script>
-<nav class="nav">
+<nav class="nav" aria-label="Primary navigation">
   <div class="nav-inner shell">
     <StxLink to="/" class="brand" aria-label="AnalyticsHQ home">
       <img src="/brand-mark.svg" width="32" height="32" alt="" class="shrink-0">
       <span class="brand-name">AnalyticsHQ</span>
     </StxLink>
 
-    <div class="nav-links" aria-label="Primary navigation">
+    <div class="nav-links">
       <div class="mega">
         <StxLink to="/features" class="mega-trigger" activeClass="nav-current" aria-haspopup="true">Features</StxLink>
         <div class="mega-panel" role="menu" aria-label="Features">
@@ -81,8 +97,8 @@ function toggleTheme(): void {
     </div>
 
     <button type="button" class="theme-toggle" @click="toggleTheme" aria-label="Toggle light or dark theme" title="Toggle theme">
-      <svg class="ic-sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"></path></svg>
-      <svg class="ic-moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7Z"></path></svg>
+      <span class="ic-sun" aria-hidden="true"><span class="block h-[17px] w-[17px] i-hugeicons-sun-03"></span></span>
+      <span class="ic-moon" aria-hidden="true"><span class="block h-[17px] w-[17px] i-hugeicons-moon-02"></span></span>
     </button>
 
     {{-- Signed in or not, from the session the marketing layout resolves (stx's
@@ -96,9 +112,9 @@ function toggleTheme(): void {
       <StxLink to="/register" class="btn nav-cta primary sm">Sign up</StxLink>
     @endauth
 
-    <details class="nav-menu">
+    <details class="nav-menu" :open="menuOpen()" @toggle="toggleMenu">
       <summary aria-label="Open menu"><span class="burger" aria-hidden="true"></span></summary>
-      <div class="nav-menu-panel">
+      <div class="nav-menu-panel" @click="closeMenu">
         <span class="nav-menu-group">Features</span>
         <StxLink to="/features/real-time" activeClass="nav-current">Real-time visitors</StxLink>
         <StxLink to="/features/metrics" activeClass="nav-current">Pageviews &amp; sessions</StxLink>
