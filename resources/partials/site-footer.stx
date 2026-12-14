@@ -22,7 +22,7 @@
     </div>
 
     <div class="footer-col">
-      <h4>Product</h4>
+      <h2>Product</h2>
       <StxLink to="/features">Features</StxLink>
       <StxLink to="/pricing">Pricing</StxLink>
       <StxLink to="/use-cases">Use cases</StxLink>
@@ -30,7 +30,7 @@
     </div>
 
     <div class="footer-col">
-      <h4>Developers</h4>
+      <h2>Developers</h2>
       <StxLink to="/docs">Script and API reference</StxLink>
       <StxLink to="/features/import">Import from GA</StxLink>
       <StxLink to="/docs">Self-hosting</StxLink>
@@ -38,7 +38,7 @@
     </div>
 
     <div class="footer-col">
-      <h4>Compare</h4>
+      <h2>Compare</h2>
       <StxLink to="/compare">All alternatives compared</StxLink>
       <StxLink to="/compare/google-analytics">vs Google Analytics</StxLink>
       <StxLink to="/compare/plausible">vs Plausible</StxLink>
@@ -51,7 +51,7 @@
     </div>
 
     <div class="footer-col">
-      <h4>Resources</h4>
+      <h2>Resources</h2>
       <StxLink to="/docs">Documentation</StxLink>
       <StxLink to="/features/privacy">Privacy by design</StxLink>
       <StxLink to="/features/web-vitals">Core Web Vitals</StxLink>

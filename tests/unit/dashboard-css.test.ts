@@ -44,9 +44,13 @@ const read = (p: string) => readFileSync(join(ROOT, p), 'utf8')
 const SECTIONS = ((theme as { preflights?: { getCSS: () => string }[] }).preflights ?? [])
   .map(e => e.getCSS())
   .filter(css => !css.includes('content="marketing"') && !css.includes('content="desktop-'))
-/** The four sections are TOKENS, CHROME, APP_VIEWS, DASHBOARD_CSS, in cascade order. */
+// Locate the dashboard by a selector it owns. Site-wide styles such as font
+// declarations can precede it without changing which rules we inspect.
+const dashboardIndex = SECTIONS.findIndex(css => css.includes('.workspace-header {'))
+if (dashboardIndex === -1)
+  throw new Error('Dashboard CSS preflight is missing')
 const PREFLIGHT = SECTIONS.join('\n')
-const DASHBOARD = SECTIONS[3] ?? ''
+const DASHBOARD = SECTIONS[dashboardIndex]!
 
 const flat = (s: string) => s.replace(/\s+/g, ' ').trim()
 const has = (css: string, needle: string) => flat(css).includes(flat(needle))
@@ -244,7 +248,7 @@ describe('nothing leaks onto the 28 marketing pages', () => {
      * Measured on the built homepage: #101317 at marketing.css's 18.4px
      * padding, not this rule's values.
      */
-    const chrome = rules(SECTIONS.slice(0, 3).join('\n'))
+    const chrome = rules(SECTIONS.slice(0, dashboardIndex).join('\n'))
       .filter(r => !r.sel.includes('stx-layout-group'))
       .filter(r => r.sel.split(',').some(part => [...part.matchAll(/\.([a-zA-Z][\w-]*)/g)].some(m => marketingClasses.has(m[1]))))
       .map(r => r.sel)
