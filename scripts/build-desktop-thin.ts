@@ -16,7 +16,7 @@ import process from 'node:process'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { codesignArgs, findDevelopmentIdentity, loadWebviewDesktop, plistValue, probeCraftFlags, renderInfoPlist, webviewManifest } from '@stacksjs/desktop-build'
+import { codesignArgs, findDevelopmentIdentity, loadWebviewDesktop, probeCraftFlags, renderInfoPlist, webviewManifest } from '@stacksjs/desktop-build'
 
 const root = process.cwd()
 const pkg = existsSync(join(root, 'package.json'))

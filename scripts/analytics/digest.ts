@@ -7,7 +7,7 @@
  * period of the same length, plus top pages and sources. Prints to stdout so it
  * can be piped, mailed, or (later) rendered into a scheduled email. Read-only.
  */
-import { connect, isoStamp, log, parseArgs, pctChange, periodWindows, requireArg, requireSite } from './lib'
+import { connect, isoStamp, parseArgs, pctChange, periodWindows, requireArg, requireSite } from './lib'
 
 const args = parseArgs()
 const USAGE = 'usage: digest --site=<id> [--days=7] [--format=json|text]'
