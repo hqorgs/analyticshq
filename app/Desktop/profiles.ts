@@ -159,7 +159,13 @@ export function createProfileManager(options: {
     const project = options.envMapping.projectKey ? String(env[options.envMapping.projectKey] ?? '').trim() : undefined
     if (options.envMapping.projectKey && !project)
       return null
-    const url = normalizeHost(env[options.envMapping.urlKey] || options.defaultUrl, options.defaultUrl)
+    let url = options.defaultUrl
+    try {
+      url = normalizeHost(env[options.envMapping.urlKey] || options.defaultUrl, options.defaultUrl)
+    }
+    catch {
+      url = options.defaultUrl
+    }
     const name = project || options.envMapping.defaultName
     return {
       id: makeProfileId(options.service, url, project, name),

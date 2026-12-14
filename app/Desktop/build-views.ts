@@ -1,6 +1,6 @@
+import process from 'node:process'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
-import process from 'node:process'
 import { buildStaticSite } from '@stacksjs/stx'
 
 const outDir = process.env.DESKTOP_VIEWS_OUT

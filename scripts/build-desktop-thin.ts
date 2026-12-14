@@ -12,18 +12,11 @@
  * while preserving Developer ID hardened-runtime signing, native macOS
  * menus (`Cmd+,` System Settings), vibrancy, and Ed25519 self-updates.
  */
+import process from 'node:process'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import process from 'node:process'
-import {
-  codesignArgs,
-  findDevelopmentIdentity,
-  loadWebviewDesktop,
-  probeCraftFlags,
-  renderInfoPlist,
-  webviewManifest,
-} from '@stacksjs/desktop-build'
+import { codesignArgs, findDevelopmentIdentity, loadWebviewDesktop, plistValue, probeCraftFlags, renderInfoPlist, webviewManifest } from '@stacksjs/desktop-build'
 
 const root = process.cwd()
 const pkg = existsSync(join(root, 'package.json'))
@@ -36,9 +29,9 @@ if (!config)
 
 const identityArgIdx = process.argv.indexOf('--identity')
 const identity = (identityArgIdx >= 0 ? process.argv[identityArgIdx + 1] : undefined)
-  ?? process.env.DESKTOP_SIGNING_IDENTITY
-  ?? findDevelopmentIdentity()
-  ?? '-'
+?? process.env.DESKTOP_SIGNING_IDENTITY
+?? findDevelopmentIdentity()
+?? '-'
 
 const outputDir = resolve(root, config.output, 'darwin-arm64')
 const workDir = resolve(root, config.output, '.thin-build')
@@ -304,7 +297,7 @@ const manifest = webviewManifest(config, {
 })
 
 // 3. Bundle minified ESM agent (~45 KB, zero Bun runtime embedded)
-const localStacksDist = '/Users/chris/Code/stacks/storage/framework/core/desktop/dist'
+const localStacksDist = process.env.STACKS_DESKTOP_DIST || ''
 let launcherImport = '@stacksjs/desktop-build/webview-launcher'
 if (existsSync(join(localStacksDist, 'webview-launcher.js'))) {
   const localLibDir = join(workDir, 'desktop-lib')
@@ -410,13 +403,14 @@ if (config.urlSchemes?.length) {
 if (config.macos?.category)
   extras.LSApplicationCategoryType = config.macos.category
 
+extras.LSMinimumSystemVersion = config.macos?.minimumSystemVersion ?? '15.0'
 const plist = renderInfoPlist({
   appName: config.appName,
   executable: config.executable,
   bundleId,
   version: config.version,
   buildNumber: config.buildNumber,
-  iconFile: iconBuilt ? 'AppIcon.icns' : undefined,
+  iconFile: iconBuilt ? 'AppIcon' : undefined,
   ownsLauncher: true,
   declared: extras,
 })

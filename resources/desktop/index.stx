@@ -1,9 +1,4 @@
 <script client>
-import type { AnalyticsSummaryPayload } from '../../app/Hq/summary'
-import type { DesktopConnectFlow, DesktopProfile, DesktopUsageMeter } from './types'
-import type { DesktopUpdateStatus } from '../native/desktop-sync'
-
-import { useInterval, useTimeout } from '@stacksjs/stx/composables/use-timer'
 import {
   applyAppearance,
   broadcastSettingsChange,
@@ -23,59 +18,145 @@ import {
   watchSystemAppearance,
 } from '../functions/desktop-bridge'
 
+interface ProfileSummary {
+  id: string
+  name: string
+  project?: string
+  url: string
+  source?: string
+}
+
+interface SeriesPoint {
+  bucket: string
+  pageviews: number
+  visitors: number
+}
+
+interface ChartPoint extends SeriesPoint {
+  x: number
+  y: number
+}
+
+interface CountryEntry {
+  code: string
+  name?: string
+  flag?: string
+  count: number
+  visitors?: number
+}
+
+interface LiveSnapshot {
+  activeVisitors: number
+  topPages: Array<{ path: string, visitors: number }>
+  locations: Array<{ label: string, country: string, visitors: number }>
+  points: Array<{ country: string, label: string, visitors: number, at?: [number, number] }>
+}
+
+interface DesktopSummary {
+  pageviews: number
+  visitors: number
+  sessions: number
+  bounceRate: number
+  avgDurationSeconds: number
+  realtimeVisitors: number
+  previous?: {
+    pageviews: number
+    visitors: number
+    sessions: number
+    bounceRate: number
+    avgDurationSeconds: number
+  } | null
+  topPages: Array<{ path: string, pageviews: number, visitors: number }>
+  referrers: Array<{ source: string, pageviews: number, visitors: number }>
+  devices: Array<{ name?: string, device?: string, count: number }>
+  browsers: Array<{ name?: string, browser?: string, count: number }>
+  operatingSystems?: Array<{ name?: string, os?: string, count: number }>
+  countries: CountryEntry[]
+  timeseries: SeriesPoint[]
+  vitals: Array<{ metric: string, value: number, samples: number, rating?: string }>
+  live?: LiveSnapshot
+}
+
+interface UsageMeter {
+  meter?: string
+  label?: string
+  used: number
+  limit: number | null
+  period?: string
+  state?: string
+}
+
+interface ConnectFlow {
+  code: string
+  confirmCode?: string
+  approveUrl: string
+  host: string
+}
+
+interface UpdateState {
+  state: string
+  currentVersion: string
+  version?: string
+  selfUpdating: boolean
+  error?: string
+  lastCheckedAt?: string
+}
+
 const SETTINGS_CHANNEL = 'analyticshq-settings'
 const MOD = modifierLabel()
-const theme = state(initialTheme())
-const activeTab = state('overview')
-const rangeKey = state(String(readPref('analyticshq:defaultRange', '7d')))
-const autoRefresh = state(Boolean(readPref('analyticshq:autoRefresh', true)))
-const refreshIntervalSec = state(Number(readPref('analyticshq:refreshInterval', 60)) || 60)
-const connected = state(false)
-const hostUrl = state('https://analyticshq.org')
-const siteId = state('')
-const siteName = state('')
-const keyHint = state('')
-const profiles = state<DesktopProfile[]>([])
-const activeProfileId = state('')
-const switcherOpen = state(false)
-const hoveredPoint = state<(AnalyticsSummaryPayload['timeseries'][number] & { x: number, y: number }) | null>(null)
-const toastText = state('')
-const updateStatus = state<DesktopUpdateStatus>({ state: 'idle', currentVersion: '1.0.2', selfUpdating: true })
-let toastTimer: ReturnType<typeof useTimeout> | null = null
-const loading = state(true)
-const refreshing = state(false)
-const errorMessage = state('')
-const fetchedAt = state('')
-const summarySupported = state(true)
+const theme = state<string>(initialTheme())
+const activeTab = state<string>('overview')
+const rangeKey = state<string>(String(readPref('analyticshq:defaultRange', '7d')))
+const autoRefresh = state<boolean>(Boolean(readPref('analyticshq:autoRefresh', true)))
+const refreshIntervalSec = state<number>(Number(readPref('analyticshq:refreshInterval', 60)) || 60)
+const connected = state<boolean>(false)
+const hostUrl = state<string>('https://analyticshq.org')
+const siteId = state<string>('')
+const siteName = state<string>('')
+const keyHint = state<string>('')
+const profiles = state<ProfileSummary[]>([])
+const activeProfileId = state<string>('')
+const switcherOpen = state<boolean>(false)
+const hoveredPoint = state<ChartPoint | null>(null)
+const toastText = state<string>('')
+const updateStatus = state<UpdateState>({ state: 'idle', currentVersion: '1.0.0', selfUpdating: true })
+const loading = state<boolean>(true)
+const refreshing = state<boolean>(false)
+const errorMessage = state<string>('')
+const fetchedAt = state<string>('')
+const summarySupported = state<boolean>(true)
 
-const summary = state<Omit<AnalyticsSummaryPayload, 'site' | 'range'>>({
+const summary = state<DesktopSummary>({
   pageviews: 0,
   visitors: 0,
   sessions: 0,
   bounceRate: 0,
   avgDurationSeconds: 0,
   realtimeVisitors: 0,
+  previous: null,
   topPages: [],
   referrers: [],
   devices: [],
   browsers: [],
+  operatingSystems: [],
   countries: [],
   timeseries: [],
   vitals: [],
+  live: { activeVisitors: 0, topPages: [], locations: [], points: [] },
 })
-const usage = state<DesktopUsageMeter[]>([])
+const usage = state<UsageMeter[]>([])
 
-const formUrl = state('https://analyticshq.org')
-const formSiteId = state('')
-const formKey = state('')
-const savingConfig = state(false)
-const configError = state('')
-const connectFlow = state<DesktopConnectFlow | null>(null)
-let pollTimer: ReturnType<typeof useInterval> | null = null
+const formUrl = state<string>('https://analyticshq.org')
+const formSiteId = state<string>('')
+const formKey = state<string>('')
+const savingConfig = state<boolean>(false)
+const configError = state<string>('')
+const connectFlow = state<ConnectFlow | null>(null)
 
 const NAV_ITEMS = [
   { id: 'overview', label: 'Traffic Overview', icon: 'i-hugeicons-analytics-02' },
-  { id: 'audience', label: 'Audience & Tech', icon: 'i-hugeicons-globe-02' },
+  { id: 'realtime', label: 'Realtime', icon: 'i-hugeicons-activity-01' },
+  { id: 'audience', label: 'Audience & Geo', icon: 'i-hugeicons-globe-02' },
   { id: 'vitals', label: 'Web Vitals', icon: 'i-hugeicons-dashboard-speed-01' },
   { id: 'settings', label: 'Usage & Connect', icon: 'i-hugeicons-plug-socket' },
 ]
@@ -91,12 +172,20 @@ const themeClass = derived(() => theme() === 'dark' ? 'dark' : '')
 
 const maxPageviews = derived(() => Math.max(1, ...(summary().topPages || []).map(p => p.pageviews)))
 const maxReferrers = derived(() => Math.max(1, ...(summary().referrers || []).map(r => r.pageviews)))
-const totalDevices = derived(() => Math.max(1, ...(summary().devices || []).reduce((s, d) => s + d.count, 0) ? [(summary().devices || []).reduce((s, d) => s + d.count, 0)] : [1]))
+const totalDevices = derived(() => {
+  const sum = (summary().devices || []).reduce((s, d) => s + d.count, 0)
+  return Math.max(1, sum)
+})
 const maxBrowsers = derived(() => Math.max(1, ...(summary().browsers || []).map(b => b.count)))
 const maxCountries = derived(() => Math.max(1, ...(summary().countries || []).map(c => c.count)))
 
-const middleBucket = derived(() => summary().timeseries[Math.floor(summary().timeseries.length / 2)]?.bucket || '')
-const lastBucket = derived(() => summary().timeseries.at(-1)?.bucket || '')
+const mapTotalsJson = derived(() => JSON.stringify(
+  Object.fromEntries((summary().countries || []).map(c => [String(c.code || '').toUpperCase(), Number(c.count || 0)])),
+))
+const mapNamesJson = derived(() => JSON.stringify(
+  Object.fromEntries((summary().countries || []).map(c => [String(c.code || '').toUpperCase(), c.name || c.code])),
+))
+const mapLiveJson = derived(() => JSON.stringify(summary().live?.points || []))
 
 const seriesPath = derived(() => {
   const pts = summary().timeseries || []
@@ -112,6 +201,20 @@ const seriesPath = derived(() => {
   }).join(' ')
 })
 
+const visitorsPath = derived(() => {
+  const pts = summary().timeseries || []
+  if (pts.length < 2)
+    return ''
+  const max = Math.max(1, ...pts.map(p => p.pageviews))
+  const w = 680
+  const h = 156
+  return pts.map((pt, i) => {
+    const x = Math.round((i / (pts.length - 1)) * w)
+    const y = Math.round(h - 14 - (pt.visitors / max) * (h - 28))
+    return `${i === 0 ? 'M' : 'L'}${x},${y}`
+  }).join(' ')
+})
+
 const seriesArea = derived(() => {
   const line = seriesPath()
   return line ? `${line} L680,156 L0,156 Z` : ''
@@ -122,7 +225,7 @@ const peakSeries = derived(() => {
   return Math.max(0, ...pts.map(p => p.pageviews))
 })
 
-const seriesPoints = derived(() => {
+const seriesPoints = derived((): ChartPoint[] => {
   const pts = summary().timeseries || []
   if (pts.length < 2)
     return []
@@ -143,19 +246,19 @@ const trackingSnippet = derived(() => {
   return id ? `<script src="${base}/script.js" data-site="${id}" defer>${close}` : ''
 })
 
-function showToast(msg: string) {
+const toastReset = useTimeout(() => toastText.set(''), 2200)
+
+function showToast(msg: string): void {
   toastText.set(msg)
-  if (toastTimer)
-    toastTimer.stop()
-  toastTimer = useTimeout(() => toastText.set(''), 2200)
+  toastReset.start()
 }
 
-async function copyWithToast(value: string, label: string) {
+async function copyWithToast(value: string, label: string): Promise<void> {
   if (await copyText(value))
     showToast(`Copied ${label}`)
 }
 
-async function switchProfile(id: string) {
+async function switchProfile(id: string): Promise<void> {
   switcherOpen.set(false)
   const res = await fetch('/__desktop/profiles/select', {
     method: 'POST',
@@ -166,15 +269,15 @@ async function switchProfile(id: string) {
     await fetchOverview()
 }
 
-async function consumeIntent() {
+async function consumeIntent(): Promise<void> {
   const res = await fetch('/__desktop/intent').catch(() => null)
   if (!res || !res.ok)
     return
-  const data = await res.json().catch(() => ({}))
+  const data = await res.json().catch(() => ({})) as { intent?: { tab?: string, range?: string, profileId?: string } }
   const intent = data.intent
   if (!intent)
     return
-  if (intent.tab && ['overview', 'audience', 'vitals', 'settings'].includes(intent.tab))
+  if (intent.tab && ['overview', 'realtime', 'audience', 'vitals', 'settings'].includes(intent.tab))
     activeTab.set(intent.tab)
   if (intent.range && ['24h', '7d', '30d', '90d'].includes(intent.range))
     rangeKey.set(intent.range)
@@ -182,16 +285,16 @@ async function consumeIntent() {
     await fetchOverview()
 }
 
-async function loadUpdate() {
+async function loadUpdate(): Promise<void> {
   const res = await fetch('/__desktop/update').catch(() => null)
   if (res && res.ok) {
-    const data = await res.json().catch(() => null)
+    const data = await res.json().catch(() => null) as UpdateState | null
     if (data && typeof data === 'object')
       updateStatus.set(data)
   }
 }
 
-async function checkForUpdate() {
+async function checkForUpdate(): Promise<void> {
   updateStatus.set({ ...updateStatus(), state: 'checking', error: undefined })
   const res = await fetch('/__desktop/update', {
     method: 'POST',
@@ -199,12 +302,12 @@ async function checkForUpdate() {
     body: JSON.stringify({ action: 'check' }),
   }).catch(() => null)
   if (res && res.ok)
-    updateStatus.set(await res.json())
+    updateStatus.set(await res.json() as UpdateState)
   else
     updateStatus.set({ ...updateStatus(), state: 'current', lastCheckedAt: new Date().toISOString() })
 }
 
-async function installUpdate() {
+async function installUpdate(): Promise<void> {
   updateStatus.set({ ...updateStatus(), state: 'downloading', error: undefined })
   const res = await fetch('/__desktop/update', {
     method: 'POST',
@@ -212,38 +315,45 @@ async function installUpdate() {
     body: JSON.stringify({ action: 'install' }),
   }).catch(() => null)
   if (res && res.ok)
-    updateStatus.set(await res.json())
+    updateStatus.set(await res.json() as UpdateState)
   else
     updateStatus.set({ ...updateStatus(), state: 'error', error: 'Could not download update.' })
 }
 
-async function relaunchApp() {
+async function relaunchApp(): Promise<void> {
   await restartToFinishUpdate()
 }
 
-function openSettings(pane = 'general') {
+function openSettings(pane?: string): void {
   void openSettingsWindow('AnalyticsHQ', { pane, channel: SETTINGS_CHANNEL })
 }
 
-function toggleTheme() {
+function toggleTheme(): void {
   const next = theme() === 'dark' ? 'light' : 'dark'
   theme.set(next)
   persistTheme(next)
   broadcastSettingsChange(SETTINGS_CHANNEL, { type: 'appearance', appearance: next })
 }
 
-function formatNum(n: unknown) {
+function formatNum(n: number | undefined | null): string {
   return Number(n || 0).toLocaleString()
 }
 
-function formatDuration(sec: number) {
+function formatDeltaBadge(current: number, previous: number | undefined | null): string {
+  if (previous == null || previous <= 0)
+    return ''
+  const diff = Math.round(((current - previous) / previous) * 100)
+  return `${diff > 0 ? '+' : ''}${diff}%`
+}
+
+function formatDuration(sec: number | undefined | null): string {
   const s = Math.max(0, Math.round(Number(sec || 0)))
   const m = Math.floor(s / 60)
   const rem = s % 60
   return m > 0 ? `${m}m ${rem}s` : `${rem}s`
 }
 
-function formatRelative(iso: string | null) {
+function formatRelative(iso: string): string {
   if (!iso)
     return ''
   const t = new Date(iso).getTime()
@@ -255,48 +365,54 @@ function formatRelative(iso: string | null) {
   return `${Math.round(sec / 60)}m ago`
 }
 
-function pctWidth(val: number, max: number) {
+function pctWidth(val: number, max: number): string {
   return `${Math.max(4, Math.round((val / Math.max(1, max)) * 100))}%`
 }
 
-function vitalRating(metric: string, value: number) {
+function vitalRating(metric: string, value: number): string {
   const m = String(metric || '').toUpperCase()
   const v = Number(value || 0)
-  if (m === 'LCP')
-    return v <= 2500 ? 'good' : (v <= 4000 ? 'warn' : 'poor')
-  if (m === 'INP' || m === 'FID')
-    return v <= 200 ? 'good' : (v <= 500 ? 'warn' : 'poor')
-  if (m === 'CLS')
-    return v <= 0.1 ? 'good' : (v <= 0.25 ? 'warn' : 'poor')
-  if (m === 'TTFB')
-    return v <= 800 ? 'good' : (v <= 1800 ? 'warn' : 'poor')
-  if (m === 'FCP')
-    return v <= 1800 ? 'good' : (v <= 3000 ? 'warn' : 'poor')
+  if (m === 'LCP') return v <= 2500 ? 'good' : (v <= 4000 ? 'warn' : 'poor')
+  if (m === 'INP' || m === 'FID') return v <= 200 ? 'good' : (v <= 500 ? 'warn' : 'poor')
+  if (m === 'CLS') return v <= 0.1 ? 'good' : (v <= 0.25 ? 'warn' : 'poor')
+  if (m === 'TTFB') return v <= 800 ? 'good' : (v <= 1800 ? 'warn' : 'poor')
+  if (m === 'FCP') return v <= 1800 ? 'good' : (v <= 3000 ? 'warn' : 'poor')
   return 'good'
 }
 
-function formatVitalValue(metric: string, value: number) {
+function formatVitalValue(metric: string, value: number): string {
   const m = String(metric || '').toUpperCase()
   const v = Number(value || 0)
-  if (m === 'CLS')
-    return v.toFixed(3)
-  if (v >= 1000)
-    return `${(v / 1000).toFixed(2)}s`
+  if (m === 'CLS') return v.toFixed(3)
+  if (v >= 1000) return `${(v / 1000).toFixed(2)}s`
   return `${Math.round(v)}ms`
 }
 
-function selectRange(next: string) {
+function selectRange(next: string): void {
   rangeKey.set(next)
   void fetchOverview()
 }
 
-async function fetchOverview(quiet = false) {
+async function fetchOverview(quiet = false): Promise<void> {
   if (!quiet)
     refreshing.set(true)
   errorMessage.set('')
   try {
     const res = await fetch(`/__desktop/overview?range=${encodeURIComponent(rangeKey())}`)
-    const data = await res.json().catch(() => ({}))
+    const data = await res.json().catch(() => ({})) as {
+      connected?: boolean
+      url?: string
+      siteId?: string
+      siteName?: string
+      keyHint?: string
+      profiles?: ProfileSummary[]
+      activeProfileId?: string
+      error?: string
+      summarySupported?: boolean
+      summary?: DesktopSummary
+      usage?: UsageMeter[]
+      fetchedAt?: string
+    }
     connected.set(Boolean(data.connected))
     if (data.url) {
       hostUrl.set(data.url)
@@ -306,14 +422,10 @@ async function fetchOverview(quiet = false) {
       siteId.set(data.siteId)
       formSiteId.set(data.siteId)
     }
-    if (data.siteName)
-      siteName.set(data.siteName)
-    if (data.keyHint)
-      keyHint.set(data.keyHint)
-    if (Array.isArray(data.profiles))
-      profiles.set(data.profiles)
-    if (data.activeProfileId !== undefined)
-      activeProfileId.set(data.activeProfileId || '')
+    if (data.siteName) siteName.set(data.siteName)
+    if (data.keyHint) keyHint.set(data.keyHint)
+    if (Array.isArray(data.profiles)) profiles.set(data.profiles)
+    if (data.activeProfileId !== undefined) activeProfileId.set(data.activeProfileId || '')
 
     if (!data.connected) {
       usage.set([])
@@ -343,7 +455,28 @@ async function fetchOverview(quiet = false) {
   }
 }
 
-async function saveManualConfig() {
+const connectPoll = useInterval(async () => {
+  const flow = connectFlow()
+  if (!flow) {
+    connectPoll.pause()
+    return
+  }
+  const pollRes = await fetch(`/__desktop/connect/poll?code=${encodeURIComponent(flow.code)}&url=${encodeURIComponent(flow.host)}`)
+  const pollData = await pollRes.json().catch(() => ({})) as { status?: string }
+  if (pollData.status === 'approved') {
+    connectPoll.pause()
+    connectFlow.set(null)
+    activeTab.set('overview')
+    await fetchOverview()
+  }
+  else if (pollData.status === 'expired') {
+    connectPoll.pause()
+    connectFlow.set(null)
+    configError.set('Connection code expired. Try again.')
+  }
+}, 2000, { immediate: false })
+
+async function saveManualConfig(): Promise<void> {
   configError.set('')
   savingConfig.set(true)
   try {
@@ -352,13 +485,13 @@ async function saveManualConfig() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ url: formUrl(), siteId: formSiteId(), readKey: formKey() }),
     })
-    const data = await res.json().catch(() => ({}))
+    const data = await res.json().catch(() => ({})) as { error?: string }
     if (!res.ok) {
       configError.set(data.error || 'Could not save connection.')
       return
     }
     formKey.set('')
-    stopPolling()
+    connectPoll.pause()
     connectFlow.set(null)
     activeTab.set('overview')
     await fetchOverview()
@@ -368,8 +501,8 @@ async function saveManualConfig() {
   }
 }
 
-async function disconnectAccount() {
-  stopPolling()
+async function disconnectAccount(): Promise<void> {
+  connectPoll.pause()
   connectFlow.set(null)
   await fetch('/__desktop/config', { method: 'DELETE' })
   connected.set(false)
@@ -377,57 +510,39 @@ async function disconnectAccount() {
   usage.set([])
 }
 
-function stopPolling() {
-  if (pollTimer) {
-    pollTimer.pause()
-    pollTimer = null
-  }
-}
-
-async function startBrowserConnect() {
+async function startBrowserConnect(): Promise<void> {
   configError.set('')
-  stopPolling()
+  connectPoll.pause()
   try {
     const res = await fetch('/__desktop/connect/start', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ url: formUrl() || 'https://analyticshq.org', app: 'AnalyticsHQ Desktop' }),
     })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok || !data.code) {
+    const data = await res.json().catch(() => ({})) as Partial<ConnectFlow> & { error?: string }
+    if (!res.ok || !data.code || !data.approveUrl) {
       configError.set(data.error || 'Could not start browser connect flow.')
       return
     }
-    connectFlow.set(data)
+    connectFlow.set({
+      code: data.code,
+      confirmCode: data.confirmCode,
+      approveUrl: data.approveUrl,
+      host: data.host || formUrl() || 'https://analyticshq.org',
+    })
     void openExternal(data.approveUrl)
-
-    pollTimer = useInterval(async () => {
-      const flow = connectFlow()
-      if (!flow) {
-        stopPolling()
-        return
-      }
-      const pollRes = await fetch(`/__desktop/connect/poll?code=${encodeURIComponent(flow.code)}&url=${encodeURIComponent(flow.host)}`)
-      const pollData = await pollRes.json().catch(() => ({}))
-      if (pollData.status === 'approved') {
-        stopPolling()
-        connectFlow.set(null)
-        activeTab.set('overview')
-        await fetchOverview()
-      }
-      else if (pollData.status === 'expired') {
-        stopPolling()
-        connectFlow.set(null)
-        configError.set('Connection code expired. Try again.')
-      }
-    }, 2000)
+    connectPoll.resume()
   }
   catch (err) {
     configError.set(err instanceof Error ? err.message : 'Failed to start connect flow.')
   }
 }
 
-useEventListener('keydown', (event) => {
+function readInput(e: Event): string {
+  return (e.target as HTMLInputElement).value
+}
+
+useEventListener('keydown', (event: KeyboardEvent) => {
   if ((event.metaKey || event.ctrlKey) && event.key === ',') {
     event.preventDefault()
     openSettings()
@@ -436,7 +551,11 @@ useEventListener('keydown', (event) => {
     event.preventDefault()
     void fetchOverview()
   }
-  else if ((event.metaKey || event.ctrlKey) && ['1', '2', '3', '4'].includes(event.key)) {
+  else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault()
+    switcherOpen.set(!switcherOpen())
+  }
+  else if ((event.metaKey || event.ctrlKey) && ['1', '2', '3', '4', '5'].includes(event.key)) {
     event.preventDefault()
     const item = NAV_ITEMS[Number(event.key) - 1]
     if (item)
@@ -504,15 +623,10 @@ onMount(() => {
 })
 
 onDestroy(() => {
-  stopPolling()
-  if (stopDeepLink)
-    stopDeepLink()
-  if (stopSettingsSync)
-    stopSettingsSync()
-  if (stopSystemAppearance)
-    stopSystemAppearance()
-  if (toastTimer)
-    toastTimer.stop()
+  connectPoll.pause()
+  if (stopDeepLink) stopDeepLink()
+  if (stopSettingsSync) stopSettingsSync()
+  if (stopSystemAppearance) stopSystemAppearance()
 })
 </script>
 
@@ -520,30 +634,31 @@ onDestroy(() => {
 <!DOCTYPE html>
 <html lang="en">
   <head>
-    <meta name="stx-layout-group" content="desktop-index">
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>AnalyticsHQ</title>
+    <link rel="stylesheet" href="/__desktop/vendor/desktop.css">
+    <link rel="stylesheet" href="/__desktop/vendor/ts-maps.css">
   </head>
   <body class="antialiased">
-    <div :class="themeClass()" data-hq-theme class="h-screen flex flex-col hq-shell">
-      <header class="hq-titlebar flex items-center justify-between shrink-0 gap-3" data-window-drag>
-        <div class="flex items-center gap-2.5 min-w-0">
-          <div class="h-6 w-6 rounded-md flex items-center justify-center [background:var(--accent-soft)] [color:var(--accent-fg)]" >
+    <div :class="themeClass()" data-hq-theme class="flex flex-col h-screen hq-shell">
+      <header class="flex gap-3 items-center justify-between shrink-0 hq-titlebar" data-window-drag>
+        <div class="flex gap-2.5 items-center min-w-0">
+          <div class="flex items-center justify-center h-6 w-6 rounded-md hq-accent-badge">
             <span class="inline-block h-3.5 w-3.5 i-hugeicons-analytics-02" aria-hidden="true"></span>
           </div>
           <span class="font-semibold text-[13px] tracking-tight">AnalyticsHQ</span>
           @if(connected())
-            <span class="text-[11px] px-2 py-0.5 rounded-full font-medium ahq-pill-ok flex items-center gap-1.5 mono-num">
-              <span class="h-1.5 w-1.5 rounded-full animate-pulse [background:var(--ok)]" ></span>
+            <span class="flex gap-1.5 items-center px-2 py-0.5 font-medium text-[11px] rounded-full ahq-pill-ok mono-num">
+              <span class="h-1.5 w-1.5 rounded-full animate-pulse hq-ok-dot"></span>
               {{ formatNum(summary().realtimeVisitors) }} live
             </span>
           @endif
         </div>
 
-        <div class="flex items-center gap-2 shrink-0">
+        <div class="flex gap-2 items-center shrink-0">
           @if(updateStatus().state === 'available' || updateStatus().state === 'installed')
-            <button type="button" class="hq-accent-btn h-7 px-2.5 rounded-md text-[11px] font-medium flex items-center gap-1.5" @click="updateStatus().state === 'installed' ? relaunchApp() : openSettings('updates')">
+            <button type="button" class="flex gap-1.5 items-center px-2.5 h-7 font-medium text-[11px] rounded-md hq-accent-btn" @click="updateStatus().state === 'installed' ? relaunchApp() : openSettings('updates')">
               <span class="inline-block h-3.5 w-3.5 i-hugeicons-download-04" aria-hidden="true"></span>
               <span>{{ updateStatus().state === 'installed' ? 'Restart to Update' : ('Update ' + (updateStatus().version || 'Ready')) }}</span>
             </button>
@@ -553,24 +668,24 @@ onDestroy(() => {
               @foreach(RANGES as r)
                 <button
                   type="button"
-                  class="px-2 h-6 rounded-md text-[11px] font-medium mono-num"
+                  class="px-2 h-6 font-medium text-[11px] rounded-md mono-num"
                   :class="rangeKey() === r.id ? 'hq-accent-btn' : 'hq-fg-2'"
                   @click="selectRange(r.id)"
                 >{{ r.label }}</button>
               @endforeach
             </div>
           @endif
-          <button type="button" class="hq-ghost-btn h-7 px-2.5 rounded-md text-xs flex items-center gap-1.5" :title="'Refresh (' + MOD + '+R)'" :disabled="refreshing()" @click="fetchOverview()">
+          <button type="button" class="flex gap-1.5 items-center px-2.5 h-7 text-xs rounded-md hq-ghost-btn" :title="'Refresh (' + MOD + '+R)'" :disabled="refreshing()" :aria-busy="refreshing()" @click="fetchOverview()">
             <span class="inline-block h-3.5 w-3.5 i-hugeicons-refresh" :class="refreshing() ? 'animate-spin' : ''" aria-hidden="true"></span>
             <span>Refresh</span>
           </button>
-          <button type="button" class="hq-ghost-btn h-7 w-7 rounded-md flex items-center justify-center" :title="'Settings (' + MOD + ',)'" @click="openSettings()">
+          <button type="button" class="flex items-center justify-center h-7 w-7 rounded-md hq-ghost-btn" :title="'Settings (' + MOD + ',)'" aria-label="Settings" @click="openSettings()">
             <span class="inline-block h-3.5 w-3.5 i-hugeicons-settings-01" aria-hidden="true"></span>
           </button>
-          <button type="button" class="hq-ghost-btn h-7 w-7 rounded-md flex items-center justify-center" title="Toggle appearance" @click="toggleTheme()">
+          <button type="button" class="flex items-center justify-center h-7 w-7 rounded-md hq-ghost-btn" title="Toggle appearance" aria-label="Toggle appearance" @click="toggleTheme()">
             <span :class="theme() === 'dark' ? 'i-hugeicons-sun-03' : 'i-hugeicons-moon-02'" class="inline-block h-3.5 w-3.5" aria-hidden="true"></span>
           </button>
-          <button type="button" class="hq-ghost-btn h-7 px-2.5 rounded-md text-xs flex items-center gap-1.5" @click="openExternal(hostUrl() + '/dashboard?site=' + encodeURIComponent(siteId()))">
+          <button type="button" class="flex gap-1.5 items-center px-2.5 h-7 text-xs rounded-md hq-ghost-btn" @click="openExternal(hostUrl() + '/dashboard?site=' + encodeURIComponent(siteId()))">
             <span class="inline-block h-3.5 w-3.5 i-hugeicons-link-square-02" aria-hidden="true"></span>
             <span>Web</span>
           </button>
@@ -578,12 +693,12 @@ onDestroy(() => {
       </header>
 
       <div class="flex flex-1 min-h-0">
-        <aside class="hq-sidebar w-56 shrink-0 flex flex-col justify-between p-3">
+        <aside class="flex flex-col justify-between shrink-0 p-3 w-56 hq-sidebar">
           <nav class="space-y-1" aria-label="AnalyticsHQ sections">
             @foreach(NAV_ITEMS as item)
               <button
                 type="button"
-                class="w-full flex items-center gap-2.5 px-2.5 py-2 text-[13px] hq-nav-item"
+                class="flex gap-2.5 items-center px-2.5 py-2 w-full text-[13px] hq-nav-item"
                 :class="activeTab() === item.id ? 'hq-nav-active' : ''"
                 @click="activeTab.set(item.id)"
               >
@@ -593,126 +708,136 @@ onDestroy(() => {
             @endforeach
           </nav>
 
-          <div class="space-y-2 pt-3 border-t hq-line">
-            <button type="button" class="w-full flex items-center justify-between px-2.5 py-1.5 text-[12px] hq-nav-item" @click="openSettings()">
-              <span class="flex items-center gap-2">
+          <div class="pt-3 space-y-2 border-t hq-line">
+            <button type="button" class="flex items-center justify-between px-2.5 py-1.5 w-full text-[12px] hq-nav-item" @click="openSettings()">
+              <span class="flex gap-2 items-center">
                 <span class="inline-block h-3.5 w-3.5 i-hugeicons-settings-01" aria-hidden="true"></span>
-                <span>Settings…</span>
+                <span>Settings...</span>
               </span>
-              <span class="mono-num text-[10px] hq-fg-3">{{ MOD }},</span>
+              <span class="text-[10px] hq-fg-3 mono-num">{{ MOD }},</span>
             </button>
             <div class="relative">
-              <button type="button" class="w-full text-left hq-surface rounded-lg p-2.5 text-[11px] space-y-1 hover:border-[var(--line-strong)] transition-colors" @click="switcherOpen.set(!switcherOpen())">
-              <div class="flex items-center justify-between gap-2">
-                <span class="font-medium truncate">{{ siteName() || 'No Site' }}</span>
-                <span class="flex items-center gap-1.5 shrink-0">
-                  <span class="h-2 w-2 rounded-full" :style="connected() ? 'background: var(--ok)' : 'background: var(--fg-3)'"></span>
-                  <span class="inline-block h-3 w-3 hq-fg-3 i-hugeicons-arrow-up-down" aria-hidden="true"></span>
-                </span>
-              </div>
-              <div class="hq-fg-3 truncate mono-num">{{ connected() ? keyHint() : 'Not connected' }}</div>
-            </button>
-            @if(switcherOpen())
-              <div class="absolute bottom-full left-0 right-0 mb-1.5 z-40 hq-surface rounded-xl p-1.5 space-y-1 [box-shadow:0_12px_32px_-12px_rgba(0,0,0,0.4)]" >
-                <div class="px-2 py-1 text-[10px] uppercase font-semibold hq-fg-3">Sites</div>
-                @foreach(profiles() as p)
-                  <button type="button" class="w-full text-left px-2 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 hover:bg-black/5 dark:hover:bg-white/5" :class="activeProfileId() === p.id ? 'hq-nav-active' : ''" @click="switchProfile(p.id)">
-                    <span class="truncate font-medium">{{ p.name }}</span>
-                    <span class="text-[10px] uppercase hq-fg-3 shrink-0">{{ p.source }}</span>
+              <button type="button" class="p-2.5 space-y-1 w-full text-[11px] text-left rounded-lg hover:border-[var(--line-strong)] transition-colors hq-surface" @click="switcherOpen.set(!switcherOpen())">
+                <div class="flex gap-2 items-center justify-between">
+                  <span class="font-medium truncate">{{ siteName() || 'No Site' }}</span>
+                  <span class="flex gap-1.5 items-center shrink-0">
+                    <span class="h-2 w-2 rounded-full" :class="connected() ? 'hq-ok-dot' : 'hq-muted-dot'"></span>
+                    <span class="inline-block h-3 w-3 hq-fg-3 i-hugeicons-arrow-up-down" aria-hidden="true"></span>
+                  </span>
+                </div>
+                <div class="truncate hq-fg-3 mono-num">{{ connected() ? keyHint() : 'Not connected' }}</div>
+              </button>
+              @if(switcherOpen())
+                <div class="absolute bottom-full left-0 right-0 z-40 mb-1.5 p-1.5 space-y-1 rounded-xl hq-popover-shadow hq-surface">
+                  <div class="px-2 py-1 font-semibold text-[10px] uppercase hq-fg-3">Sites ({{ MOD }}K)</div>
+                  @foreach(profiles() as p)
+                    <button type="button" class="flex gap-2 items-center justify-between px-2 py-1.5 w-full text-left text-xs hover:bg-black/5 dark:hover:bg-white/5 rounded-lg" :class="activeProfileId() === p.id ? 'hq-nav-active' : ''" @click="switchProfile(p.id)">
+                      <span class="font-medium truncate">{{ p.name }}</span>
+                      <span class="shrink-0 text-[10px] uppercase hq-fg-3">{{ p.source }}</span>
+                    </button>
+                  @endforeach
+                  <button type="button" class="flex gap-1.5 items-center mt-1 pt-2 px-2 py-1.5 w-full text-left text-xs hover:bg-black/5 dark:hover:bg-white/5 border-t rounded-lg hq-fg-2 hq-line" @click="switcherOpen.set(false); activeTab.set('settings')">
+                    <span class="inline-block h-3.5 w-3.5 i-hugeicons-add-01" aria-hidden="true"></span>
+                    <span>Connect site</span>
                   </button>
-                @endforeach
-                <button type="button" class="w-full text-left px-2 py-1.5 rounded-lg text-xs hq-fg-2 hover:bg-black/5 dark:hover:bg-white/5 flex items-center gap-1.5 border-t hq-line mt-1 pt-2" @click="switcherOpen.set(false); activeTab.set('settings')">
-                  <span class="inline-block h-3.5 w-3.5 i-hugeicons-add-01" aria-hidden="true"></span>
-                  <span>Connect site</span>
-                </button>
-              </div>
+                </div>
               @endif
             </div>
           </div>
         </aside>
 
-        <main class="flex-1 overflow-y-auto min-w-0 p-6 space-y-6">
+        <main class="overflow-y-auto flex-1 p-6 space-y-6 min-w-0">
           @if(errorMessage())
-            <div class="rounded-xl p-3.5 text-xs flex items-center justify-between gap-3 ahq-pill-danger" role="alert">
+            <div class="flex gap-3 items-center justify-between p-3.5 text-xs rounded-xl ahq-pill-danger" role="alert">
               <span>{{ errorMessage() }}</span>
-              <button type="button" class="underline font-medium shrink-0" @click="activeTab.set('settings')">Settings</button>
+              <button type="button" class="shrink-0 font-medium underline" @click="activeTab.set('settings')">Settings</button>
             </div>
           @endif
 
           @if(connected() && !summarySupported() && activeTab() !== 'settings')
-            <div class="rounded-xl p-3.5 text-xs flex items-center justify-between gap-3 [background:var(--accent-soft)] [color:var(--accent-fg)]" >
+            <div class="flex gap-3 items-center justify-between p-3.5 text-xs rounded-xl hq-accent-badge">
               <span>Connected to {{ hostUrl() }}. Deploy the latest AnalyticsHQ release to enable /api/v1/sites/{siteId}/summary charts; monthly usage meters are live in Usage & Connect.</span>
             </div>
           @endif
 
           @if(loading())
-            <div class="grid grid-cols-2 lg:grid-cols-5 gap-4">
-              <div class="hq-surface rounded-xl h-24 animate-pulse"></div>
-              <div class="hq-surface rounded-xl h-24 animate-pulse"></div>
-              <div class="hq-surface rounded-xl h-24 animate-pulse"></div>
-              <div class="hq-surface rounded-xl h-24 animate-pulse"></div>
-              <div class="hq-surface rounded-xl h-24 animate-pulse"></div>
+            <div class="grid gap-4 grid-cols-2 lg:grid-cols-5">
+              <div class="h-24 rounded-xl animate-pulse hq-surface"></div>
+              <div class="h-24 rounded-xl animate-pulse hq-surface"></div>
+              <div class="h-24 rounded-xl animate-pulse hq-surface"></div>
+              <div class="h-24 rounded-xl animate-pulse hq-surface"></div>
+              <div class="h-24 rounded-xl animate-pulse hq-surface"></div>
             </div>
           @elseif(!connected() && activeTab() !== 'settings')
-            <section class="max-w-xl mx-auto mt-10 hq-surface rounded-2xl p-8 text-center space-y-5">
-              <div class="h-12 w-12 rounded-2xl mx-auto flex items-center justify-center [background:var(--accent-soft)] [color:var(--accent-fg)]" >
+            <section class="mt-10 mx-auto p-8 space-y-5 max-w-xl text-center rounded-2xl hq-surface">
+              <div class="flex items-center justify-center mx-auto h-12 w-12 rounded-2xl hq-accent-badge">
                 <span class="inline-block h-6 w-6 i-hugeicons-analytics-02" aria-hidden="true"></span>
               </div>
               <div class="space-y-2">
-                <h1 class="text-xl font-semibold tracking-tight">Connect AnalyticsHQ</h1>
-                <p class="text-sm hq-fg-2 leading-relaxed">Watch live visitors, pageview trends, top referrers, device breakdowns, and Core Web Vitals for your site without cookie banners or bloat.</p>
+                <h1 class="font-semibold text-xl tracking-tight">Connect AnalyticsHQ</h1>
+                <p class="leading-relaxed text-sm hq-fg-2">Watch live visitors, interactive offline world maps, pageview trends, top referrers, and Core Web Vitals without cookie banners or bloat.</p>
               </div>
-              <div class="flex items-center justify-center gap-3 pt-1">
-                <button type="button" class="hq-accent-btn h-9 px-4 rounded-lg text-sm font-medium flex items-center gap-2" @click="activeTab.set('settings'); startBrowserConnect()">
+              <div class="flex gap-3 items-center justify-center pt-1">
+                <button type="button" class="flex gap-2 items-center px-4 h-9 font-medium text-sm rounded-lg hq-accent-btn" @click="activeTab.set('settings'); startBrowserConnect()">
                   <span class="inline-block h-4 w-4 i-hugeicons-link-04" aria-hidden="true"></span>
                   <span>Connect in Browser</span>
                 </button>
-                <button type="button" class="hq-ghost-btn h-9 px-4 rounded-lg text-sm font-medium" @click="activeTab.set('settings')">
+                <button type="button" class="px-4 h-9 font-medium text-sm rounded-lg hq-ghost-btn" @click="activeTab.set('settings')">
                   Enter Site ID & Key
                 </button>
               </div>
             </section>
           @elseif(activeTab() === 'overview')
-            <section class="grid grid-cols-2 lg:grid-cols-5 gap-4">
-              <article class="hq-surface rounded-xl p-4 space-y-1.5">
-                <div class="text-xs hq-fg-2">Pageviews</div>
-                <div class="text-2xl font-semibold mono-num tracking-tight">{{ formatNum(summary().pageviews) }}</div>
+            <section class="grid gap-4 grid-cols-2 lg:grid-cols-5">
+              <article class="p-4 space-y-1.5 rounded-xl hq-surface">
+                <div class="flex items-center justify-between text-xs hq-fg-2">
+                  <span>Pageviews</span>
+                  @if(formatDeltaBadge(summary().pageviews, summary().previous?.pageviews))
+                    <span class="px-1.5 py-0.5 font-semibold text-[10px] rounded-full ahq-pill-ok mono-num">{{ formatDeltaBadge(summary().pageviews, summary().previous?.pageviews) }}</span>
+                  @endif
+                </div>
+                <div class="font-semibold text-2xl tracking-tight mono-num">{{ formatNum(summary().pageviews) }}</div>
                 <div class="text-[11px] hq-fg-3">Window: {{ rangeKey() }}</div>
               </article>
 
-              <article class="hq-surface rounded-xl p-4 space-y-1.5">
-                <div class="text-xs hq-fg-2">Unique Visitors</div>
-                <div class="text-2xl font-semibold mono-num tracking-tight">{{ formatNum(summary().visitors) }}</div>
+              <article class="p-4 space-y-1.5 rounded-xl hq-surface">
+                <div class="flex items-center justify-between text-xs hq-fg-2">
+                  <span>Unique Visitors</span>
+                  @if(formatDeltaBadge(summary().visitors, summary().previous?.visitors))
+                    <span class="px-1.5 py-0.5 font-semibold text-[10px] rounded-full ahq-pill-ok mono-num">{{ formatDeltaBadge(summary().visitors, summary().previous?.visitors) }}</span>
+                  @endif
+                </div>
+                <div class="font-semibold text-2xl tracking-tight mono-num">{{ formatNum(summary().visitors) }}</div>
                 <div class="text-[11px] hq-fg-3">{{ formatNum(summary().realtimeVisitors) }} active now</div>
               </article>
 
-              <article class="hq-surface rounded-xl p-4 space-y-1.5">
+              <article class="p-4 space-y-1.5 rounded-xl hq-surface">
                 <div class="text-xs hq-fg-2">Sessions</div>
-                <div class="text-2xl font-semibold mono-num tracking-tight">{{ formatNum(summary().sessions) }}</div>
+                <div class="font-semibold text-2xl tracking-tight mono-num">{{ formatNum(summary().sessions) }}</div>
                 <div class="text-[11px] hq-fg-3">Cookieless visits</div>
               </article>
 
-              <article class="hq-surface rounded-xl p-4 space-y-1.5">
+              <article class="p-4 space-y-1.5 rounded-xl hq-surface">
                 <div class="text-xs hq-fg-2">Bounce Rate</div>
-                <div class="text-2xl font-semibold mono-num tracking-tight">{{ summary().bounceRate }}%</div>
+                <div class="font-semibold text-2xl tracking-tight mono-num">{{ summary().bounceRate }}%</div>
                 <div class="text-[11px] hq-fg-3">Single-page sessions</div>
               </article>
 
-              <article class="hq-surface rounded-xl p-4 space-y-1.5">
+              <article class="p-4 space-y-1.5 rounded-xl hq-surface">
                 <div class="text-xs hq-fg-2">Avg Duration</div>
-                <div class="text-2xl font-semibold mono-num tracking-tight">{{ formatDuration(summary().avgDurationSeconds) }}</div>
+                <div class="font-semibold text-2xl tracking-tight mono-num">{{ formatDuration(summary().avgDurationSeconds) }}</div>
                 <div class="text-[11px] hq-fg-3">Time on site</div>
               </article>
             </section>
 
-            <section class="hq-surface rounded-2xl p-5 space-y-4">
+            <section class="p-5 space-y-4 rounded-2xl hq-surface">
               <div class="flex items-center justify-between">
                 <div>
-                  <h2 class="text-sm font-semibold">Traffic Trend</h2>
+                  <h2 class="font-semibold text-sm">Traffic Trend</h2>
                   @if(hoveredPoint())
-                    <p class="text-[11px] mono-num mt-0.5 [color:var(--accent-fg)]" >{{ hoveredPoint()?.bucket }} · {{ formatNum(hoveredPoint()?.pageviews) }} pageviews · {{ formatNum(hoveredPoint()?.visitors) }} visitors</p>
+                    <p class="mt-0.5 text-[11px] hq-accent-text mono-num">{{ hoveredPoint()!.bucket }} · {{ formatNum(hoveredPoint()!.pageviews) }} pageviews · {{ formatNum(hoveredPoint()!.visitors) }} visitors</p>
                   @else
-                    <p class="text-[11px] hq-fg-3">Pageviews over the selected {{ rangeKey() }} window (peak {{ formatNum(peakSeries()) }} per bucket).</p>
+                    <p class="text-[11px] hq-fg-3">Pageviews & visitors over {{ rangeKey() }} (peak {{ formatNum(peakSeries()) }} per bucket).</p>
                   @endif
                 </div>
                 <span class="text-[11px] hq-fg-3 mono-num">{{ fetchedAt() ? ('Updated ' + formatRelative(fetchedAt())) : '' }}</span>
@@ -720,29 +845,30 @@ onDestroy(() => {
 
               @if(seriesPath())
                 <div class="pt-1">
-                  <svg viewBox="0 0 680 156" class="w-full h-44 overflow-visible" aria-label="Traffic curve" @mouseleave="hoveredPoint.set(null)">
+                  <svg viewBox="0 0 680 156" class="overflow-visible h-44 w-full" role="img" aria-label="Traffic curve" @mouseleave="hoveredPoint.set(null)">
                     <path :d="seriesArea()" fill="var(--accent-soft)" />
                     <path :d="seriesPath()" fill="none" stroke="var(--accent)" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" />
+                    <path :d="visitorsPath()" fill="none" stroke="var(--ok)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
                     @foreach(seriesPoints() as pt)
                       <circle :cx="pt.x" :cy="pt.y" r="6" fill="transparent" class="cursor-pointer" @mouseenter="hoveredPoint.set(pt)" />
                       <circle :cx="pt.x" :cy="pt.y" r="3" fill="var(--accent)" />
                     @endforeach
                   </svg>
-                  <div class="flex justify-between text-[10px] hq-fg-3 mono-num mt-1">
+                  <div class="flex justify-between mt-1 text-[10px] hq-fg-3 mono-num">
                     <span>{{ summary().timeseries[0]?.bucket || '' }}</span>
-                    <span>{{ middleBucket() }}</span>
-                    <span>{{ lastBucket() }}</span>
+                    <span>{{ summary().timeseries[Math.floor(summary().timeseries.length / 2)]?.bucket || '' }}</span>
+                    <span>{{ summary().timeseries[summary().timeseries.length - 1]?.bucket || '' }}</span>
                   </div>
                 </div>
               @else
-                <div class="h-36 flex items-center justify-center text-xs hq-fg-3">Not enough traffic buckets yet to draw a curve for {{ rangeKey() }}.</div>
+                <div class="flex items-center justify-center h-36 text-xs hq-fg-3">Not enough traffic buckets yet to draw a curve for {{ rangeKey() }}.</div>
               @endif
             </section>
 
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-              <section class="hq-surface rounded-2xl p-5 space-y-3.5">
+            <div class="grid gap-5 grid-cols-1 lg:grid-cols-2">
+              <section class="p-5 space-y-3.5 rounded-2xl hq-surface">
                 <div class="flex items-center justify-between">
-                  <h2 class="text-sm font-semibold">Top Pages</h2>
+                  <h2 class="font-semibold text-sm">Top Pages</h2>
                   <span class="text-[11px] hq-fg-3">Views / Visitors</span>
                 </div>
                 @if((summary().topPages || []).length === 0)
@@ -751,11 +877,11 @@ onDestroy(() => {
                   <div class="space-y-2.5">
                     @foreach(summary().topPages as page)
                       <div class="space-y-1">
-                        <div class="flex items-center justify-between text-xs gap-2">
-                          <span class="mono-num truncate font-medium">{{ page.path }}</span>
-                          <span class="mono-num hq-fg-2 shrink-0">{{ formatNum(page.pageviews) }} <span class="hq-fg-3">/ {{ formatNum(page.visitors) }}</span></span>
+                        <div class="flex gap-2 items-center justify-between text-xs">
+                          <span class="font-medium truncate mono-num">{{ page.path }}</span>
+                          <span class="shrink-0 hq-fg-2 mono-num">{{ formatNum(page.pageviews) }} <span class="hq-fg-3">/ {{ formatNum(page.visitors) }}</span></span>
                         </div>
-                        <div class="h-1.5 rounded-full hq-surface-2 overflow-hidden">
+                        <div class="overflow-hidden h-1.5 rounded-full hq-surface-2">
                           <div class="h-full rounded-full" :style="'width:' + pctWidth(page.pageviews, maxPageviews()) + '; background: var(--accent)'"></div>
                         </div>
                       </div>
@@ -764,9 +890,9 @@ onDestroy(() => {
                 @endif
               </section>
 
-              <section class="hq-surface rounded-2xl p-5 space-y-3.5">
+              <section class="p-5 space-y-3.5 rounded-2xl hq-surface">
                 <div class="flex items-center justify-between">
-                  <h2 class="text-sm font-semibold">Top Sources</h2>
+                  <h2 class="font-semibold text-sm">Top Sources</h2>
                   <span class="text-[11px] hq-fg-3">Referrers</span>
                 </div>
                 @if((summary().referrers || []).length === 0)
@@ -775,11 +901,11 @@ onDestroy(() => {
                   <div class="space-y-2.5">
                     @foreach(summary().referrers as ref)
                       <div class="space-y-1">
-                        <div class="flex items-center justify-between text-xs gap-2">
-                          <span class="truncate font-medium">{{ ref.source }}</span>
-                          <span class="mono-num hq-fg-2 shrink-0">{{ formatNum(ref.pageviews) }}</span>
+                        <div class="flex gap-2 items-center justify-between text-xs">
+                          <span class="font-medium truncate">{{ ref.source }}</span>
+                          <span class="shrink-0 hq-fg-2 mono-num">{{ formatNum(ref.pageviews) }}</span>
                         </div>
-                        <div class="h-1.5 rounded-full hq-surface-2 overflow-hidden">
+                        <div class="overflow-hidden h-1.5 rounded-full hq-surface-2">
                           <div class="h-full rounded-full" :style="'width:' + pctWidth(ref.pageviews, maxReferrers()) + '; background: var(--accent)'"></div>
                         </div>
                       </div>
@@ -788,10 +914,97 @@ onDestroy(() => {
                 @endif
               </section>
             </div>
+          @elseif(activeTab() === 'realtime')
+            <section class="p-5 space-y-4 rounded-2xl hq-surface" data-desktop-map-root>
+              <div class="flex gap-3 items-center justify-between">
+                <div class="flex gap-3 items-center">
+                  <span class="px-3 py-1 font-semibold text-2xl rounded-xl ahq-pill-ok mono-num">{{ formatNum(summary().realtimeVisitors) }}</span>
+                  <div>
+                    <h2 class="font-semibold text-sm">Live Visitors Right Now</h2>
+                    <p class="text-[11px] hq-fg-3">Offline vector map powered by ts-maps. Zero third-party tile servers.</p>
+                  </div>
+                </div>
+                <div class="flex gap-1 items-center">
+                  <button type="button" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" data-map-region="world">World</button>
+                  <button type="button" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" data-map-region="na">Americas</button>
+                  <button type="button" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" data-map-region="eu">Europe</button>
+                  <button type="button" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" data-map-region="apac">APAC</button>
+                </div>
+              </div>
+              <div
+                class="hq-map-canvas"
+                data-desktop-map
+                :data-map-totals="mapTotalsJson()"
+                :data-map-names="mapNamesJson()"
+                :data-map-live="mapLiveJson()"
+                data-map-metric="active visitors"
+                role="region"
+                aria-label="Live visitor world map"
+              ></div>
+            </section>
+
+            <div class="grid gap-5 grid-cols-1 lg:grid-cols-2">
+              <section class="p-5 space-y-3 rounded-2xl hq-surface">
+                <h2 class="font-semibold text-sm">Active Pages</h2>
+                @if((summary().live?.topPages || []).length === 0)
+                  <div class="py-6 text-center text-xs hq-fg-3">Waiting for live pageviews...</div>
+                @else
+                  <div class="space-y-2">
+                    @foreach(summary().live!.topPages as lp)
+                      <div class="flex items-center justify-between py-1 text-xs">
+                        <span class="font-medium truncate mono-num">{{ lp.path }}</span>
+                        <span class="px-2 py-0.5 text-[11px] rounded-full ahq-pill-ok mono-num">{{ formatNum(lp.visitors) }}</span>
+                      </div>
+                    @endforeach
+                  </div>
+                @endif
+              </section>
+
+              <section class="p-5 space-y-3 rounded-2xl hq-surface">
+                <h2 class="font-semibold text-sm">Active Locations</h2>
+                @if((summary().live?.locations || []).length === 0)
+                  <div class="py-6 text-center text-xs hq-fg-3">Locations appear once visits clear the privacy floor.</div>
+                @else
+                  <div class="space-y-2">
+                    @foreach(summary().live!.locations as loc)
+                      <div class="flex items-center justify-between py-1 text-xs">
+                        <span class="font-medium truncate">{{ loc.label }}</span>
+                        <span class="hq-fg-2 mono-num">{{ formatNum(loc.visitors) }}</span>
+                      </div>
+                    @endforeach
+                  </div>
+                @endif
+              </section>
+            </div>
           @elseif(activeTab() === 'audience')
-            <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
-              <section class="hq-surface rounded-2xl p-5 space-y-4">
-                <h2 class="text-sm font-semibold">Devices</h2>
+            <section class="p-5 space-y-4 rounded-2xl hq-surface" data-desktop-map-root>
+              <div class="flex gap-3 items-center justify-between">
+                <div>
+                  <h2 class="font-semibold text-sm">Global Audience Choropleth</h2>
+                  <p class="text-[11px] hq-fg-3">{{ (summary().countries || []).length }} countries in {{ rangeKey() }} · Powered by offline ts-maps</p>
+                </div>
+                <div class="flex gap-1 items-center">
+                  <button type="button" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" data-map-region="world">World</button>
+                  <button type="button" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" data-map-region="na">North America</button>
+                  <button type="button" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" data-map-region="eu">Europe</button>
+                  <button type="button" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" data-map-region="apac">APAC</button>
+                </div>
+              </div>
+              <div
+                class="hq-map-canvas"
+                data-desktop-map
+                :data-map-totals="mapTotalsJson()"
+                :data-map-names="mapNamesJson()"
+                :data-map-live="mapLiveJson()"
+                data-map-metric="views"
+                role="region"
+                aria-label="Global audience choropleth map"
+              ></div>
+            </section>
+
+            <div class="grid gap-5 grid-cols-1 lg:grid-cols-3">
+              <section class="p-5 space-y-4 rounded-2xl hq-surface">
+                <h2 class="font-semibold text-sm">Devices</h2>
                 @if((summary().devices || []).length === 0)
                   <div class="py-8 text-center text-xs hq-fg-3">No device data yet.</div>
                 @else
@@ -799,10 +1012,10 @@ onDestroy(() => {
                     @foreach(summary().devices as d)
                       <div class="space-y-1">
                         <div class="flex justify-between text-xs">
-                          <span class="capitalize font-medium">{{ d.name }}</span>
-                          <span class="mono-num hq-fg-2">{{ formatNum(d.count) }} ({{ Math.round((d.count / totalDevices()) * 100) }}%)</span>
+                          <span class="capitalize font-medium">{{ d.name || d.device }}</span>
+                          <span class="hq-fg-2 mono-num">{{ formatNum(d.count) }} ({{ Math.round((d.count / totalDevices()) * 100) }}%)</span>
                         </div>
-                        <div class="h-1.5 rounded-full hq-surface-2 overflow-hidden">
+                        <div class="overflow-hidden h-1.5 rounded-full hq-surface-2">
                           <div class="h-full rounded-full" :style="'width:' + pctWidth(d.count, totalDevices()) + '; background: var(--accent)'"></div>
                         </div>
                       </div>
@@ -811,8 +1024,8 @@ onDestroy(() => {
                 @endif
               </section>
 
-              <section class="hq-surface rounded-2xl p-5 space-y-4">
-                <h2 class="text-sm font-semibold">Browsers</h2>
+              <section class="p-5 space-y-4 rounded-2xl hq-surface">
+                <h2 class="font-semibold text-sm">Browsers</h2>
                 @if((summary().browsers || []).length === 0)
                   <div class="py-8 text-center text-xs hq-fg-3">No browser data yet.</div>
                 @else
@@ -820,10 +1033,10 @@ onDestroy(() => {
                     @foreach(summary().browsers as b)
                       <div class="space-y-1">
                         <div class="flex justify-between text-xs">
-                          <span class="font-medium">{{ b.name }}</span>
-                          <span class="mono-num hq-fg-2">{{ formatNum(b.count) }}</span>
+                          <span class="font-medium">{{ b.name || b.browser }}</span>
+                          <span class="hq-fg-2 mono-num">{{ formatNum(b.count) }}</span>
                         </div>
-                        <div class="h-1.5 rounded-full hq-surface-2 overflow-hidden">
+                        <div class="overflow-hidden h-1.5 rounded-full hq-surface-2">
                           <div class="h-full rounded-full" :style="'width:' + pctWidth(b.count, maxBrowsers()) + '; background: var(--accent)'"></div>
                         </div>
                       </div>
@@ -832,19 +1045,19 @@ onDestroy(() => {
                 @endif
               </section>
 
-              <section class="hq-surface rounded-2xl p-5 space-y-4">
-                <h2 class="text-sm font-semibold">Top Countries</h2>
+              <section class="p-5 space-y-4 rounded-2xl hq-surface">
+                <h2 class="font-semibold text-sm">Top Countries</h2>
                 @if((summary().countries || []).length === 0)
                   <div class="py-8 text-center text-xs hq-fg-3">No geographic data yet.</div>
                 @else
                   <div class="space-y-3">
-                    @foreach(summary().countries as c)
+                    @foreach(summary().countries.slice(0, 12) as c)
                       <div class="space-y-1">
-                        <div class="flex justify-between text-xs">
-                          <span class="font-medium mono-num">{{ c.code }}</span>
-                          <span class="mono-num hq-fg-2">{{ formatNum(c.count) }}</span>
+                        <div class="flex gap-2 justify-between text-xs">
+                          <span class="font-medium truncate">{{ (c.flag ? c.flag + ' ' : '') + (c.name || c.code) }}</span>
+                          <span class="shrink-0 hq-fg-2 mono-num">{{ formatNum(c.count) }}</span>
                         </div>
-                        <div class="h-1.5 rounded-full hq-surface-2 overflow-hidden">
+                        <div class="overflow-hidden h-1.5 rounded-full hq-surface-2">
                           <div class="h-full rounded-full" :style="'width:' + pctWidth(c.count, maxCountries()) + '; background: var(--accent)'"></div>
                         </div>
                       </div>
@@ -856,26 +1069,26 @@ onDestroy(() => {
           @elseif(activeTab() === 'vitals')
             <section class="space-y-4">
               <div>
-                <h2 class="text-sm font-semibold">Core Web Vitals</h2>
-                <p class="text-xs hq-fg-2 mt-0.5">Real-user performance metrics captured across {{ siteName() || siteId() }} for {{ rangeKey() }}.</p>
+                <h2 class="font-semibold text-sm">Core Web Vitals (p75)</h2>
+                <p class="mt-0.5 text-xs hq-fg-2">Real-user 75th percentile performance metrics across {{ siteName() || siteId() }} for {{ rangeKey() }}.</p>
               </div>
               @if((summary().vitals || []).length === 0)
-                <div class="hq-surface rounded-2xl p-10 text-center space-y-2">
+                <div class="p-10 space-y-2 text-center rounded-2xl hq-surface">
                   <span class="inline-block h-7 w-7 hq-fg-3 i-hugeicons-dashboard-speed-01" aria-hidden="true"></span>
-                  <div class="text-sm font-medium">No Web Vitals samples yet</div>
+                  <div class="font-medium text-sm">No Web Vitals samples yet</div>
                   <div class="text-xs hq-fg-3">Core Web Vitals appear here automatically as real visitors load pages with the AnalyticsHQ script.</div>
                 </div>
               @else
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div class="grid gap-4 grid-cols-1 md:grid-cols-3">
                   @foreach(summary().vitals as vital)
-                    <article class="hq-surface rounded-2xl p-5 space-y-3">
+                    <article class="p-5 space-y-3 rounded-2xl hq-surface">
                       <div class="flex items-center justify-between">
-                        <span class="text-sm font-semibold mono-num">{{ vital.metric }}</span>
-                        <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase" :class="vitalRating(vital.metric, vital.value) === 'good' ? 'ahq-pill-ok' : (vitalRating(vital.metric, vital.value) === 'warn' ? 'ahq-pill-warn' : 'ahq-pill-danger')">
+                        <span class="font-semibold text-sm mono-num">{{ vital.metric }}</span>
+                        <span class="px-2 py-0.5 font-semibold text-[10px] uppercase rounded-full" :class="vitalRating(vital.metric, vital.value) === 'good' ? 'ahq-pill-ok' : (vitalRating(vital.metric, vital.value) === 'warn' ? 'ahq-pill-warn' : 'ahq-pill-danger')">
                           {{ vitalRating(vital.metric, vital.value) }}
                         </span>
                       </div>
-                      <div class="text-3xl font-semibold mono-num tracking-tight">{{ formatVitalValue(vital.metric, vital.value) }}</div>
+                      <div class="font-semibold text-3xl tracking-tight mono-num">{{ formatVitalValue(vital.metric, vital.value) }}</div>
                       <div class="text-[11px] hq-fg-3 mono-num">{{ formatNum(vital.samples) }} field samples</div>
                     </article>
                   @endforeach
@@ -883,93 +1096,93 @@ onDestroy(() => {
               @endif
             </section>
           @elseif(activeTab() === 'settings')
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-4xl">
-              <section class="hq-surface rounded-2xl p-6 space-y-4">
+            <div class="grid gap-6 grid-cols-1 lg:grid-cols-2 max-w-4xl">
+              <section class="p-6 space-y-4 rounded-2xl hq-surface">
                 <div>
-                  <h2 class="text-sm font-semibold">Site Connection</h2>
-                  <p class="text-xs hq-fg-2 mt-1">Your read key stays inside the local desktop agent with 0600 file permissions.</p>
+                  <h2 class="font-semibold text-sm">Site Connection</h2>
+                  <p class="mt-1 text-xs hq-fg-2">Your read key stays inside the local desktop agent with 0600 file permissions.</p>
                 </div>
 
                 @if(configError())
-                  <div class="rounded-lg p-3 text-xs ahq-pill-danger">{{ configError() }}</div>
+                  <div class="p-3 text-xs rounded-lg ahq-pill-danger" role="alert">{{ configError() }}</div>
                 @endif
 
                 @if(connectFlow())
-                  <div class="rounded-xl p-4 space-y-3 border hq-line hq-surface-2">
-                    <div class="text-xs font-medium">Approve in your browser and confirm this code:</div>
-                    <div class="text-2xl font-bold mono-num tracking-[0.25em] text-center py-2 rounded-lg hq-surface">{{ connectFlow()?.confirmCode || '' }}</div>
+                  <div class="p-4 space-y-3 border rounded-xl hq-line hq-surface-2">
+                    <div class="font-medium text-xs">Approve in your browser and confirm this code:</div>
+                    <div class="py-2 font-bold text-2xl text-center tracking-[0.25em] rounded-lg hq-surface mono-num">{{ connectFlow()!.confirmCode || connectFlow()!.code }}</div>
                     <div class="flex items-center justify-between text-[11px] hq-fg-3">
                       <span>Waiting for approval...</span>
-                      <button type="button" class="underline" @click="openExternal(connectFlow()?.approveUrl || '')">Re-open browser</button>
+                      <button type="button" class="underline" @click="openExternal(connectFlow()!.approveUrl)">Re-open browser</button>
                     </div>
                   </div>
                 @endif
 
                 <div class="space-y-3">
                   <div class="space-y-1">
-                    <label class="text-xs font-medium hq-fg-2">AnalyticsHQ URL</label>
-                    <input aria-label="Server URL" type="text" :value="formUrl()" @input="formUrl.set($event.target.value)" placeholder="https://analyticshq.org" class="hq-input w-full h-9 px-3 rounded-lg text-xs mono-num">
+                    <label for="desktop-host-url" class="font-medium text-xs hq-fg-2">AnalyticsHQ URL</label>
+                    <input id="desktop-host-url" type="text" :value="formUrl()" @input="formUrl.set(readInput($event))" placeholder="https://analyticshq.org" aria-label="AnalyticsHQ URL" class="px-3 h-9 w-full text-xs rounded-lg hq-input mono-num">
                   </div>
 
-                  <button type="button" class="hq-accent-btn w-full h-9 rounded-lg text-xs font-medium flex items-center justify-center gap-2" @click="startBrowserConnect()">
+                  <button type="button" class="flex gap-2 items-center justify-center h-9 w-full font-medium text-xs rounded-lg hq-accent-btn" @click="startBrowserConnect()">
                     <span class="inline-block h-4 w-4 i-hugeicons-link-04" aria-hidden="true"></span>
                     <span>Connect in Browser (Recommended)</span>
                   </button>
 
-                  <div class="pt-3 border-t hq-line space-y-2.5">
-                    <label class="text-xs font-medium hq-fg-2">Or enter Site ID & Read Key</label>
-                    <input aria-label="Site ID" type="text" :value="formSiteId()" @input="formSiteId.set($event.target.value)" placeholder="Site ID (e.g. 69c8bfbf9ceec19f6f41c06d)" class="hq-input w-full h-9 px-3 rounded-lg text-xs mono-num">
-                    <input aria-label="Read key" type="password" :value="formKey()" @input="formKey.set($event.target.value)" placeholder="Read key (ahq_...)" class="hq-input w-full h-9 px-3 rounded-lg text-xs mono-num">
-                    <div class="flex items-center gap-2">
-                      <button type="button" class="hq-ghost-btn flex-1 h-9 rounded-lg text-xs font-medium" :disabled="savingConfig()" @click="saveManualConfig()" :aria-busy="savingConfig()">
+                  <div class="pt-3 space-y-2.5 border-t hq-line">
+                    <label for="desktop-site-id" class="font-medium text-xs hq-fg-2">Or enter Site ID & Read Key</label>
+                    <input id="desktop-site-id" type="text" :value="formSiteId()" @input="formSiteId.set(readInput($event))" placeholder="Site ID (e.g. 69c8bfbf9ceec19f6f41c06d)" aria-label="Site ID" class="px-3 h-9 w-full text-xs rounded-lg hq-input mono-num">
+                    <input id="desktop-read-key" type="password" :value="formKey()" @input="formKey.set(readInput($event))" placeholder="Read key (ahq_...)" aria-label="Read key" class="px-3 h-9 w-full text-xs rounded-lg hq-input mono-num">
+                    <div class="flex gap-2 items-center">
+                      <button type="button" class="flex-1 h-9 font-medium text-xs rounded-lg hq-ghost-btn" :disabled="savingConfig()" :aria-busy="savingConfig()" @click="saveManualConfig()">
                         {{ savingConfig() ? 'Verifying...' : 'Verify & Save' }}
                       </button>
                       @if(connected())
-                        <button type="button" class="h-9 px-3 rounded-lg text-xs font-medium ahq-pill-danger" @click="disconnectAccount()">Disconnect</button>
+                        <button type="button" class="px-3 h-9 font-medium text-xs rounded-lg ahq-pill-danger" @click="disconnectAccount()">Disconnect</button>
                       @endif
                     </div>
                   </div>
                 </div>
               </section>
 
-              <section class="hq-surface rounded-2xl p-6 space-y-4">
+              <section class="p-6 space-y-4 rounded-2xl hq-surface">
                 <div>
-                  <h2 class="text-sm font-semibold">Account Usage</h2>
-                  <p class="text-xs hq-fg-2 mt-1">Monthly pageview meter across your AnalyticsHQ account.</p>
+                  <h2 class="font-semibold text-sm">Account Usage</h2>
+                  <p class="mt-1 text-xs hq-fg-2">Monthly pageview meter across your AnalyticsHQ account.</p>
                 </div>
                 @if(usage().length === 0)
                   <div class="py-8 text-center text-xs hq-fg-3">Connect AnalyticsHQ to inspect monthly pageview usage.</div>
                 @else
                   <div class="space-y-4">
                     @foreach(usage() as meter)
-                      <div class="p-4 rounded-xl hq-surface-2 space-y-2">
+                      <div class="p-4 space-y-2 rounded-xl hq-surface-2">
                         <div class="flex items-center justify-between text-xs">
-                          <span class="font-semibold capitalize">{{ meter.meter }}</span>
-                          <span class="mono-num font-medium">{{ formatNum(meter.used) }} / {{ meter.limit ? formatNum(meter.limit) : 'Unlimited' }}</span>
+                          <span class="capitalize font-semibold">{{ meter.meter || meter.label }}</span>
+                          <span class="font-medium mono-num">{{ formatNum(meter.used) }} / {{ meter.limit ? formatNum(meter.limit) : 'Unlimited' }}</span>
                         </div>
                         <div class="flex items-center justify-between text-[11px] hq-fg-3">
                           <span>Period: {{ meter.period || 'month' }}</span>
-                          <span class="uppercase font-medium">{{ meter.state || 'ok' }}</span>
+                          <span class="font-medium uppercase">{{ meter.state || 'ok' }}</span>
                         </div>
                       </div>
                     @endforeach
                   </div>
                 @endif
                 @if(trackingSnippet())
-                  <div class="pt-4 border-t hq-line space-y-2">
+                  <div class="pt-4 space-y-2 border-t hq-line">
                     <div class="flex items-center justify-between text-xs">
                       <span class="font-semibold">Tracking Script</span>
-                      <button type="button" class="text-[11px] font-medium flex items-center gap-1 [color:var(--accent-fg)]"  @click="copyWithToast(trackingSnippet(), 'tracking snippet')">
+                      <button type="button" class="flex gap-1 items-center font-medium text-[11px] hq-accent-text" @click="copyWithToast(trackingSnippet(), 'tracking snippet')">
                         <span class="inline-block h-3.5 w-3.5 i-hugeicons-copy-01" aria-hidden="true"></span>
                         <span>Copy Snippet</span>
                       </button>
                     </div>
-                    <pre class="p-3 rounded-xl hq-surface-2 mono-num text-[11px] overflow-x-auto">{{ trackingSnippet() }}</pre>
+                    <pre class="overflow-x-auto p-3 text-[11px] rounded-xl hq-surface-2 mono-num">{{ trackingSnippet() }}</pre>
                   </div>
                 @endif
               </section>
 
-              <section class="lg:col-span-2 hq-surface rounded-2xl p-5">
+              <section class="lg:col-span-2 p-5 rounded-2xl hq-surface">
                 <SettingsGroup header="Software Update" footer="Signed with Ed25519 and verified against your Developer ID before replacing the installed bundle.">
                   <SettingsUpdateRow
                     appName="AnalyticsHQ"
@@ -985,8 +1198,9 @@ onDestroy(() => {
         </main>
       </div>
       @if(toastText())
-        <div class="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-lg text-xs font-medium hq-surface [box-shadow:0_12px_32px_-12px_rgba(0,0,0,0.4)]" >{{ toastText() }}</div>
+        <div class="bottom-4 fixed right-4 z-50 px-3.5 py-2 font-medium text-xs rounded-lg hq-popover-shadow hq-surface" role="status" aria-live="polite">{{ toastText() }}</div>
       @endif
     </div>
+    <script type="module" src="/__desktop/vendor/desktop-map.js" defer></script>
   </body>
 </html>

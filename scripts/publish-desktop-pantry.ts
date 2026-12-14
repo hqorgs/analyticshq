@@ -79,8 +79,8 @@ async function main() {
 
     const filename = `${domain.replace(/\//g, '-')}-${version}.tar.gz`
     const tarball = join(stage, filename)
-    // Pipe tar -> gzip -9 for maximum deterministic compression with zero AppleDouble files
-    execFileSync('sh', ['-c', `COPYFILE_DISABLE=1 tar -cf - -C "$1" . | gzip -9 > "$2"`, '--', prefix, tarball], {
+    // Pipe tar -> gzip -9 with pipefail so tar errors never upload a truncated archive.
+    execFileSync('bash', ['-o', 'pipefail', '-c', `COPYFILE_DISABLE=1 tar -cf - -C "$1" . | gzip -9 > "$2"`, '--', prefix, tarball], {
       stdio: 'inherit',
     })
 
@@ -101,7 +101,12 @@ async function main() {
         sha256,
       }),
     })
-    const initiated = await initRes.json().catch(() => ({})) as { uploadId?: string, uploadUrl?: string, uploadHeaders?: Record<string, string>, error?: string }
+    const initiated = await initRes.json().catch(() => ({})) as {
+      uploadId?: string
+      uploadUrl?: string
+      uploadHeaders?: Record<string, unknown>
+      error?: string
+    }
     if (!initRes.ok || !initiated.uploadId || !initiated.uploadUrl)
       throw new Error(`Initiate failed (HTTP ${initRes.status}): ${initiated.error || JSON.stringify(initiated)}`)
 
@@ -122,11 +127,17 @@ async function main() {
         headers: { ...auth, 'Content-Type': 'application/json' },
         body: JSON.stringify({ uploadId: initiated.uploadId }),
       }).catch(() => null)
-      const body = compRes ? await compRes.json().catch(() => ({})) as { success?: boolean, error?: string, scan?: { verdict?: string, artifactSha256?: string } } : null
+      const body = compRes
+        ? await compRes.json().catch(() => ({})) as {
+          success?: boolean
+          error?: string
+          scan?: { verdict?: string, artifactSha256?: string }
+        }
+        : null
       if (compRes?.ok && body?.success) {
         if (body.scan?.verdict !== 'clean' || body.scan?.artifactSha256 !== sha256)
           throw new Error(`Invalid scan attestation: ${JSON.stringify(body.scan)}`)
-        console.log(`[pantry-release] Published ${domain}@${version} (${target}) — scan verdict: ${body.scan.verdict}`)
+        console.log(`[pantry-release] Published ${domain}@${version} (${target}) - scan verdict: ${body.scan.verdict}`)
         return
       }
       if (compRes && compRes.status === 422)

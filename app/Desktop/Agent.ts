@@ -1,13 +1,17 @@
 import type { WebviewAgentModule } from '@stacksjs/desktop-build'
 import type { DeepLinkIntent } from './profiles'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import process from 'node:process'
 import { createProfileManager, maskKey, normalizeHost, parseDeepLink } from './profiles'
 
-interface ApiBody extends Record<string, unknown> {
-  error?: string
-  project?: { id?: string, name?: string }
-  site?: { name?: string }
-  meters?: unknown[]
+const VENDOR_MIME: Record<string, string> = {
+  'ts-maps.js': 'application/javascript; charset=utf-8',
+  'ts-maps.css': 'text/css; charset=utf-8',
+  'world-countries.geojson': 'application/geo+json; charset=utf-8',
+  'ahq-map.js': 'application/javascript; charset=utf-8',
+  'desktop-map.js': 'application/javascript; charset=utf-8',
+  'desktop.css': 'text/css; charset=utf-8',
 }
 
 export interface AnalyticsHqDesktopAgentOptions {
@@ -57,14 +61,15 @@ export function createAnalyticsHqDesktopAgent(options: AnalyticsHqDesktopAgentOp
     pendingIntent = intent
   }
 
-  async function apiGet(host: string, path: string, readKey: string): Promise<{ status: number, ok: boolean, body: ApiBody | null }> {
+  async function apiGet(host: string, path: string, readKey: string): Promise<{ status: number, ok: boolean, body: unknown }> {
     const res = await fetcher(`${host}${path}`, {
       headers: {
         Authorization: `Bearer ${readKey}`,
         Accept: 'application/json',
       },
+      signal: AbortSignal.timeout(15_000),
     })
-    const body = await res.json().catch(() => null) as ApiBody | null
+    const body = await res.json().catch(() => null)
     return { status: res.status, ok: res.ok, body }
   }
 
@@ -125,9 +130,10 @@ export function createAnalyticsHqDesktopAgent(options: AnalyticsHqDesktopAgentOp
         body: { error: err instanceof Error ? err.message : 'Could not reach AnalyticsHQ.' },
       }))
       if (!check.ok) {
+        const errBody = check.body && typeof check.body === 'object' ? check.body as { error?: string } : null
         const message = check.status === 401
           ? 'AnalyticsHQ rejected that read key.'
-          : (check.body?.error || `Could not verify AnalyticsHQ key (HTTP ${check.status || 'network'}).`)
+          : (errBody?.error || `Could not verify AnalyticsHQ key (HTTP ${check.status || 'network'}).`)
         return json({ error: message }, check.status === 401 ? 401 : 502)
       }
 
@@ -160,8 +166,9 @@ export function createAnalyticsHqDesktopAgent(options: AnalyticsHqDesktopAgentOp
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
           body: JSON.stringify({ app: payload.app || 'AnalyticsHQ Desktop' }),
+          signal: AbortSignal.timeout(15_000),
         })
-        const body = await res.json().catch(() => null) as ApiBody | null
+        const body = await res.json().catch(() => null) as { code?: string, approveUrl?: string, confirmCode?: string, error?: string } | null
         if (!res.ok || !body?.code)
           return json({ error: body?.error || `Connect request failed (HTTP ${res.status}).` }, 502)
         return json({
@@ -191,8 +198,14 @@ export function createAnalyticsHqDesktopAgent(options: AnalyticsHqDesktopAgentOp
       try {
         const res = await fetcher(`${host}/api/cli/connect/${encodeURIComponent(code)}`, {
           headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout(15_000),
         })
-        const body = await res.json().catch(() => null) as ApiBody | null
+        const body = await res.json().catch(() => null) as {
+          readKey?: string
+          status?: string
+          error?: string
+          project?: { id?: string, name?: string }
+        } | null
         if (res.status === 200 && body?.readKey && body?.project?.id) {
           const saved = profiles.saveProfile({
             url: host,
@@ -229,36 +242,42 @@ export function createAnalyticsHqDesktopAgent(options: AnalyticsHqDesktopAgentOp
           apiGet(conn.url, `/api/v1/sites/${encodeURIComponent(conn.project)}/summary?${qs}`, conn.readKey),
         ])
 
-        if (usageRes.status === 401)
+        if (usageRes.status === 401 || summaryRes.status === 401)
           return json({ connected: true, authError: true, activeProfileId: conn.id, profiles: list.profiles, error: 'AnalyticsHQ read key is invalid or revoked.' }, 401)
 
-        const usage = Array.isArray(usageRes.body) ? usageRes.body : (usageRes.body?.meters ?? [])
-        const summarySupported = summaryRes.ok && typeof summaryRes.body?.pageviews === 'number'
+        const usageObj = usageRes.body && typeof usageRes.body === 'object' ? usageRes.body as { meters?: unknown[] } : null
+        const usage = Array.isArray(usageRes.body) ? usageRes.body : (Array.isArray(usageObj?.meters) ? usageObj.meters : [])
+        const summaryObj = summaryRes.body && typeof summaryRes.body === 'object' ? summaryRes.body as Record<string, unknown> : null
+        const summarySupported = summaryRes.ok && typeof summaryObj?.pageviews === 'number'
         const summary = summarySupported
-          ? summaryRes.body!
+          ? summaryObj
           : {
-              site: { id: conn.project, name: conn.name },
-              range: { from: from.toISOString(), to: to.toISOString(), granularity: rangeKey === '24h' ? 'hour' : 'day' },
-              pageviews: 0,
-              visitors: 0,
-              sessions: 0,
-              bounceRate: 0,
-              avgDurationSeconds: 0,
-              realtimeVisitors: 0,
-              topPages: [],
-              referrers: [],
-              devices: [],
-              browsers: [],
-              countries: [],
-              timeseries: [],
-              vitals: [],
-            }
+          site: { id: conn.project, name: conn.name },
+          range: { from: from.toISOString(), to: to.toISOString(), granularity: rangeKey === '24h' ? 'hour' : 'day' },
+          pageviews: 0,
+          visitors: 0,
+          sessions: 0,
+          bounceRate: 0,
+          avgDurationSeconds: 0,
+          realtimeVisitors: 0,
+          topPages: [],
+          referrers: [],
+          devices: [],
+          browsers: [],
+          countries: [],
+          timeseries: [],
+          vitals: [],
+        }
+
+        const summarySite = summary && typeof summary.site === 'object' && summary.site !== null
+          ? summary.site as { name?: string }
+          : null
 
         return json({
           connected: true,
           url: conn.url,
           siteId: conn.project,
-          siteName: summary.site?.name || conn.name,
+          siteName: summarySite?.name || conn.name,
           keyHint: maskKey(conn.readKey),
           activeProfileId: conn.id,
           profiles: list.profiles,
@@ -276,6 +295,45 @@ export function createAnalyticsHqDesktopAgent(options: AnalyticsHqDesktopAgentOp
           profiles: list.profiles,
           error: err instanceof Error ? err.message : 'Could not fetch AnalyticsHQ stats.',
         }, 502)
+      }
+    }
+
+    if (request.method === 'GET' && url.pathname.startsWith('/__desktop/vendor/')) {
+      const name = url.pathname.slice('/__desktop/vendor/'.length)
+      const mime = VENDOR_MIME[name]
+      if (!mime)
+        return json({ error: 'not_found' }, 404)
+      const filePath = join(process.cwd(), 'public', 'vendor', name)
+      if (!existsSync(filePath))
+        return json({ error: 'not_found' }, 404)
+      return new Response(readFileSync(filePath), {
+        status: 200,
+        headers: { 'Content-Type': mime, 'Cache-Control': 'public, max-age=3600' },
+      })
+    }
+
+    if (request.method === 'GET' && url.pathname === '/__desktop/live') {
+      const conn = profiles.activeProfile()
+      if (!conn || !conn.project)
+        return json({ error: 'Not connected' }, 401)
+      try {
+        const upstream = await fetcher(`${conn.url}/api/v1/sites/${encodeURIComponent(conn.project)}/live`, {
+          headers: { Authorization: `Bearer ${conn.readKey}`, Accept: 'text/event-stream' },
+          signal: request.signal,
+        })
+        if (!upstream.ok || !upstream.body)
+          return json({ error: `Live stream unavailable (HTTP ${upstream.status})` }, upstream.status || 502)
+        return new Response(upstream.body, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/event-stream; charset=utf-8',
+            'Cache-Control': 'no-cache, no-store, no-transform',
+            'Connection': 'keep-alive',
+          },
+        })
+      }
+      catch (err) {
+        return json({ error: err instanceof Error ? err.message : 'Live stream failed.' }, 502)
       }
     }
 

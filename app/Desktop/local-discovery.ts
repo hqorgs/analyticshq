@@ -1,8 +1,8 @@
 import type { AgentHandler } from '@stacksjs/desktop-build'
+import process from 'node:process'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
-import process from 'node:process'
 import { decryptValue, isEncryptedValue } from '@stacksjs/env'
 
 export type HQServiceId = 'bughq' | 'loghq' | 'analyticshq' | 'commshq' | 'statushq' | 'hqsupport'
@@ -576,170 +576,170 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
     const merged: DiscoveredProfile[] = []
     const findExisting = (candidate: DiscoveredProfile): DiscoveredProfile | undefined => {
       return merged.find(existing =>
-        existing.id === candidate.id
+      existing.id === candidate.id
         || (existing.url === candidate.url && existing.readKey === candidate.readKey)
         || (existing.url === candidate.url
-          && Boolean(existing.project)
-          && existing.project === candidate.project),
-      )
-    }
+        && Boolean(existing.project)
+        && existing.project === candidate.project),
+    )
+  }
 
-    for (const p of saved.profiles) {
-      merged.push({ ...p, source: 'saved' })
+  for (const p of saved.profiles) {
+    merged.push({ ...p, source: 'saved' })
+  }
+  for (const p of stacksProfiles) {
+    const existing = findExisting(p)
+    if (!existing)
+      merged.push(p)
+  }
+  for (const p of envProfiles) {
+    const existing = findExisting(p)
+    if (existing) {
+      if (!existing.localPath && p.localPath)
+        existing.localPath = p.localPath
+      if (!existing.envFile && p.envFile)
+        existing.envFile = p.envFile
     }
-    for (const p of stacksProfiles) {
-      const existing = findExisting(p)
-      if (!existing)
-        merged.push(p)
-    }
-    for (const p of envProfiles) {
-      const existing = findExisting(p)
-      if (existing) {
-        if (!existing.localPath && p.localPath)
-          existing.localPath = p.localPath
-        if (!existing.envFile && p.envFile)
-          existing.envFile = p.envFile
-      }
-      else {
-        merged.push(p)
-      }
-    }
-
-    // Process env fallback
-    for (const keyName of spec.readKeyKeys) {
-      const readKey = String(process.env[keyName] ?? '').trim()
-      if (!readKey)
-        continue
-      const project = spec.projectKeys?.map(k => String(process.env[k] ?? '').trim()).find(Boolean)
-      if (spec.requireProject && !project)
-        continue
-      const rawUrl = spec.urlKeys.map(k => String(process.env[k] ?? '').trim()).find(Boolean)
-      let url = spec.defaultUrl
-      try { url = normalizeHostUrl(rawUrl, spec.defaultUrl) } catch {}
-      const name = project || spec.defaultName
-      const candidate: DiscoveredProfile = {
-        id: makeProfileId(spec.service, url, project, name),
-        name,
-        url,
-        readKey,
-        ...(project ? { project } : {}),
-        source: 'env',
-        envFile: 'process.env',
-        updatedAt: new Date().toISOString(),
-      }
-      if (!findExisting(candidate))
-        merged.push(candidate)
-      break
-    }
-
-    const activeProfileId = (saved.activeId && merged.some(p => p.id === saved.activeId))
-      ? saved.activeId
-      : (merged[0]?.id ?? '')
-
-    return {
-      profiles: merged,
-      activeProfileId,
-      scanRoots: settings.scanRoots,
-      autoScan: settings.autoScan,
-      refreshIntervalSec: settings.refreshIntervalSec,
-      stacksRegistryPath: toTildePath(stacksRegistryPath),
-      stacksRegistryExists: existsSync(stacksRegistryPath),
-      scannedAt: new Date().toISOString(),
+    else {
+      merged.push(p)
     }
   }
 
-  return async function handleNativeDesktopAgent(request: Request): Promise<Response> {
-    const url = new URL(request.url)
-
-    if (request.method === 'GET' && url.pathname === '/__desktop/local-projects') {
-      return jsonResponse(buildSnapshot(false))
+  // Process env fallback
+  for (const keyName of spec.readKeyKeys) {
+    const readKey = String(process.env[keyName] ?? '').trim()
+    if (!readKey)
+      continue
+    const project = spec.projectKeys?.map(k => String(process.env[k] ?? '').trim()).find(Boolean)
+    if (spec.requireProject && !project)
+      continue
+    const rawUrl = spec.urlKeys.map(k => String(process.env[k] ?? '').trim()).find(Boolean)
+    let url = spec.defaultUrl
+    try { url = normalizeHostUrl(rawUrl, spec.defaultUrl) } catch {}
+    const name = project || spec.defaultName
+    const candidate: DiscoveredProfile = {
+      id: makeProfileId(spec.service, url, project, name),
+      name,
+      url,
+      readKey,
+      ...(project ? { project } : {}),
+      source: 'env',
+      envFile: 'process.env',
+      updatedAt: new Date().toISOString(),
     }
-
-    if (request.method === 'POST' && url.pathname === '/__desktop/local-projects/rescan') {
-      return jsonResponse(buildSnapshot(true))
-    }
-
-    if (request.method === 'POST' && url.pathname === '/__desktop/local-projects/select') {
-      const payload = await request.json().catch(() => null) as { id?: string } | null
-      const id = String(payload?.id ?? '').trim()
-      if (!id)
-        return jsonResponse({ error: 'Profile id is required.' }, 400)
-      const snapshot = buildSnapshot(false)
-      if (!snapshot.profiles.some(p => p.id === id))
-        return jsonResponse({ error: 'Profile not found.' }, 404)
-      const saved = readSavedStore()
-      saved.activeId = id
-      writeSecureJson(profilesPath(), saved)
-      return jsonResponse(buildSnapshot(false))
-    }
-
-    if (request.method === 'POST' && url.pathname === '/__desktop/local-projects/save') {
-      const payload = await request.json().catch(() => null) as {
-        url?: string
-        readKey?: string
-        project?: string
-        name?: string
-      } | null
-      const readKey = String(payload?.readKey ?? '').trim()
-      const project = String(payload?.project ?? '').trim() || undefined
-      if (!readKey)
-        return jsonResponse({ error: 'Read key is required.' }, 400)
-      if (spec.requireProject && !project)
-        return jsonResponse({ error: 'Project ID is required.' }, 400)
-      let host: string
-      try {
-        host = normalizeHostUrl(payload?.url, spec.defaultUrl)
-      }
-      catch (err) {
-        return jsonResponse({ error: err instanceof Error ? err.message : 'Invalid URL.' }, 400)
-      }
-      const name = String(payload?.name ?? '').trim() || project || spec.defaultName
-      const id = makeProfileId(spec.service, host, project, name)
-      const saved = readSavedStore()
-      const entry = {
-        id,
-        name,
-        url: host,
-        readKey,
-        ...(project ? { project } : {}),
-        updatedAt: new Date().toISOString(),
-      }
-      const idx = saved.profiles.findIndex(p => p.id === id || (p.url === host && (p.project || '') === (project || '')))
-      if (idx >= 0)
-        saved.profiles[idx] = entry
-      else
-        saved.profiles.push(entry)
-      saved.activeId = entry.id
-      writeSecureJson(profilesPath(), saved)
-      return jsonResponse({ ok: true, profile: { ...entry, source: 'saved' }, snapshot: buildSnapshot(false) })
-    }
-
-    if (request.method === 'DELETE' && url.pathname === '/__desktop/local-projects') {
-      const targetId = url.searchParams.get('id')?.trim() || ''
-      const saved = readSavedStore()
-      if (targetId) {
-        saved.profiles = saved.profiles.filter(p => p.id !== targetId)
-        if (saved.activeId === targetId)
-          saved.activeId = saved.profiles[0]?.id ?? null
-        writeSecureJson(profilesPath(), saved)
-      }
-      return jsonResponse({ ok: true, snapshot: buildSnapshot(false) })
-    }
-
-    if (request.method === 'GET' && url.pathname === '/__desktop/settings') {
-      return jsonResponse(readSettings())
-    }
-
-    if (request.method === 'POST' && url.pathname === '/__desktop/settings') {
-      const payload = await request.json().catch(() => null) as Partial<DesktopSettingsState> & { resetRoots?: boolean } | null
-      const next = writeSettings({
-        ...(typeof payload?.autoScan === 'boolean' ? { autoScan: payload.autoScan } : {}),
-        ...(payload?.resetRoots ? { scanRoots: defaultScanRoots() } : (Array.isArray(payload?.scanRoots) ? { scanRoots: payload.scanRoots } : {})),
-        ...(typeof payload?.refreshIntervalSec === 'number' ? { refreshIntervalSec: payload.refreshIntervalSec } : {}),
-      })
-      return jsonResponse({ ok: true, settings: next, snapshot: buildSnapshot(true) })
-    }
-
-    return jsonResponse({ error: 'not_found' }, 404)
+    if (!findExisting(candidate))
+      merged.push(candidate)
+    break
   }
+
+  const activeProfileId = (saved.activeId && merged.some(p => p.id === saved.activeId))
+    ? saved.activeId
+    : (merged[0]?.id ?? '')
+
+  return {
+    profiles: merged,
+    activeProfileId,
+    scanRoots: settings.scanRoots,
+    autoScan: settings.autoScan,
+    refreshIntervalSec: settings.refreshIntervalSec,
+    stacksRegistryPath: toTildePath(stacksRegistryPath),
+    stacksRegistryExists: existsSync(stacksRegistryPath),
+    scannedAt: new Date().toISOString(),
+  }
+}
+
+return async function handleNativeDesktopAgent(request: Request): Promise<Response> {
+  const url = new URL(request.url)
+
+  if (request.method === 'GET' && url.pathname === '/__desktop/local-projects') {
+    return jsonResponse(buildSnapshot(false))
+  }
+
+  if (request.method === 'POST' && url.pathname === '/__desktop/local-projects/rescan') {
+    return jsonResponse(buildSnapshot(true))
+  }
+
+  if (request.method === 'POST' && url.pathname === '/__desktop/local-projects/select') {
+    const payload = await request.json().catch(() => null) as { id?: string } | null
+    const id = String(payload?.id ?? '').trim()
+    if (!id)
+      return jsonResponse({ error: 'Profile id is required.' }, 400)
+    const snapshot = buildSnapshot(false)
+    if (!snapshot.profiles.some(p => p.id === id))
+      return jsonResponse({ error: 'Profile not found.' }, 404)
+    const saved = readSavedStore()
+    saved.activeId = id
+    writeSecureJson(profilesPath(), saved)
+    return jsonResponse(buildSnapshot(false))
+  }
+
+  if (request.method === 'POST' && url.pathname === '/__desktop/local-projects/save') {
+    const payload = await request.json().catch(() => null) as {
+      url?: string
+      readKey?: string
+      project?: string
+      name?: string
+    } | null
+    const readKey = String(payload?.readKey ?? '').trim()
+    const project = String(payload?.project ?? '').trim() || undefined
+    if (!readKey)
+      return jsonResponse({ error: 'Read key is required.' }, 400)
+    if (spec.requireProject && !project)
+      return jsonResponse({ error: 'Project ID is required.' }, 400)
+    let host: string
+    try {
+      host = normalizeHostUrl(payload?.url, spec.defaultUrl)
+    }
+    catch (err) {
+      return jsonResponse({ error: err instanceof Error ? err.message : 'Invalid URL.' }, 400)
+    }
+    const name = String(payload?.name ?? '').trim() || project || spec.defaultName
+    const id = makeProfileId(spec.service, host, project, name)
+    const saved = readSavedStore()
+    const entry = {
+      id,
+      name,
+      url: host,
+      readKey,
+      ...(project ? { project } : {}),
+      updatedAt: new Date().toISOString(),
+    }
+    const idx = saved.profiles.findIndex(p => p.id === id || (p.url === host && (p.project || '') === (project || '')))
+    if (idx >= 0)
+      saved.profiles[idx] = entry
+    else
+      saved.profiles.push(entry)
+    saved.activeId = entry.id
+    writeSecureJson(profilesPath(), saved)
+    return jsonResponse({ ok: true, profile: { ...entry, source: 'saved' }, snapshot: buildSnapshot(false) })
+  }
+
+  if (request.method === 'DELETE' && url.pathname === '/__desktop/local-projects') {
+    const targetId = url.searchParams.get('id')?.trim() || ''
+    const saved = readSavedStore()
+    if (targetId) {
+      saved.profiles = saved.profiles.filter(p => p.id !== targetId)
+      if (saved.activeId === targetId)
+        saved.activeId = saved.profiles[0]?.id ?? null
+      writeSecureJson(profilesPath(), saved)
+    }
+    return jsonResponse({ ok: true, snapshot: buildSnapshot(false) })
+  }
+
+  if (request.method === 'GET' && url.pathname === '/__desktop/settings') {
+    return jsonResponse(readSettings())
+  }
+
+  if (request.method === 'POST' && url.pathname === '/__desktop/settings') {
+    const payload = await request.json().catch(() => null) as Partial<DesktopSettingsState> & { resetRoots?: boolean } | null
+    const next = writeSettings({
+      ...(typeof payload?.autoScan === 'boolean' ? { autoScan: payload.autoScan } : {}),
+      ...(payload?.resetRoots ? { scanRoots: defaultScanRoots() } : (Array.isArray(payload?.scanRoots) ? { scanRoots: payload.scanRoots } : {})),
+      ...(typeof payload?.refreshIntervalSec === 'number' ? { refreshIntervalSec: payload.refreshIntervalSec } : {}),
+    })
+    return jsonResponse({ ok: true, settings: next, snapshot: buildSnapshot(true) })
+  }
+
+  return jsonResponse({ error: 'not_found' }, 404)
+}
 }
