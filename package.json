@@ -65,7 +65,7 @@
     "release:premajor": "pantry release premajor --preid rc -y",
     "release:preminor": "pantry release preminor --preid rc -y",
     "release:prepatch": "pantry release prepatch --preid rc -y",
-    "release:prerelease": "pantry release prerelease --preid rc -y",
+    "release:prerelease": "bun -e 'const pkg = await Bun.file(\"package.json\").json(); const m = String(pkg.version).match(/^(\\d+\\.\\d+\\.\\d+)(?:-([a-z]+)\\.(\\d+))?$/); const next = m ? (m[2] ? `${m[1]}-${m[2]}.${Number(m[3]) + 1}` : `${m[1]}-rc.0`) : \"prerelease\"; const p = Bun.spawnSync([\"pantry\", \"release\", next, \"-y\"], { stdio: [\"inherit\", \"inherit\", \"inherit\"] }); process.exit(p.exitCode ?? 1)'",
     "changelog": "./buddy changelog",
     "generate": "./buddy generate",
     "typecheck": "bun x --bun tsc --noEmit -p tsconfig.json --pretty false",
