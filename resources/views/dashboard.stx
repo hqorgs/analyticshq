@@ -18,6 +18,7 @@ import { CH_SEARCH, CH_SOCIAL, channelOf, channelPredicate, countryName, eventUr
 import { installTargets, renderInstallCode } from '../../app/Analytics/install'
 import { highlightCode } from '../../app/Support/highlight'
 import { listReachableSites, listSiteMembers } from '../../app/Analytics/access'
+import { tokenMatches } from '../../app/Analytics/connect'
 import { planForSite } from '../../app/Analytics/entitlements'
 import { foldRegions, splitRegion, subdivisionName } from '../../app/Analytics/regions'
 import { cityLabel, foldCities, splitCity } from '../../app/Analytics/cities'
@@ -41,7 +42,6 @@ import type { CityCount } from '../../app/Analytics/cities'
 import type { LiveLocations, LivePoint } from '../../app/Analytics/live'
 import type { VisitorSummary } from '../../app/Analytics/visitors'
 import type { VitalAggregate, VitalDeviceAggregate, VitalDeviceRow, VitalRating, VitalReport } from '../../app/Analytics/vitals'
-
 
 // The serve layer injects the parsed query string onto the render context as `query`,
 // a plain Record<string, string> (serve.js:9219). This used to read
@@ -70,8 +70,12 @@ const isAll = range === 'all'
 // Takes precedence over the preset; the picker below submits these.
 const qFrom = queryParams.from
 const qTo = queryParams.to
-const isDate = (s: unknown): boolean => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}/.test(s)
-const isCustom = !isAll && isDate(qFrom) && isDate(qTo)
+const isDate = (s: unknown): boolean => {
+  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(s))
+    return false
+  return Number.isFinite(Date.parse(`${s.slice(0, 10)}T00:00:00.000Z`))
+}
+const isCustom = !isAll && isDate(qFrom) && isDate(qTo) && String(qFrom).slice(0, 10) <= String(qTo).slice(0, 10)
 const customFrom = isCustom ? String(qFrom).slice(0, 10) : ''
 const customTo = isCustom ? String(qTo).slice(0, 10) : ''
 let days = range === '24h' ? 1 : range === '30d' ? 30 : range === '90d' ? 90 : range === '1y' ? 365 : range === '7d' ? 7 : 90
@@ -214,7 +218,15 @@ for (const key of Object.keys(FILTERS)) {
 function filterQuery(mutate: (q: URLSearchParams) => void): string {
   const q = new URLSearchParams()
   q.set('site', siteId)
-  q.set('range', range)
+  if (isCustom) {
+    q.set('from', customFrom)
+    q.set('to', customTo)
+  }
+  else {
+    q.set('range', range)
+  }
+  if (shareMode && queryParams.share)
+    q.set('share', String(queryParams.share))
   for (const f of activeFilters)
     q.set(f.key, f.value)
   if (compare)
@@ -229,6 +241,19 @@ function addFilterUrl(key: string, value: string | number | null | undefined): s
 }
 function removeFilterUrl(key: string): string {
   return filterQuery(q => q.delete(key))
+}
+function rangePresetUrl(key: string): string {
+  return filterQuery((q) => {
+    q.delete('from')
+    q.delete('to')
+    q.set('range', key)
+  })
+}
+function clearAllFiltersUrl(): string {
+  return filterQuery((q) => {
+    for (const f of activeFilters)
+      q.delete(f.key)
+  })
 }
 // Toggle the compare overlay while preserving site + range + active filters.
 function compareToggleUrl(): string {
@@ -485,7 +510,7 @@ async function loadData(): Promise<void> {
     // safeguard. Revocation is the control: POST rotates the token and DELETE
     // removes it, both of which kill the old URL immediately.
     const st = (await readSettings(requestedSite)).share_token
-    if (st && String(st) === String(shareParam)) {
+    if (st && tokenMatches(String(shareParam), String(st))) {
       siteId = String(requestedSite)
       viewGranted = true
       shareMode = true
@@ -765,15 +790,19 @@ async function loadData(): Promise<void> {
   await Promise.all([
     (async () => {
       countryMap = (await pgq(
-        `SELECT country, COUNT(*) AS views FROM page_views WHERE ${filter} AND country IS NOT NULL AND country != '' GROUP BY country ORDER BY views DESC`, p) ?? []).map(toCountryRow)
+        `SELECT country, COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors FROM page_views WHERE ${filter} AND country IS NOT NULL AND country != '' GROUP BY country ORDER BY views DESC`, p) ?? []).map(r => ({ ...toCountryRow(r), visitors: num(r.visitors) }))
       countries = countryMap.slice(0, 8)
     })(),
     (async () => {
+      if (!regionGeo)
+        return
       regions = (await pgq(
         `SELECT region, COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors FROM page_views WHERE ${filter} AND region IS NOT NULL AND region != '' GROUP BY region ORDER BY views DESC`, p) ?? [])
         .map(r => ({ region: text(r.region), views: num(r.views), visitors: num(r.visitors) }))
     })(),
     (async () => {
+      if (!cityGeo)
+        return
       cities = (await pgq(
         `SELECT city, COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors FROM page_views WHERE ${filter} AND city IS NOT NULL AND city != '' GROUP BY city ORDER BY views DESC`, p) ?? [])
         .map(r => ({ city: text(r.city), views: num(r.views), visitors: num(r.visitors) }))
@@ -855,7 +884,7 @@ async function loadData(): Promise<void> {
             COUNT(DISTINCT c.visitor_id) AS converters,
             COALESCE(SUM(c.value), 0) AS total_value
     FROM goals g
-    LEFT JOIN conversions c ON c.goal_id = g.id AND c.timestamp >= ? AND c.timestamp <= ?
+    LEFT JOIN conversions c ON c.goal_id = g.id AND c.site_id = g.site_id AND c.timestamp >= ? AND c.timestamp <= ?
     WHERE g.site_id = ? AND g.is_active = true
     GROUP BY g.id, g.name, g.value
     ORDER BY conversions DESC, g.name ASC`, [from, to, siteId]) ?? [])
@@ -1121,6 +1150,15 @@ const countryTotals: Record<string, number> = Object.fromEntries(
     .filter(c => c.country)
     .map((c): [string, number] => [String(c.country).toUpperCase(), Number(c.views || 0)]),
 )
+const countryVisitorTotals: Record<string, number> = Object.fromEntries(
+  countryMap
+    .filter(c => c.country)
+    .map((c): [string, number] => [String(c.country).toUpperCase(), Number((c as { visitors?: number }).visitors || 0)]),
+)
+const vitalsWithThresholds = vitals.map(v => ({
+  ...v,
+  goodThresholdLabel: formatVital(v.metric, VITAL_THRESHOLDS[v.metric][0]),
+}))
 /**
  * `{ US: 'United States' }` for the map's tooltips, keyed like countryTotals.
  *
@@ -1433,6 +1471,10 @@ const readKeyCount = __readKeyCount
 // because viewer-timezone.test.ts pins the opening of this list.
 defineClientPayload({ activeSiteId, chartTz, cityGeo, countryTotals, exportPayload, installHtml, installOptions, installOriginStandin, liveNow, livePlaces, liveWhere, range, readKeyCount, regionGeo, savedTz, shareCapability, visitorTimelines, appMode })
 
+useHead({
+  meta: [{ name: 'referrer', content: 'no-referrer' }],
+})
+
 useSeoMeta({
   title: "Dashboard - analyticshq",
   // Auth-walled. Without this these pages were advertised as indexable while
@@ -1687,7 +1729,8 @@ async function addGoal(e: SubmitEvent): Promise<void> {
   }
 }
 
-async function deleteGoal(id: string | number): Promise<void> {
+async function deleteGoal(e: Event): Promise<void> {
+  const id = (e.currentTarget as HTMLElement | null)?.getAttribute('data-goal-id') || ''
   // stxConfirm rather than window.confirm: a promise-returning in-page dialog that
   // matches the app's theme, instead of a browser chrome prompt that blocks the whole
   // thread. Resolves true on OK, false on Cancel or Escape.
@@ -1851,10 +1894,14 @@ const regionGeoOn: StxSignal<boolean> = state(typeof regionGeo === 'boolean' ? r
 const regionGeoBusy: StxSignal<boolean> = state(false)
 const regionGeoMsg: StxSignal<string> = state('')
 
-async function toggleRegionGeo(): Promise<void> {
-  if (regionGeoBusy())
+async function toggleRegionGeo(e?: Event): Promise<void> {
+  const input = (e?.target as HTMLInputElement | null) || null
+  if (regionGeoBusy()) {
+    if (input) input.checked = regionGeoOn()
     return
-  const next = !regionGeoOn()
+  }
+  const prev = regionGeoOn()
+  const next = !prev
   regionGeoBusy.set(true)
   regionGeoMsg.set('')
   try {
@@ -1874,10 +1921,12 @@ async function toggleRegionGeo(): Promise<void> {
         : 'Regions are no longer recorded. The ones already recorded are still in your reports; delete this site\'s data to remove them.')
     }
     else {
+      if (input) input.checked = prev
       regionGeoMsg.set(data?.error || 'That change could not be saved.')
     }
   }
   catch {
+    if (input) input.checked = prev
     regionGeoMsg.set('Could not reach the server.')
   }
   regionGeoBusy.set(false)
@@ -1890,10 +1939,14 @@ const cityGeoOn: StxSignal<boolean> = state(typeof cityGeo === 'boolean' ? cityG
 const cityGeoBusy: StxSignal<boolean> = state(false)
 const cityGeoMsg: StxSignal<string> = state('')
 
-async function toggleCityGeo(): Promise<void> {
-  if (cityGeoBusy())
+async function toggleCityGeo(e?: Event): Promise<void> {
+  const input = (e?.target as HTMLInputElement | null) || null
+  if (cityGeoBusy()) {
+    if (input) input.checked = cityGeoOn()
     return
-  const next = !cityGeoOn()
+  }
+  const prev = cityGeoOn()
+  const next = !prev
   cityGeoBusy.set(true)
   cityGeoMsg.set('')
   try {
@@ -1911,10 +1964,12 @@ async function toggleCityGeo(): Promise<void> {
         : 'Cities are no longer recorded. The ones already recorded are still in your reports; delete this site\'s data to remove them.')
     }
     else {
+      if (input) input.checked = prev
       cityGeoMsg.set(data?.error || 'That change could not be saved.')
     }
   }
   catch {
+    if (input) input.checked = prev
     cityGeoMsg.set('Could not reach the server.')
   }
   cityGeoBusy.set(false)
@@ -1928,10 +1983,14 @@ const visitorTimelinesOn: StxSignal<boolean> = state(typeof visitorTimelines ===
 const visitorTimelinesBusy: StxSignal<boolean> = state(false)
 const visitorTimelinesMsg: StxSignal<string> = state('')
 
-async function toggleVisitorTimelines(): Promise<void> {
-  if (visitorTimelinesBusy())
+async function toggleVisitorTimelines(e?: Event): Promise<void> {
+  const input = (e?.target as HTMLInputElement | null) || null
+  if (visitorTimelinesBusy()) {
+    if (input) input.checked = visitorTimelinesOn()
     return
-  const next = !visitorTimelinesOn()
+  }
+  const prev = visitorTimelinesOn()
+  const next = !prev
   visitorTimelinesBusy.set(true)
   visitorTimelinesMsg.set('')
   try {
@@ -1950,10 +2009,12 @@ async function toggleVisitorTimelines(): Promise<void> {
       refreshFromServer()
     }
     else {
+      if (input) input.checked = prev
       visitorTimelinesMsg.set(data?.error || 'That change could not be saved.')
     }
   }
   catch {
+    if (input) input.checked = prev
     visitorTimelinesMsg.set('Could not reach the server.')
   }
   visitorTimelinesBusy.set(false)
@@ -1965,10 +2026,14 @@ const appModeOn: StxSignal<boolean> = state(typeof appMode === 'boolean' ? appMo
 const appModeBusy: StxSignal<boolean> = state(false)
 const appModeMsg: StxSignal<string> = state('')
 
-async function toggleAppMode(): Promise<void> {
-  if (appModeBusy())
+async function toggleAppMode(e?: Event): Promise<void> {
+  const input = (e?.target as HTMLInputElement | null) || null
+  if (appModeBusy()) {
+    if (input) input.checked = appModeOn()
     return
-  const next = !appModeOn()
+  }
+  const prev = appModeOn()
+  const next = !prev
   appModeBusy.set(true)
   appModeMsg.set('')
   try {
@@ -1986,10 +2051,12 @@ async function toggleAppMode(): Promise<void> {
         : 'App events are refused from now on. The ones already recorded stay in your reports, and their ids can no longer be linked to an install.')
     }
     else {
+      if (input) input.checked = prev
       appModeMsg.set(data?.error || 'That change could not be saved.')
     }
   }
   catch {
+    if (input) input.checked = prev
     appModeMsg.set('Could not reach the server.')
   }
   appModeBusy.set(false)
@@ -2586,18 +2653,18 @@ function exportCsv() {
 // Reflect the plan: /api/me reports Pro from the local subscriptions table (kept
 // in sync by the Stripe webhook). The header swaps Upgrade -> Pro reactively.
 onMount(() => {
-  fetch('/api/me', { credentials: 'same-origin' })
-    .then(r => r.ok ? r.json() : null)
-    .then((d: MeResponse | null) => { if (d && d.pro) isPro.set(true) })
-    .catch(() => {})
+  if (!activeSiteId)
+    return
 
-  // Chart in the reader's timezone. The server only knows it once the browser
-  // has said so, so the first visit (or one after moving zones) reports it and
-  // re-renders once. Compared with the SAVED zone, not the chart's: if Postgres
-  // does not know this zone the chart stays on the site's, and comparing with
-  // chartTz would re-render forever.
+  // Chart in the reader's timezone. Guard against infinite reloads when cookies
+  // are blocked by attempting at most once per browser session per timezone.
   const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone
-  if (browserTz && browserTz !== savedTz) {
+  let tzAttempted = false
+  try { tzAttempted = sessionStorage.getItem('ahq_tz_sync') === browserTz }
+  catch {}
+  if (browserTz && browserTz !== savedTz && !tzAttempted) {
+    try { sessionStorage.setItem('ahq_tz_sync', browserTz) }
+    catch {}
     fetch('/api/prefs/timezone', {
       method: 'POST',
       credentials: 'same-origin',
@@ -2810,7 +2877,7 @@ onMount(() => {
         <nav class="range-presets" aria-label="Reporting period">
           @foreach (ranges as r)
             <StxLink
-              to="?site={{ siteId }}&range={{ r.key }}{{ compare ? '&compare=1' : '' }}"
+              to="{{ rangePresetUrl(r.key) }}"
               class="range-link"
               aria-current="{{ !isCustom && r.key === range ? 'true' : 'false' }}"
             >{{ r.label }}</StxLink>
@@ -2877,7 +2944,7 @@ onMount(() => {
             <span class="fx" aria-hidden="true">×</span>
           </StxLink>
         @endforeach
-        <StxLink to="?site={{ siteId }}&range={{ range }}{{ compare ? '&compare=1' : '' }}" class="ml-1 font-medium text-xs filter-clear">Clear all</StxLink>
+        <StxLink to="{{ clearAllFiltersUrl() }}" class="ml-1 font-medium text-xs filter-clear">Clear all</StxLink>
       </div>
     @endif
 
@@ -3032,12 +3099,13 @@ onMount(() => {
         </span>
       </div>
       <div class="grid gap-4 grid-cols-2 md:grid-cols-5">
-        @foreach (vitals as vital)
+        @foreach (vitalsWithThresholds as vital)
           <div>
             <div class="flex gap-1.5 items-baseline">
               <span class="font-medium text-text-3 text-xs tracking-wider uppercase">{{ vital.metric }}</span>
               @if (vital.value !== null)
-                <span class="text-xs" style="color: {{ ratingColor(vital.rating) }}" title="{{ vital.rating }}">●</span>
+                <span class="text-xs" style="color: {{ ratingColor(vital.rating) }}" title="{{ vital.rating }}" aria-hidden="true">●</span>
+                <span class="sr-only">{{ vital.rating }}</span>
               @endif
             </div>
             @if (vital.value !== null)
@@ -3050,7 +3118,7 @@ onMount(() => {
               <div class="text-text-3 text-xs mono">{{ Number(vital.samples).toLocaleString() }} of {{ minSegmentSize }}</div>
             @else
               <div class="mt-1 text-sm text-text-3">No data yet</div>
-              <div class="text-text-3 text-xs">good ≤ {{ goodVitalThreshold(vital.metric) }}</div>
+              <div class="text-text-3 text-xs">good ≤ {{ vital.goodThresholdLabel }}</div>
             @endif
           </div>
         @endforeach
@@ -3216,25 +3284,35 @@ onMount(() => {
         is still in flight. It also carries the exact numbers, which a shaded
         polygon cannot. --}}
     <div class="mt-6 p-5 panel reveal">
-      <h2 class="mb-4 font-semibold text-text-3 text-xs tracking-wider uppercase">Visitors by country</h2>
-      @if (countries.length)
-        <div class="aspect-[2.5/1] overflow-hidden min-h-[180px] w-[100%] bg-[var(--bg)] rounded-[10px]" id="country-map" data-country-map data-filter-base="{{ filterQuery(() => {}) }}"></div>
-        {{-- Counts cross as a data attribute rather than an inline script: a JSON
-            blob inside a script body is the shape that has broken this file
-            before, and stx forbids @json there for exactly that reason. --}}
-        <div hidden data-country-totals="{{ JSON.stringify(countryTotals) }}" data-country-names="{{ JSON.stringify(countryNames) }}"></div>
-        {{-- Where live visitors are, kept current by the stream in the client
-            block. The map script watches this attribute and moves its dots. --}}
+      <div class="flex flex-wrap gap-3 items-center justify-between mb-4">
+        <h2 class="font-semibold text-text-3 text-xs tracking-wider uppercase">Visitors by country</h2>
+        @if (countries.length || livePlaces.length)
+          <div class="flex flex-wrap gap-1.5 items-center" data-map-controls>
+            <div class="flex gap-1 items-center" role="group" aria-label="Map region zoom">
+              <button type="button" data-map-region="world" class="px-2 py-0.5 font-medium text-[11px] text-text-2 bg-[var(--bg)] border border-[var(--border)] rounded-md cursor-pointer">World</button>
+              <button type="button" data-map-region="na" class="px-2 py-0.5 font-medium text-[11px] text-text-2 bg-[var(--bg)] border border-[var(--border)] rounded-md cursor-pointer">Americas</button>
+              <button type="button" data-map-region="eu" class="px-2 py-0.5 font-medium text-[11px] text-text-2 bg-[var(--bg)] border border-[var(--border)] rounded-md cursor-pointer">Europe</button>
+              <button type="button" data-map-region="apac" class="px-2 py-0.5 font-medium text-[11px] text-text-2 bg-[var(--bg)] border border-[var(--border)] rounded-md cursor-pointer">APAC</button>
+            </div>
+            <div class="flex gap-1 items-center" role="group" aria-label="Map metric">
+              <button type="button" data-map-metric="views" aria-pressed="true" class="px-2 py-0.5 font-semibold text-[11px] text-accent bg-[var(--bg)] border border-[var(--accent)] rounded-md cursor-pointer">Views</button>
+              <button type="button" data-map-metric="visitors" aria-pressed="false" class="px-2 py-0.5 font-medium text-[11px] text-text-2 bg-[var(--bg)] border border-[var(--border)] rounded-md cursor-pointer">Visitors</button>
+            </div>
+          </div>
+        @endif
+      </div>
+      @if (countries.length || livePlaces.length)
+        <div class="relative">
+          <div class="aspect-[2.5/1] overflow-hidden min-h-[220px] w-[100%] bg-[var(--bg)] rounded-[10px]" id="country-map" role="region" aria-label="Visitors by country interactive map" data-country-map data-active-country="{{ String(queryParams.country || '').toUpperCase() }}" data-filter-base="{{ filterQuery(() => {}) }}"></div>
+          <div data-map-legend class="flex gap-2 items-center mt-2.5 text-[11px] text-text-3">
+            <span>Low</span>
+            <span class="inline-block h-2 w-28 bg-gradient-to-r from-[var(--map-land)] to-[var(--accent)] rounded-full" aria-hidden="true"></span>
+            <span data-map-legend-max class="mono">High</span>
+            <span class="ml-auto text-[11px] text-text-3">Click a country to filter · Cmd/Ctrl + scroll to zoom</span>
+          </div>
+        </div>
+        <div hidden data-country-totals="{{ JSON.stringify(countryTotals) }}" data-country-visitors="{{ JSON.stringify(countryVisitorTotals) }}" data-country-names="{{ JSON.stringify(countryNames) }}"></div>
         <div hidden data-live-points="{{ JSON.stringify(livePlaces) }}" :data-live-points="liveMap()"></div>
-        {{-- Filled by the map script when a country has traffic but no polygon
-            to shade. Natural Earth's 110m boundaries omit city-states — Singapore
-            and Hong Kong among them — and those are ordinary traffic sources for
-            these sites. Without saying so, a reader sees Singapore in the list
-            below and nothing on the map and concludes the map is broken.
-
-            Server-rendered empty and filled with textContent, NOT a reactive
-            mustache: reactive text is what stx cloaks, and x-cloak is
-            display:none. --}}
         <p data-country-missing hidden class="mt-2 text-text-3 text-xs"></p>
       @else
         <div class="empty-row">No country data yet.</div>
@@ -3357,7 +3435,7 @@ onMount(() => {
             <span class="tabular-nums text-text-3 mono">{{ Math.round(goalRate(g.converters)) || (Number(g.converters) ? '<1' : '0') }}%</span>
             <span class="font-medium tabular-nums mono">{{ Number(g.conversions).toLocaleString() }}</span>
             @if (ownsActive)
-              <button type="button" @click="deleteGoal('{{ g.id }}')" class="relative px-[3px] py-0 leading-[1] text-[16px] text-[var(--text-3)] bg-[none] border-0 cursor-pointer" title="Delete goal" aria-label="Delete goal {{ g.name }}">&times;</button>
+              <button type="button" data-goal-id="{{ g.id }}" @click="deleteGoal" class="relative px-[3px] py-0 leading-[1] text-[16px] text-[var(--text-3)] bg-[none] border-0 cursor-pointer" title="Delete goal" aria-label="Delete goal {{ g.name }}">&times;</button>
             @endif
           </span>
         </div>
@@ -3604,7 +3682,7 @@ onMount(() => {
                 {{-- The owner has no membership row to remove, so offering it
                     would be a button that reports success and changes nothing. --}}
                 @if (canManageTeam && m.role !== 'owner')
-                  <button class="px-[9px] py-[3px] text-[var(--text-3)] bg-[transparent] border border-[var(--border)] rounded-[999px] cursor-pointer [font:600_11px/1_var(--sans,ui-sans-serif)]" type="button" @click="removeMember('{{ m.userId }}', '{{ m.email }}')">Remove</button>
+                  <button class="px-[9px] py-[3px] text-[var(--text-3)] bg-[transparent] border border-[var(--border)] rounded-[999px] cursor-pointer [font:600_11px/1_var(--sans,ui-sans-serif)]" type="button" data-member-id="{{ m.userId }}" data-member-email="{{ m.email }}" @click="removeMember($event.currentTarget.dataset.memberId || '', $event.currentTarget.dataset.memberEmail || '')">Remove</button>
                 @endif
               </div>
             </div>
@@ -3621,7 +3699,7 @@ onMount(() => {
                 <div class="flex flex-shrink-0 gap-2 items-center">
                   <span class="px-2 py-0.5 text-[11px] text-[var(--text-3)] border border-[var(--border)] rounded-full mono">{{ inv.role }}</span>
                   @if (canManageTeam)
-                    <button class="px-[9px] py-[3px] text-[var(--text-3)] bg-[transparent] border border-[var(--border)] rounded-[999px] cursor-pointer [font:600_11px/1_var(--sans,ui-sans-serif)]" type="button" @click="revokeInvite('{{ inv.id }}', '{{ inv.email }}')">Revoke</button>
+                    <button class="px-[9px] py-[3px] text-[var(--text-3)] bg-[transparent] border border-[var(--border)] rounded-[999px] cursor-pointer [font:600_11px/1_var(--sans,ui-sans-serif)]" type="button" data-invite-id="{{ inv.id }}" data-invite-email="{{ inv.email }}" @click="revokeInvite($event.currentTarget.dataset.inviteId || '', $event.currentTarget.dataset.inviteEmail || '')">Revoke</button>
                   @endif
                 </div>
               </div>
@@ -4050,254 +4128,340 @@ onMount(() => {
     so a map that cannot draw costs the reader nothing. --}}
 @push('scripts')
 <script type="module">
-;(async function () {
-  /*
-   * The four querySelector calls in this block are marked rather than
-   * converted, and this is the reason for all four.
-   *
-   * §8.2's replacement for querySelector is `ref=` plus `useRef('name')`, and
-   * useRef is auto-imported into `<script client>` only (client-script.js:143,
-   * destructured at :334-340). This is `<script type="module">` inside
-   * `@push('scripts')` because it needs module scope for the two dynamic
-   * `await import()`s below -- 340KB of map engine and 170KB of geometry,
-   * loaded in parallel and only once the panel is on screen. No `<script
-   * client>` in this app does a dynamic import, and rewriting 210 lines of
-   * working, deliberately-deferred third-party bootstrap to find out would
-   * risk the lazy loading for no behavioural gain.
-   *
-   * The marker is per-SITE, which is precisely what §12.1 objects that
-   * `allowPatterns` cannot be: that filter is rule-global and substring
-   * matched, so one entry silences a rule everywhere. allowPatterns stays
-   * empty here. This file already marks its two other deliberate DOM calls
-   * the same way -- the download anchor and `window.location.origin`.
-   */
+;(function () {
   // stx-strict-ignore-next-line document.querySelector -- mounts the vendored map engine
-  const host = document.querySelector('[data-country-map]')
-  if (!host) return
+  const hostEl = document.querySelector('[data-country-map]')
+  if (!hostEl) return
+  const host: Element = hostEl
 
   // stx-strict-ignore-next-line document.querySelector -- reads the server-rendered totals attribute
   const totalsEl = document.querySelector('[data-country-totals]')
-  let totals: Record<string, number> = {}
-  try { totals = JSON.parse(totalsEl?.getAttribute('data-country-totals') || '{}') }
+  let viewTotals: Record<string, number> = {}
+  let visitorTotals: Record<string, number> = {}
+  try { viewTotals = JSON.parse(totalsEl?.getAttribute('data-country-totals') || '{}') }
   catch (_) { return }
-  const values = Object.values(totals)
-  if (!values.length) return
-  const max = Math.max.apply(null, values)
-
-  let TsMap: TsMapsModule['TsMap']
-  let GeoJSON: TsMapsModule['GeoJSON']
-  let EPSG4326: TsMapsModule['EPSG4326']
-  let Marker: TsMapsModule['Marker']
-  let DivIcon: TsMapsModule['DivIcon']
-  let LayerGroup: TsMapsModule['LayerGroup']
-  let world: WorldGeometry
-  try {
-    // Loaded in parallel: 340KB of engine and 170KB of geometry, neither of
-    // which blocks anything else on the page.
-    //
-    // `as string` widens the specifier, which is all it does: TypeScript cannot
-    // resolve a root-relative URL as a module, and a widened specifier makes it
-    // an ordinary runtime URL. The transpiled import is the same text. The module
-    // is typed by the annotation instead (types/vendor.d.ts).
-    const [mod, geo]: [TsMapsModule, WorldGeometry] = await Promise.all([
-      import('/vendor/ts-maps.js' as string),
-      fetch('/vendor/world-countries.geojson').then(r => r.json()),
-    ])
-    ;({ TsMap, GeoJSON, EPSG4326, Marker, DivIcon, LayerGroup } = mod)
-    world = geo
-  }
-  catch (_) { return }
-
-  /**
-   * Fill for a country, written in the page's own tokens. ts-maps (0.3.15+)
-   * puts a var() colour on the path's style, where it resolves like any CSS,
-   * so a theme flip repaints the map with no script at all -- the tokens are
-   * defined once in resources/layouts/app.stx and flip on [data-theme].
-   *
-   * Every fill is opaque, mixed from --map-land toward --accent, never the
-   * accent at some opacity: a translucent fill blends with whatever is behind
-   * the polygon, and on the dark palette a country with a few visits rendered
-   * darker than one with none. sqrt rather than linear: one dominant market is
-   * the norm for these sites, and a linear ramp renders every other country as
-   * indistinguishable from empty land.
-   */
-  function styleFor(f: WorldFeature): object {
-    const n = totals[f.id] || 0
-    return {
-      // Borders in the page background read as gaps between countries, which
-      // stays legible on either palette where a hairline token does not.
-      color: 'var(--bg)',
-      weight: 0.6,
-      fillColor: n ? `color-mix(in srgb, var(--accent) ${Math.round((0.3 + Math.sqrt(n / max) * 0.7) * 100)}%, var(--map-land))` : 'var(--map-land)',
-      fillOpacity: 1,
-    }
-  }
-
-  let map: InstanceType<TsMapsModule['TsMap']>
-  let layer: InstanceType<TsMapsModule['GeoJSON']>
-  try {
-    map = new TsMap(host, {
-      // Equirectangular. The Mercator default inflates Greenland and Russia to
-      // the point of misreading the data.
-      crs: EPSG4326,
-      zoomControl: false,
-      attributionControl: false,
-      // A report, not an explorer: dragging or zooming a choropleth only ever
-      // loses the reader their view of it.
-      dragging: false,
-      scrollWheelZoom: false,
-      doubleClickZoom: false,
-      pinchZoom: false,
-      keyboard: false,
-      // The engine's own chrome (tooltip frame, focus ring) follows the page's
-      // [data-theme], not just the OS, so it agrees with the toggle.
-      theme: 'auto',
-    })
-    layer = new GeoJSON(world, { style: styleFor })
-    layer.addTo(map)
-    // Antarctica is trimmed: fitting the layer's own bounds runs to -90 and
-    // spends a fifth of a short panel on a landmass with no visitors.
-    map.fitBounds([[-58, -180], [84, 180]], { animate: false })
-  }
-  catch (_) { return }
-
-  // Hover and click, matching the bar list exactly: same label, same numbers,
-  // same filter URL. A country on the map and its row in the list must not
-  // disagree about what clicking does.
-  // Names come from the server, not from Intl here: Intl.DisplayNames answers
-  // from whatever CLDR the runtime ships, and runtimes disagree ('Hong Kong'
-  // on one, 'Hong Kong SAR China' on another). Asking the browser would let a
-  // country's tooltip and its row in the list below disagree on one screen.
-  // Only countries with traffic are sent, so the geometry's own name is the
-  // fallback for everything else -- those have no row to disagree with.
-  let serverNames: Record<string, string> = {}
-  try { serverNames = JSON.parse(totalsEl?.getAttribute('data-country-names') || '{}') }
-  catch (_) { serverNames = {} }
-  const names: Record<string, string> = {}
-  for (const f of world.features)
-    names[f.id] = serverNames[f.id] || (f.properties && f.properties.name) || f.id
-
-  // One layer per feature. ts-maps types it as a bare Layer: `feature` is set on
-  // each by the GeoJSON layer, and bindTooltip is only present when the tooltip
-  // module is, which is why the body checks for it.
-  layer.eachLayer(function (l: InstanceType<TsMapsModule['Layer']> & { feature?: WorldFeature, bindTooltip?: (content: string, options?: object) => unknown }) {
-    // String() is what indexing and URLSearchParams did to it anyway; every
-    // feature in the vendored geometry carries a string id.
-    const code = String(l.feature && l.feature.id)
-    const n = totals[code] || 0
-    if (l.bindTooltip)
-      l.bindTooltip(`${names[code] || code}: ${n.toLocaleString()}`, { sticky: true })
-    if (n && l.on) {
-      l.on('click', function () {
-        const base = host.getAttribute('data-filter-base') || '?'
-        const q = new URLSearchParams(base.slice(1))
-        q.set('country', code)
-        navigate(`?${q.toString()}`)
-      })
-    }
-  })
-
-  // Live visitors: a pulsing dot on each place someone is on the site from,
-  // at the finest place the site's disclosure floor allows. The server sends
-  // the point (a city's or region's centre from a gazetteer; see
-  // scripts/geo/build-city-points.ts), so a visitor from Santa Monica lands on
-  // Santa Monica. A place it could not locate comes with `at: null` and goes on
-  // its country: the centroid of the country's largest landmass, weighted by
-  // cos(latitude) so the US one sits in the lower 48 rather than in Alaska,
-  // which an equirectangular map draws oversized.
-  //
-  // The client block keeps [data-live-points] current from the live stream;
-  // this only watches it, so a new visitor's dot appears within about a second.
-  const LIVE_FALLBACK: Record<string, [number, number]> = { SG: [1.35, 103.82], HK: [22.32, 114.17], MT: [35.9, 14.45], MC: [43.74, 7.42], BH: [26.07, 50.56], MO: [22.2, 113.55], LU: [49.61, 6.13], AD: [42.51, 1.52], LI: [47.16, 9.55], SM: [43.94, 12.46] }
-  const centroids: Record<string, [number, number]> = {}
-  for (const f of world.features) {
-    const g = f.geometry
-    if (!g)
-      continue
-    const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []
-    let best: [number, number] | null = null
-    let bestArea = 0
-    for (const poly of polys) {
-      const ring = poly[0] || []
-      let a = 0
-      let cx = 0
-      let cy = 0
-      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-        const cross = ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1]
-        a += cross
-        cx += (ring[j][0] + ring[i][0]) * cross
-        cy += (ring[j][1] + ring[i][1]) * cross
-      }
-      if (!a)
-        continue
-      const lat = cy / (3 * a)
-      const weighted = Math.abs(a / 2) * Math.cos((lat * Math.PI) / 180)
-      if (weighted > bestArea) {
-        bestArea = weighted
-        best = [lat, cx / (3 * a)]
-      }
-    }
-    if (best)
-      centroids[f.id] = best
-  }
+  try { visitorTotals = JSON.parse(totalsEl?.getAttribute('data-country-visitors') || '{}') }
+  catch (_) { visitorTotals = {} }
 
   // stx-strict-ignore-next-line document.querySelector -- reads the live-points attribute
   const liveEl = document.querySelector('[data-live-points]')
-  const dots = LayerGroup ? new LayerGroup().addTo(map) : null
-  function drawLive() {
-    if (!dots || !Marker || !DivIcon)
-      return
-    let live: Array<{ country: string, label?: string, visitors: number, at?: [number, number] | null }> = []
-    try { live = JSON.parse(liveEl?.getAttribute('data-live-points') || '[]') }
-    catch (_) { live = [] }
-    dots.clearLayers()
-    const top = Math.max(1, ...live.map(l => Number(l.visitors) || 0))
-    for (const l of live) {
-      const at = (Array.isArray(l.at) && l.at.length === 2 ? l.at : null) || centroids[l.country] || LIVE_FALLBACK[l.country]
-      if (!at)
-        continue
-      const size = Math.round(9 + 7 * Math.sqrt((Number(l.visitors) || 0) / top))
-      const place = l.label || names[l.country] || serverNames[l.country] || l.country
-      const who = `${place}: ${l.visitors} online now`
-      const pin: InstanceType<TsMapsModule['Marker']> & { bindTooltip?: (content: string) => unknown } = new Marker(at, {
-        icon: new DivIcon({ className: 'live-pin', html: '<i></i>', iconSize: [size, size], iconAnchor: [size / 2, size / 2] }),
-        keyboard: false,
-        title: who,
-        alt: who,
-      })
-      if (pin.bindTooltip)
-        pin.bindTooltip(who)
-      dots.addLayer(pin)
-    }
-  }
-  drawLive()
-  if (liveEl)
-    new MutationObserver(drawLive).observe(liveEl, { attributes: true, attributeFilter: ['data-live-points'] })
+  let initialLive: Array<{ country: string }> = []
+  try { initialLive = JSON.parse(liveEl?.getAttribute('data-live-points') || '[]') }
+  catch (_) { initialLive = [] }
+  if (!Object.keys(viewTotals).length && !initialLive.length) return
 
-  // Countries with traffic that the 110m boundaries cannot draw (Singapore,
-  // Hong Kong, Malta, Monaco, Bahrain, Macau — city-states omitted at this
-  // resolution). Named explicitly rather than left as a silent gap: they appear
-  // in the list below with exact numbers, and a reader who sees them there and
-  // nowhere on the map would reasonably think the map is wrong.
-  const missing = Object.keys(totals).filter(c => !(c in names))
-  if (missing.length) {
-    // stx-strict-ignore-next-line document.querySelector -- the too-small-to-plot note
-    const note = document.querySelector('[data-country-missing]')
-    if (note) {
-      const label = missing.map(c => serverNames[c] || names[c] || c).join(', ')
-      note.textContent = `${label} ${missing.length === 1 ? 'is' : 'are'} too small to plot at this scale. See the list below.`
-      note.removeAttribute('hidden')
-    }
+  let activeMetric: 'views' | 'visitors' = 'views'
+  const currentTotals = (): Record<string, number> => activeMetric === 'visitors' && Object.keys(visitorTotals).length ? visitorTotals : viewTotals
+  const activeCountry = (host.getAttribute('data-active-country') || '').toUpperCase()
+
+  const REGION_BOUNDS: Record<string, [[number, number], [number, number]]> = {
+    world: [[-58, -180], [84, 180]],
+    na: [[12, -168], [72, -52]],
+    eu: [[34, -12], [71, 42]],
+    apac: [[-48, 65], [56, 179]],
   }
 
-  // A Leaflet-lineage map measures its container once. This panel can be sized
-  // by a late font or a reveal animation, which leaves the map convinced it is
-  // its old size and the polygons offset inside it.
-  if (map.invalidateSize) {
-    try { new ResizeObserver(() => map.invalidateSize({ animate: false })).observe(host) }
+  let mounted = false
+  let destroyed = false
+  let map: InstanceType<TsMapsModule['TsMap']> | null = null
+  let liveObserver: MutationObserver | null = null
+  let resizeObserver: ResizeObserver | null = null
+  let mountObserver: IntersectionObserver | null = null
+
+  function cleanup() {
+    if (destroyed) return
+    destroyed = true
+    mountObserver?.disconnect()
+    liveObserver?.disconnect()
+    resizeObserver?.disconnect()
+    try { map?.remove() }
     catch (_) {}
+    map = null
   }
+
+  async function boot() {
+    if (mounted || destroyed) return
+    mounted = true
+
+    let TsMap: TsMapsModule['TsMap']
+    let GeoJSON: TsMapsModule['GeoJSON']
+    let EPSG4326: TsMapsModule['EPSG4326']
+    let Marker: TsMapsModule['Marker']
+    let DivIcon: TsMapsModule['DivIcon']
+    let CircleMarker: TsMapsModule['CircleMarker']
+    let LayerGroup: TsMapsModule['LayerGroup']
+    let ZoomControl: TsMapsModule['ZoomControl']
+    let FullscreenControl: TsMapsModule['FullscreenControl']
+    let world: WorldGeometry
+    try {
+      const [mod, geo]: [TsMapsModule, WorldGeometry] = await Promise.all([
+        import('/vendor/ts-maps.js' as string),
+        fetch('/vendor/world-countries.geojson').then(r => r.json()),
+      ])
+      if (destroyed) return
+      ;({ TsMap, GeoJSON, EPSG4326, Marker, DivIcon, CircleMarker, LayerGroup, ZoomControl, FullscreenControl } = mod)
+      world = geo
+    }
+    catch (_) { return }
+
+    let serverNames: Record<string, string> = {}
+    try { serverNames = JSON.parse(totalsEl?.getAttribute('data-country-names') || '{}') }
+    catch (_) { serverNames = {} }
+    const names: Record<string, string> = {}
+    for (const f of world.features)
+      names[f.id] = serverNames[f.id] || (f.properties && f.properties.name) || f.id
+
+    function styleFor(f: WorldFeature): object {
+      const totals = currentTotals()
+      const vals = Object.values(totals)
+      const max = vals.length ? Math.max(1, ...vals) : 1
+      const n = totals[f.id] || 0
+      const selected = Boolean(activeCountry && activeCountry === f.id)
+      return {
+        color: selected ? 'var(--text)' : 'var(--bg)',
+        weight: selected ? 1.5 : 0.6,
+        fillColor: n ? `color-mix(in srgb, var(--accent) ${Math.round((0.3 + Math.sqrt(n / max) * 0.7) * 100)}%, var(--map-land))` : 'var(--map-land)',
+        fillOpacity: 1,
+      }
+    }
+
+    let layer: InstanceType<TsMapsModule['GeoJSON']>
+    try {
+      map = new TsMap(host, {
+        crs: EPSG4326,
+        zoomControl: false,
+        attributionControl: false,
+        dragging: true,
+        scrollWheelZoom: true,
+        doubleClickZoom: true,
+        pinchZoom: true,
+        keyboard: true,
+        cooperativeGestures: true,
+        minZoom: 1,
+        maxZoom: 7,
+        zoomSnap: 0.25,
+        maxBounds: [[-70, -195], [85, 195]],
+        theme: 'auto',
+      })
+      if (ZoomControl) new ZoomControl({ position: 'topright' }).addTo(map)
+      if (FullscreenControl) new FullscreenControl({ position: 'topright' }).addTo(map)
+      layer = new GeoJSON(world, { style: styleFor })
+      layer.addTo(map)
+      map.fitBounds(REGION_BOUNDS.world, { animate: false })
+    }
+    catch (_) { return }
+
+    const LIVE_FALLBACK: Record<string, [number, number]> = { SG: [1.35, 103.82], HK: [22.32, 114.17], MT: [35.9, 14.45], MC: [43.74, 7.42], BH: [26.07, 50.56], MO: [22.2, 113.55], LU: [49.61, 6.13], AD: [42.51, 1.52], LI: [47.16, 9.55], SM: [43.94, 12.46] }
+    const microGroup = LayerGroup ? new LayerGroup().addTo(map) : null
+
+    function filterByCountry(code: string) {
+      const base = host.getAttribute('data-filter-base') || '?'
+      const q = new URLSearchParams(base.slice(1))
+      q.set('country', code)
+      navigate(`?${q.toString()}`)
+    }
+
+    function paintCountries() {
+      const totals = currentTotals()
+      const totalSum = Object.values(totals).reduce((a, b) => a + b, 0)
+      const vals = Object.values(totals)
+      const max = vals.length ? Math.max(1, ...vals) : 1
+      // stx-strict-ignore-next-line document.querySelector -- updates the legend ceiling label
+      const maxEl = document.querySelector('[data-map-legend-max]')
+      if (maxEl)
+        maxEl.textContent = `${max.toLocaleString()} ${activeMetric}`
+
+      layer.eachLayer(function (l: InstanceType<TsMapsModule['Layer']> & {
+        feature?: WorldFeature
+        setStyle?: (s: object) => unknown
+        bringToFront?: () => unknown
+        bindTooltip?: (content: string, options?: object) => unknown
+        unbindTooltip?: () => unknown
+        getBounds?: () => unknown
+      }) {
+        const code = String(l.feature && l.feature.id)
+        const n = totals[code] || 0
+        const pctShare = totalSum > 0 && n > 0 ? ` (${Math.round((n / totalSum) * 1000) / 10}%)` : ''
+        if (l.setStyle && l.feature)
+          l.setStyle(styleFor(l.feature))
+        if (l.unbindTooltip)
+          l.unbindTooltip()
+        if (l.bindTooltip)
+          l.bindTooltip(`${names[code] || code}: ${n.toLocaleString()} ${activeMetric}${pctShare}`, { sticky: true })
+      })
+
+      if (microGroup && CircleMarker) {
+        microGroup.clearLayers()
+        for (const [code, coords] of Object.entries(LIVE_FALLBACK)) {
+          const n = totals[code] || 0
+          if (!n) continue
+          const pctShare = totalSum > 0 ? ` (${Math.round((n / totalSum) * 1000) / 10}%)` : ''
+          const dot = new CircleMarker(coords, {
+            radius: Math.round(4 + 4 * Math.sqrt(n / max)),
+            color: 'var(--bg)',
+            weight: 1,
+            fillColor: 'var(--accent)',
+            fillOpacity: 1,
+          }) as InstanceType<TsMapsModule['CircleMarker']> & { bindTooltip?: (c: string, o?: object) => unknown }
+          if (dot.bindTooltip)
+            dot.bindTooltip(`${serverNames[code] || names[code] || code}: ${n.toLocaleString()} ${activeMetric}${pctShare}`, { sticky: true })
+          dot.on('click', () => filterByCountry(code))
+          microGroup.addLayer(dot)
+        }
+      }
+    }
+
+    layer.eachLayer(function (l: InstanceType<TsMapsModule['Layer']> & {
+      feature?: WorldFeature
+      setStyle?: (s: object) => unknown
+      bringToFront?: () => unknown
+      getBounds?: () => [[number, number], [number, number]]
+    }) {
+      const code = String(l.feature && l.feature.id)
+      if (l.on) {
+        l.on('pointerover', function () {
+          if (l.setStyle) l.setStyle({ weight: 1.4, color: 'var(--text)' })
+          if (l.bringToFront) l.bringToFront()
+        })
+        l.on('pointerout', function () {
+          if (l.setStyle && l.feature) l.setStyle(styleFor(l.feature))
+        })
+        if (viewTotals[code] || visitorTotals[code]) {
+          l.on('click', () => filterByCountry(code))
+        }
+      }
+      if (activeCountry && code === activeCountry && l.getBounds && map) {
+        map.fitBounds(l.getBounds(), { padding: [24, 24], maxZoom: 5, animate: false })
+      }
+    })
+    paintCountries()
+
+    // Wire region preset and metric toggle buttons in panel header.
+    // stx-strict-ignore-next-line document.querySelector -- binds panel header controls
+    const controlsEl = document.querySelector('[data-map-controls]')
+    controlsEl?.addEventListener('click', (ev) => {
+      const btn = (ev.target as HTMLElement | null)?.closest('button')
+      if (!btn || !map) return
+      const reg = btn.getAttribute('data-map-region')
+      if (reg && REGION_BOUNDS[reg]) {
+        map.fitBounds(REGION_BOUNDS[reg], { animate: true })
+        return
+      }
+      const met = btn.getAttribute('data-map-metric')
+      if (met === 'views' || met === 'visitors') {
+        activeMetric = met
+        for (const b of controlsEl.querySelectorAll('[data-map-metric]')) {
+          const on = b.getAttribute('data-map-metric') === met
+          b.setAttribute('aria-pressed', on ? 'true' : 'false')
+          b.classList.toggle('text-accent', on)
+          b.classList.toggle('font-semibold', on)
+        }
+        paintCountries()
+      }
+    })
+
+    const centroids: Record<string, [number, number]> = {}
+    for (const f of world.features) {
+      const g = f.geometry
+      if (!g) continue
+      const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []
+      let best: [number, number] | null = null
+      let bestArea = 0
+      for (const poly of polys) {
+        const ring = poly[0] || []
+        let a = 0
+        let cx = 0
+        let cy = 0
+        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+          const cross = ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1]
+          a += cross
+          cx += (ring[j][0] + ring[i][0]) * cross
+          cy += (ring[j][1] + ring[i][1]) * cross
+        }
+        if (!a) continue
+        const lat = cy / (3 * a)
+        const weighted = Math.abs(a / 2) * Math.cos((lat * Math.PI) / 180)
+        if (weighted > bestArea) {
+          bestArea = weighted
+          best = [lat, cx / (3 * a)]
+        }
+      }
+      if (best) centroids[f.id] = best
+    }
+
+    const dots = LayerGroup ? new LayerGroup().addTo(map) : null
+    function drawLive() {
+      if (!dots || !Marker || !DivIcon) return
+      let live: Array<{ country: string, label?: string, visitors: number, at?: [number, number] | null }> = []
+      try { live = JSON.parse(liveEl?.getAttribute('data-live-points') || '[]') }
+      catch (_) { live = [] }
+      dots.clearLayers()
+      const top = Math.max(1, ...live.map(l => Number(l.visitors) || 0))
+      for (const l of live) {
+        const at = (Array.isArray(l.at) && l.at.length === 2 ? l.at : null) || centroids[l.country] || LIVE_FALLBACK[l.country]
+        if (!at) continue
+        const size = Math.round(9 + 7 * Math.sqrt((Number(l.visitors) || 0) / top))
+        const place = l.label || names[l.country] || serverNames[l.country] || l.country
+        const who = `${place}: ${l.visitors} online now`
+        const pin: InstanceType<TsMapsModule['Marker']> & { bindTooltip?: (content: string) => unknown } = new Marker(at, {
+          icon: new DivIcon({ className: 'live-pin', html: '<i></i>', iconSize: [size, size], iconAnchor: [size / 2, size / 2] }),
+          keyboard: true,
+          title: who,
+          alt: who,
+        })
+        if (pin.bindTooltip) pin.bindTooltip(who)
+        if (l.country) pin.on('click', () => filterByCountry(l.country))
+        dots.addLayer(pin)
+      }
+    }
+    drawLive()
+    if (liveEl) {
+      liveObserver = new MutationObserver(drawLive)
+      liveObserver.observe(liveEl, { attributes: true, attributeFilter: ['data-live-points'] })
+    }
+
+    const missing = Object.keys(viewTotals).filter(c => !(c in names) && !(c in LIVE_FALLBACK))
+    if (missing.length) {
+      // stx-strict-ignore-next-line document.querySelector -- the too-small-to-plot note
+      const note = document.querySelector('[data-country-missing]')
+      if (note) {
+        const label = missing.map(c => serverNames[c] || names[c] || c).join(', ')
+        note.textContent = `${label} ${missing.length === 1 ? 'is' : 'are'} too small to plot at this scale. See the list below.`
+        note.removeAttribute('hidden')
+      }
+    }
+
+    if (map.invalidateSize) {
+      try {
+        resizeObserver = new ResizeObserver(() => {
+          if (!host.isConnected) {
+            cleanup()
+            return
+          }
+          map?.invalidateSize({ animate: false })
+        })
+        resizeObserver.observe(host)
+      }
+      catch (_) {}
+    }
+  }
+
+  // True lazy loading: defer 592KB map engine + GeoJSON until panel nears viewport.
+  if (typeof IntersectionObserver !== 'undefined') {
+    mountObserver = new IntersectionObserver((entries) => {
+      if (entries.some(e => e.isIntersecting)) {
+        mountObserver?.disconnect()
+        mountObserver = null
+        void boot()
+      }
+    }, { rootMargin: '240px 0px' })
+    mountObserver.observe(host)
+  }
+  else {
+    void boot()
+  }
+
+  globalThis.addEventListener?.('pagehide', cleanup, { once: true })
 })()
 </script>
 @endpush
-

@@ -113,6 +113,7 @@ const visits = timeline
       campaign: [v.utm_source, v.utm_medium, v.utm_campaign].filter(Boolean).join(' / '),
       place: placeLabel(v.country, v.city),
       tech: [v.device, v.browser, v.os].filter(Boolean).join(' · '),
+      placeTech: [placeLabel(v.country, v.city), [v.device, v.browser, v.os].filter(Boolean).join(' · ')].filter(Boolean).join(' · '),
       duration: v.duration ? fmtDuration(v.duration) : '',
       items: v.items.map((item, idx) => ({
         time: clockMs(item.at, readerTz),
@@ -235,13 +236,13 @@ async function eraseThisVisitor(): Promise<void> {
             <p class="mt-0.5 text-text-3 text-xs">{{ summary.tech }}</p>
           </div>
           @if (canErase)
-            <button type="button" @click="eraseThisVisitor" :disabled="erasing()" class="flex gap-1.5 items-center px-3 py-1.5 text-sm btn-danger">
+            <button type="button" @click="eraseThisVisitor" :disabled="erasing()" :aria-busy="erasing()" class="flex gap-1.5 items-center px-3 py-1.5 text-sm btn-danger">
               <i class="i-hugeicons-delete-02" aria-hidden="true"></i>
               Delete this visitor's data
             </button>
           @endif
         </div>
-        <p class="mt-3 text-[var(--bad)] text-sm" :show="eraseMsg()" style="display:none">{{ eraseMsg() }}</p>
+        <p class="mt-3 text-[var(--bad)] text-sm" role="alert" :show="eraseMsg()" style="display:none">{{ eraseMsg() }}</p>
 
         <div class="grid gap-4 grid-cols-2 md:grid-cols-4 mt-6">
           <div>
@@ -286,7 +287,9 @@ async function eraseThisVisitor(): Promise<void> {
               @endif
             </div>
           </div>
-          <div class="mt-0.5 text-text-3 text-xs">{{ v.place }} · {{ v.tech }}</div>
+          @if (v.placeTech)
+            <div class="mt-0.5 text-text-3 text-xs">{{ v.placeTech }}</div>
+          @endif
           <ol class="ml-1 mt-3 pl-4 step-rail">
             @foreach (v.items as item)
               <li class="flex gap-3 items-baseline py-1 text-sm step-row" data-kind="{{ item.kind }}">

@@ -7,7 +7,7 @@ const featureCells = [
   { slug: 'metrics', cls: 'cell c', title: 'Pageviews, sessions and bounce', body: 'Every hit rolls up into sessions with entry and exit paths, duration, and bounce rate. Exact, never sampled.' },
   { slug: 'sources', cls: 'cell d', title: 'Sources and referrers', body: 'Search, social, and direct, classified automatically.' },
   { slug: 'goals', cls: 'cell e tint', title: 'Goals and events', body: 'One-line conversions with UTM campaigns carried through.' },
-  { slug: 'geography', cls: 'cell f', title: 'Geography and devices', body: 'Country, device, browser, and OS, resolved on your own server.' },
+  { slug: 'geography', cls: 'cell f', title: 'Geography and devices', body: 'Country, opt-in region and city, device, browser, and OS, with interactive first-party vector maps.', mapThumb: true },
   { slug: 'web-vitals', cls: 'cell', style: 'grid-column: 1 / -1', title: 'Core Web Vitals, beside your traffic', body: 'Real-user LCP, INP, and CLS sit next to your visitor numbers, so a page that turns slow shows up before it quietly costs you readers.' },
 ]
 
@@ -39,7 +39,6 @@ const crumbs = [
 
 @extends('marketing')
 
-
 @section('content')
       @include('breadcrumbs', { crumbs })
 
@@ -66,6 +65,21 @@ const crumbs = [
                 <div class="lead-spark" aria-hidden="true">
                   <svg viewBox="0 0 220 48" preserveAspectRatio="none" role="img" aria-label="Live visitor trend">
                     <polyline class="stroke-[var(--accent)]" points="{{ leadPoints }}" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></polyline>
+                  </svg>
+                </div>
+              @endif
+              @if (cell.mapThumb)
+                <div class="ahq-bento-map" aria-hidden="true">
+                  <svg viewBox="0 0 220 56" role="img" aria-label="World map preview">
+                    <path d="M18 14 L46 10 L58 18 L50 28 L34 26 L22 22 Z" fill="var(--accent)" fill-opacity="0.78" />
+                    <path d="M46 31 L60 33 L64 46 L52 52 L44 41 Z" fill="var(--accent)" fill-opacity="0.34" />
+                    <path d="M92 12 L116 10 L122 20 L108 23 L94 20 Z" fill="var(--accent)" fill-opacity="0.68" />
+                    <path d="M96 25 L118 25 L124 41 L110 49 L98 38 Z" fill="var(--accent)" fill-opacity="0.28" />
+                    <path d="M124 11 L176 12 L186 24 L164 31 L138 28 L126 21 Z" fill="var(--accent)" fill-opacity="0.54" />
+                    <path d="M168 38 L194 37 L198 48 L174 50 Z" fill="var(--accent)" fill-opacity="0.46" />
+                    <circle cx="42" cy="19" r="2.6" fill="var(--accent)" />
+                    <circle cx="105" cy="17" r="2.4" fill="var(--accent)" />
+                    <circle cx="170" cy="22" r="2.2" fill="var(--accent)" />
                   </svg>
                 </div>
               @endif
