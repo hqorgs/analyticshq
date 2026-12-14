@@ -1,12 +1,13 @@
 <script client>
-import { useInterval } from '@stacksjs/stx/composables/use-timer'
 import type { AnalyticsProfile } from '../analytics-client'
 import {
   activeProfile,
   DEFAULT_ANALYTICS_URL,
+  hydrateSecureProfiles,
   loadProfiles,
   maskAnalyticsKey,
   openExternalUrl,
+  parseDeepLinkOrQr,
   pollBrowserConnect,
   readEventText,
   removeProfile,
@@ -15,6 +16,7 @@ import {
   triggerHaptic,
   verifyAndSaveKey,
 } from '../analytics-client'
+import { hasSecureStorage, scanNativeQrCode } from '../desktop-sync'
 
 const profile = state<AnalyticsProfile | null>(activeProfile())
 const profiles = state<AnalyticsProfile[]>(loadProfiles().profiles)
@@ -23,14 +25,30 @@ const siteId = state(profile()?.siteId || '')
 const readKey = state('')
 const busy = state(false)
 const notice = state('')
-let pollTimer: ReturnType<typeof useInterval> | null = null
+const showManual = state(false)
+const confirmDeleteId = state('')
+const keychainReady = state(hasSecureStorage())
+const activeSession = state<{ host: string, code: string, confirmCode?: string, approveUrl: string } | null>(null)
 
-function stopPolling(): void {
-  if (pollTimer) {
-    pollTimer.pause()
-    pollTimer = null
+const connectPoll = useInterval(async () => {
+  const session = activeSession()
+  if (!session)
+    return
+  const res = await pollBrowserConnect(session)
+  if (res.status === 'approved' && res.profile) {
+    connectPoll.pause()
+    activeSession.set(null)
+    profile.set(res.profile)
+    profiles.set(loadProfiles().profiles)
+    notice.set(`Connected to ${res.profile.name}.`)
+    triggerHaptic('success')
   }
-}
+  else if (res.status === 'expired') {
+    connectPoll.pause()
+    activeSession.set(null)
+    notice.set('Approval code expired. Tap Sign In with Browser to try again.')
+  }
+}, 2500, { immediate: false })
 
 async function saveKey(): Promise<void> {
   triggerHaptic('selection')
@@ -41,11 +59,12 @@ async function saveKey(): Promise<void> {
     profile.set(res.profile)
     profiles.set(loadProfiles().profiles)
     readKey.set('')
-    notice.set(`Connected to ${res.profile.siteId}`)
+    showManual.set(false)
+    notice.set(`Connected to ${res.profile.name}.`)
     triggerHaptic('success')
   }
   catch (err) {
-    notice.set(err instanceof Error ? err.message : 'Unable to save key.')
+    notice.set(err instanceof Error ? err.message : 'Unable to save read key.')
     triggerHaptic('error')
   }
   finally {
@@ -57,25 +76,13 @@ async function connectWithBrowser(): Promise<void> {
   triggerHaptic('selection')
   busy.set(true)
   notice.set('')
-  stopPolling()
+  connectPoll.pause()
   try {
     const session = await startBrowserConnect(hostUrl(), 'AnalyticsHQ Mobile')
+    activeSession.set(session)
     openExternalUrl(session.approveUrl)
-    notice.set(`Approve code ${session.code} in your browser...`)
-    pollTimer = useInterval(async () => {
-      const res = await pollBrowserConnect(session)
-      if (res.status === 'approved' && res.profile) {
-        stopPolling()
-        profile.set(res.profile)
-        profiles.set(loadProfiles().profiles)
-        notice.set(`Connected to ${res.profile.siteId}`)
-        triggerHaptic('success')
-      }
-      else if (res.status === 'expired') {
-        stopPolling()
-        notice.set('Approval code expired. Try again.')
-      }
-    }, 2500)
+    notice.set(`Approve code ${session.confirmCode || session.code} in your browser...`)
+    connectPoll.resume()
   }
   catch (err) {
     notice.set(err instanceof Error ? err.message : 'Could not start browser sign-in.')
@@ -86,76 +93,151 @@ async function connectWithBrowser(): Promise<void> {
   }
 }
 
+async function scanQrToConnect(): Promise<void> {
+  triggerHaptic('selection')
+  notice.set('')
+  const raw = await scanNativeQrCode()
+  if (!raw) {
+    notice.set('QR scanner is unavailable or scan was cancelled.')
+    return
+  }
+  const parsed = parseDeepLinkOrQr(raw)
+  if (!parsed || parsed.kind !== 'connect') {
+    notice.set('QR code did not contain valid AnalyticsHQ credentials.')
+    triggerHaptic('error')
+    return
+  }
+  busy.set(true)
+  try {
+    const res = await verifyAndSaveKey(parsed.url, parsed.siteId, parsed.readKey, parsed.name)
+    profile.set(res.profile)
+    profiles.set(loadProfiles().profiles)
+    notice.set(`Connected to ${res.profile.name} via QR code.`)
+    triggerHaptic('success')
+  }
+  catch (err) {
+    notice.set(err instanceof Error ? err.message : 'Scanned credentials were rejected.')
+    triggerHaptic('error')
+  }
+  finally {
+    busy.set(false)
+  }
+}
+
 function useProfile(id: string): void {
   triggerHaptic('selection')
+  confirmDeleteId.set('')
   profile.set(selectProfile(id))
   profiles.set(loadProfiles().profiles)
   notice.set('Switched active site.')
 }
 
-function deleteProfile(id: string): void {
+function requestDeleteProfile(id: string): void {
   triggerHaptic('selection')
+  if (confirmDeleteId() !== id) {
+    confirmDeleteId.set(id)
+    return
+  }
+  confirmDeleteId.set('')
   removeProfile(id)
   profile.set(activeProfile())
   profiles.set(loadProfiles().profiles)
   notice.set('Removed site.')
 }
 
-onMount(() => () => stopPolling())
+onMount(() => {
+  void hydrateSecureProfiles().then((store) => {
+    profiles.set(store.profiles)
+    profile.set(activeProfile())
+  })
+  return () => connectPoll.pause()
+})
 </script>
 
-<div data-native="KeyboardAvoidingView" class="flex-1 bg-stone-100 dark:bg-neutral-950">
-  <scroll-view class="flex-1 px-4">
-    <text class="pb-2 pt-4 px-1 font-medium text-neutral-500 text-xs tracking-wide uppercase dark:text-neutral-400">Connect Site</text>
-    <view class="overflow-hidden bg-white dark:bg-neutral-900 rounded-2xl">
-      <view class="px-4 py-3">
-        <text class="pb-1 text-neutral-500 text-xs dark:text-neutral-400">AnalyticsHQ URL</text>
-        <text-input class="px-3.5 py-2.5 text-neutral-900 text-xs dark:text-neutral-100 bg-stone-100 dark:bg-neutral-800 rounded-xl" placeholder="https://analyticshq.org" :value="hostUrl()" @change="hostUrl.set(readEventText($event))"></text-input>
-      </view>
-      <view class="px-4 py-3 border-t border-neutral-100 dark:border-neutral-800">
-        <text class="pb-1 text-neutral-500 text-xs dark:text-neutral-400">Site ID</text>
-        <text-input class="px-3.5 py-2.5 text-neutral-900 text-xs dark:text-neutral-100 bg-stone-100 dark:bg-neutral-800 rounded-xl" placeholder="site_..." :value="siteId()" @change="siteId.set(readEventText($event))"></text-input>
-      </view>
-      <view class="px-4 py-3 border-t border-neutral-100 dark:border-neutral-800">
-        <text class="pb-1 text-neutral-500 text-xs dark:text-neutral-400">Read Key</text>
-        <text-input class="px-3.5 py-2.5 text-neutral-900 text-xs dark:text-neutral-100 bg-stone-100 dark:bg-neutral-800 rounded-xl" placeholder="ahq_read_..." :value="readKey()" @change="readKey.set(readEventText($event))"></text-input>
-      </view>
-      <view class="flex-row gap-2 px-4 py-3 border-t border-neutral-100 dark:border-neutral-800">
-        <a class="flex-1 items-center py-2.5 bg-blue-600 rounded-xl" @click="saveKey">
-          <text class="font-semibold text-sm text-white" :text="busy() ? 'Saving...' : 'Save Key'"></text>
-        </a>
-        <a class="items-center px-3.5 py-2.5 bg-stone-100 dark:bg-neutral-800 rounded-xl" @click="connectWithBrowser">
-          <text class="font-medium text-neutral-900 text-xs dark:text-neutral-100">Browser Sign-In</text>
-        </a>
-      </view>
-    </view>
+<KeyboardAvoidingView class="flex-1 bg-stone-100 dark:bg-neutral-950">
+  <ScrollView class="flex-1 px-4">
+    <View class="flex-row items-center justify-between pb-2 pt-4">
+      <Text class="font-bold text-2xl text-neutral-900 dark:text-white" :text="'Settings'" />
+      <View :if="keychainReady()" class="flex-row gap-1 items-center px-2.5 py-1 bg-emerald-500/15 rounded-full">
+        <Icon symbol="lock.shield.fill" class="h-3.5 w-3.5" style="color: #059669" />
+        <Text class="font-semibold text-[11px] text-emerald-700 dark:text-emerald-300" :text="'Keychain'" />
+      </View>
+    </View>
 
-    @if(notice())
-      <view class="mt-3 p-3 bg-blue-50 dark:bg-blue-950 border border-blue-200 rounded-2xl dark:border-blue-800">
-        <text class="text-blue-900 text-xs dark:text-blue-100" :text="notice()"></text>
-      </view>
-    @endif
+    <!-- Primary Quick Connect Actions -->
+    <Text class="pb-2 pt-2 px-1 font-medium text-neutral-500 text-xs tracking-wide uppercase dark:text-neutral-400" :text="'Connect Site'" />
+    <View class="flex-col gap-2.5 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
+      <Pressable class="flex-row gap-2 items-center justify-center py-3 bg-blue-600 rounded-xl" @click="connectWithBrowser()">
+        <Icon symbol="safari.fill" class="h-4 w-4" style="color: #ffffff" />
+        <Text class="font-semibold text-sm text-white" :text="busy() ? 'Connecting...' : 'Sign In with Browser'" />
+      </Pressable>
 
-    @if(profiles().length > 0)
-      <text class="pb-2 pt-5 px-1 font-medium text-neutral-500 text-xs tracking-wide uppercase dark:text-neutral-400">Saved Sites</text>
-      <view class="overflow-hidden bg-white dark:bg-neutral-900 rounded-2xl mb-6">
-        @foreach(profiles() as item)
-          <view class="px-4 py-3 border-b border-neutral-100 dark:border-neutral-800 flex-row items-center justify-between">
-            <view class="flex-1 pr-3">
-              <text class="font-semibold text-sm text-neutral-900 dark:text-white" :text="item.name"></text>
-              <text class="text-xs text-neutral-500 dark:text-neutral-400" :text="item.siteId + ' · ' + maskAnalyticsKey(item.readKey)"></text>
-            </view>
-            <view class="flex-row gap-2">
-              <a class="px-3 py-1.5 bg-stone-100 dark:bg-neutral-800 rounded-lg" @click="useProfile(item.id)">
-                <text class="text-xs font-medium text-neutral-900 dark:text-white">Use</text>
-              </a>
-              <a class="px-3 py-1.5 bg-red-50 dark:bg-red-950 rounded-lg" @click="deleteProfile(item.id)">
-                <text class="text-xs font-medium text-red-600 dark:text-red-300">Remove</text>
-              </a>
-            </view>
-          </view>
-        @endforeach
-      </view>
-    @endif
-  </scroll-view>
-</div>
+      <View class="flex-row gap-2">
+        <Pressable class="flex-1 flex-row gap-1.5 items-center justify-center py-2.5 bg-stone-100 dark:bg-neutral-800 rounded-xl" @click="scanQrToConnect()">
+          <Icon symbol="qrcode.viewfinder" class="h-4 w-4" style="color: #2563eb" />
+          <Text class="font-semibold text-neutral-900 text-xs dark:text-white" :text="'Scan QR Code'" />
+        </Pressable>
+        <Pressable class="flex-1 flex-row gap-1.5 items-center justify-center py-2.5 bg-stone-100 dark:bg-neutral-800 rounded-xl" @click="showManual.set(!showManual())">
+          <Icon symbol="key.fill" class="h-4 w-4" style="color: #64748b" />
+          <Text class="font-semibold text-neutral-900 text-xs dark:text-white" :text="showManual() ? 'Hide Manual' : 'Manual Key'" />
+        </Pressable>
+      </View>
+    </View>
+
+    <!-- Collapsible Manual Key Entry -->
+    <View :if="showManual()" class="overflow-hidden mt-3 bg-white dark:bg-neutral-900 rounded-2xl">
+      <View class="px-4 py-3">
+        <Text class="pb-1 text-neutral-500 text-xs dark:text-neutral-400" :text="'AnalyticsHQ URL'" />
+        <TextInput class="px-3.5 py-2.5 text-neutral-900 text-xs dark:text-neutral-100 bg-stone-100 dark:bg-neutral-800 rounded-xl" placeholder="https://analyticshq.org" :value="hostUrl()" @input="hostUrl.set(readEventText($event))" />
+      </View>
+      <View class="px-4 py-3 border-neutral-100 border-t dark:border-neutral-800">
+        <Text class="pb-1 text-neutral-500 text-xs dark:text-neutral-400" :text="'Site ID'" />
+        <TextInput class="px-3.5 py-2.5 text-neutral-900 text-xs dark:text-neutral-100 bg-stone-100 dark:bg-neutral-800 rounded-xl" placeholder="site-slug" :value="siteId()" @input="siteId.set(readEventText($event))" />
+      </View>
+      <View class="px-4 py-3 border-neutral-100 border-t dark:border-neutral-800">
+        <Text class="pb-1 text-neutral-500 text-xs dark:text-neutral-400" :text="'Read Key'" />
+        <TextInput class="px-3.5 py-2.5 text-neutral-900 text-xs dark:text-neutral-100 bg-stone-100 dark:bg-neutral-800 rounded-xl" placeholder="ahq_read_..." :secureTextEntry="true" :value="readKey()" @input="readKey.set(readEventText($event))" />
+      </View>
+      <View class="px-4 py-3 border-neutral-100 border-t dark:border-neutral-800">
+        <Pressable class="items-center py-2.5 bg-blue-600 rounded-xl" @click="saveKey()">
+          <Text class="font-semibold text-sm text-white" :text="busy() ? 'Verifying...' : 'Verify & Save Key'" />
+        </Pressable>
+      </View>
+    </View>
+
+    <View :if="notice()" class="mt-3 p-3 bg-blue-50 dark:bg-blue-950 border border-blue-200 rounded-2xl dark:border-blue-800">
+      <Text class="text-blue-900 text-xs dark:text-blue-100" :text="notice()" />
+    </View>
+
+    <View :if="profiles().length > 0" class="flex-col gap-2 pb-8 pt-5">
+      <Text class="px-1 font-medium text-neutral-500 text-xs tracking-wide uppercase dark:text-neutral-400" :text="'Saved Sites'" />
+      <View class="overflow-hidden bg-white dark:bg-neutral-900 rounded-2xl">
+        <View :for="item in profiles()" :key="item.id" class="flex-row items-center justify-between px-4 py-3 border-b border-neutral-100 dark:border-neutral-800">
+          <View class="flex-1 pr-3">
+            <Text class="font-semibold text-neutral-900 text-sm dark:text-white" :text="item.name" />
+            <Text class="text-neutral-500 text-xs dark:text-neutral-400" :text="item.siteId + ' · ' + maskAnalyticsKey(item.readKey)" />
+          </View>
+          <View class="flex-row gap-2">
+            <Pressable
+              :if="profile()?.id !== item.id"
+              class="px-3 py-1.5 bg-stone-100 dark:bg-neutral-800 rounded-lg"
+              @click="useProfile(item.id)"
+            >
+              <Text class="font-medium text-neutral-900 text-xs dark:text-white" :text="'Use'" />
+            </Pressable>
+            <View :if="profile()?.id === item.id" class="px-2.5 py-1.5 bg-blue-600/15 rounded-lg">
+              <Text class="font-semibold text-blue-600 text-xs" :text="'Active'" />
+            </View>
+            <Pressable
+              class="px-3 py-1.5 rounded-lg"
+              :style="confirmDeleteId() === item.id ? 'background-color: #dc2626' : 'background-color: #ef444418'"
+              @click="requestDeleteProfile(item.id)"
+            >
+              <Text class="font-medium text-xs" :style="confirmDeleteId() === item.id ? 'color: #ffffff' : 'color: #dc2626'" :text="confirmDeleteId() === item.id ? 'Confirm' : 'Remove'" />
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </View>
+  </ScrollView>
+</KeyboardAvoidingView>

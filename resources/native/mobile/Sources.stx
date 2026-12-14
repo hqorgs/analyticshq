@@ -1,26 +1,99 @@
 <script client>
-import type { AnalyticsProfile } from '../analytics-client'
-import { activeProfile, fetchAnalyticsDashboard, formatCount, triggerHaptic } from '../analytics-client'
+import type { AnalyticsProfile, AnalyticsRange, AnalyticsSummary } from '../analytics-client'
+import {
+  activeProfile,
+  emptyAnalyticsSummary,
+  fetchAnalyticsDashboard,
+  formatCount,
+  getStoredRange,
+  hydrateSecureProfiles,
+  loadCachedSnapshot,
+  triggerHaptic,
+} from '../analytics-client'
+import { onMobileAppear } from '../desktop-sync'
+import {
+  NATIVE_MAP_VIEWBOX,
+  NATIVE_MICRO_MARKERS,
+  NATIVE_WORLD_COUNTRIES,
+} from '../world-paths'
 
 const profile = state<AnalyticsProfile | null>(activeProfile())
+const range = state<AnalyticsRange>(getStoredRange())
 const loading = state(false)
-const referrers = state<Array<{ source: string, pageviews: number, visitors: number }>>([])
 const errorText = state('')
+const selectedCountry = state('')
+const summary = state<AnalyticsSummary>(emptyAnalyticsSummary())
 
-async function refresh(): Promise<void> {
-  triggerHaptic('selection')
+const countryCounts = derived(() => {
+  const m: Record<string, number> = {}
+  for (const c of summary().countries)
+    m[c.code.toUpperCase()] = c.count
+  return m
+})
+
+const maxCountry = derived(() => Math.max(1, ...summary().countries.map(c => c.count)))
+
+const rankedCountries = derived(() => {
+  const list = summary().countries
+  const total = list.reduce((a, b) => a + b.count, 0) || 1
+  return list.slice(0, 10).map(c => ({
+    ...c,
+    sharePct: Math.round((c.count / total) * 1000) / 10,
+    pct: Math.max(6, Math.round((c.count / maxCountry()) * 100)),
+  }))
+})
+
+const rankedReferrers = derived(() => {
+  const list = summary().referrers
+  const max = Math.max(1, list[0]?.visitors ?? list[0]?.pageviews ?? 1)
+  return list.slice(0, 8).map(r => ({ ...r, pct: Math.max(6, Math.round(((r.visitors || r.pageviews) / max) * 100)) }))
+})
+
+const rankedDevices = derived(() => {
+  const list = summary().devices
+  const total = list.reduce((a, b) => a + b.count, 0) || 1
+  return list.map(d => ({ ...d, pct: Math.max(4, Math.round((d.count / total) * 100)) }))
+})
+
+function countryFill(code: string): string {
+  const n = countryCounts()[code] || 0
+  if (selectedCountry() === code) return '#1d4ed8'
+  return n > 0 ? '#2563eb' : '#64748b'
+}
+
+function countryOpacity(code: string): number {
+  const n = countryCounts()[code] || 0
+  if (selectedCountry() === code) return 1
+  if (n <= 0) return 0.22
+  return Math.round((0.35 + Math.sqrt(n / maxCountry()) * 0.65) * 100) / 100
+}
+
+async function refresh(silent = false): Promise<void> {
+  if (!silent)
+    triggerHaptic('selection')
+  await hydrateSecureProfiles()
   const current = activeProfile()
   profile.set(current)
+  range.set(getStoredRange())
   if (!current)
     return
+  if (summary().countries.length === 0 && summary().referrers.length === 0) {
+    const cached = loadCachedSnapshot(current.id, range())
+    if (cached)
+      summary.set(cached.summary)
+  }
   loading.set(true)
   errorText.set('')
   try {
-    const data = await fetchAnalyticsDashboard(current, '7d')
-    referrers.set(data.summary.referrers)
+    const data = await fetchAnalyticsDashboard(current, range())
+    summary.set(data.summary)
+    if (!silent)
+      triggerHaptic('success')
   }
   catch (err) {
-    errorText.set(err instanceof Error ? err.message : 'Unable to load referrers.')
+    errorText.set(err instanceof Error ? err.message : 'Unable to load audience breakdown.')
+    if (!silent)
+      triggerHaptic('error')
   }
   finally {
     loading.set(false)
@@ -28,34 +101,123 @@ async function refresh(): Promise<void> {
 }
 
 onMount(() => {
-  if (profile())
-    void refresh()
+  void refresh(true)
+  const stopAppear = onMobileAppear(() => void refresh(true))
+  return () => stopAppear()
 })
 </script>
 
-<scroll-view class="flex-1 bg-stone-100 dark:bg-neutral-950 px-4">
-  <view class="pt-4 pb-3 flex-row items-center justify-between">
-    <view>
-      <text class="font-bold text-2xl text-neutral-900 dark:text-white">Sources</text>
-      <text class="text-xs text-neutral-500 dark:text-neutral-400">Top referrers over the last 7 days</text>
-    </view>
-    <a class="px-3.5 py-2 bg-blue-600 rounded-xl" @click="refresh">
-      <text class="font-semibold text-xs text-white" :text="loading() ? 'Syncing...' : 'Refresh'"></text>
-    </a>
-  </view>
+<ScrollView class="flex-1 bg-stone-100 dark:bg-neutral-950">
+  <RefreshControl :refreshing="loading()" @refresh="refresh()" />
 
-  <view class="bg-white dark:bg-neutral-900 rounded-2xl overflow-hidden mb-6">
-    @if(!profile())
-      <view class="p-4"><text class="text-sm text-neutral-500 dark:text-neutral-400">Connect a site in Settings to inspect traffic sources.</text></view>
-    @elseif(referrers().length === 0)
-      <view class="p-4"><text class="text-sm text-neutral-500 dark:text-neutral-400">No referrers recorded yet.</text></view>
-    @else
-      @foreach(referrers() as ref)
-        <view class="px-4 py-3.5 border-b border-neutral-100 dark:border-neutral-800 flex-row items-center justify-between">
-          <text class="font-medium text-sm text-neutral-900 dark:text-white" :text="ref.source"></text>
-          <text class="text-sm font-semibold text-blue-600 dark:text-blue-400" :text="formatCount(ref.visitors) + ' visitors'"></text>
-        </view>
-      @endforeach
-    @endif
-  </view>
-</scroll-view>
+  <View class="flex-col gap-4 pb-8 pt-4 px-4">
+    <View class="flex-row items-center justify-between">
+      <View class="flex-col">
+        <Text class="font-bold text-2xl text-neutral-900 dark:text-white" :text="'Audience & Geo'" />
+        <Text class="text-neutral-500 text-xs dark:text-neutral-400" :text="'Countries, referrers, and devices (' + range() + ')'" />
+      </View>
+      <Pressable class="px-3.5 py-2 bg-blue-600 rounded-xl" @click="refresh()">
+        <Text class="font-semibold text-white text-xs" :text="loading() ? 'Syncing...' : 'Refresh'" />
+      </Pressable>
+    </View>
+
+    <View :if="errorText()" class="p-3.5 bg-red-50 dark:bg-red-950 border border-red-200 rounded-2xl dark:border-red-800">
+      <Text class="font-medium text-red-700 text-xs dark:text-red-200" :text="errorText()" />
+    </View>
+
+    <View :if="!profile()" class="p-4 bg-white dark:bg-neutral-900 rounded-2xl">
+      <Text class="text-neutral-500 text-sm dark:text-neutral-400" :text="'Connect a site in Settings to explore audience geography and sources.'" />
+    </View>
+
+    <View :if="profile()" class="flex-col gap-4">
+      <!-- Offline Native <Svg> World Choropleth -->
+      <View class="flex-col gap-2.5 p-3.5 bg-white dark:bg-neutral-900 rounded-2xl">
+        <View class="flex-row items-center justify-between">
+          <Text class="font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'World Map (' + summary().countries.length + ' countries)'" />
+          <Pressable :if="selectedCountry()" @click="selectedCountry.set('')">
+            <Text class="font-semibold text-blue-600 text-xs" :text="'Reset'" />
+          </Pressable>
+        </View>
+
+        <View class="overflow-hidden h-[190px] w-full bg-stone-100 dark:bg-neutral-950 rounded-xl">
+          <Svg :viewBox="NATIVE_MAP_VIEWBOX" class="h-[190px] w-full">
+            <Path
+              :for="c in NATIVE_WORLD_COUNTRIES"
+              :key="c.id"
+              :d="c.d"
+              :fill="countryFill(c.id)"
+              :fill-opacity="countryOpacity(c.id)"
+              stroke="#0f172a"
+              stroke-opacity="0.16"
+              stroke-width="0.6"
+            />
+            <Circle
+              :for="m in NATIVE_MICRO_MARKERS"
+              :key="m.id"
+              :cx="m.cx"
+              :cy="m.cy"
+              :r="(countryCounts()[m.id] || 0) > 0 ? 4.5 : 0"
+              fill="#2563eb"
+              stroke="#ffffff"
+              stroke-width="1"
+            />
+          </Svg>
+        </View>
+
+        <View :if="rankedCountries().length > 0" class="flex-col gap-2 pt-1">
+          <Pressable
+            :for="c in rankedCountries()"
+            :key="c.code"
+            class="flex-col gap-1 p-2 rounded-xl"
+            :style="selectedCountry() === c.code ? 'background-color: #2563eb18' : 'background-color: transparent'"
+            @click="selectedCountry.set(selectedCountry() === c.code ? '' : c.code)"
+          >
+            <View class="flex-row gap-2 items-center justify-between">
+              <Text class="flex-1 font-medium text-neutral-900 text-sm dark:text-white" :text="(c.flag + ' ' + c.name).trim()" />
+              <Text class="font-semibold text-neutral-500 text-xs dark:text-neutral-400" style="font-variant-numeric: tabular-nums" :text="formatCount(c.count) + ' (' + c.sharePct + '%)'" />
+            </View>
+            <View class="overflow-hidden h-1.5 bg-stone-100 dark:bg-neutral-800 rounded-full">
+              <View class="h-1.5 bg-blue-600 rounded-full" :style="'width: ' + c.pct + '%'" />
+            </View>
+          </Pressable>
+        </View>
+        <Text :if="rankedCountries().length === 0" class="text-neutral-500 text-xs dark:text-neutral-400" :text="'No country data recorded in this range yet.'" />
+      </View>
+
+      <!-- Top Sources / Referrers -->
+      <View class="flex-col gap-2">
+        <Text class="px-1 font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Top Sources'" />
+        <View class="overflow-hidden bg-white dark:bg-neutral-900 rounded-2xl">
+          <View :if="rankedReferrers().length === 0" class="p-4">
+            <Text class="text-neutral-500 text-sm dark:text-neutral-400" :text="'No referrers recorded yet.'" />
+          </View>
+          <View :for="ref in rankedReferrers()" :key="ref.source" class="flex-col gap-1.5 px-4 py-3 border-b border-neutral-100 dark:border-neutral-800">
+            <View class="flex-row items-center justify-between">
+              <Text class="flex-1 pr-3 font-medium text-neutral-900 text-sm dark:text-white" :text="ref.source" />
+              <Text class="font-bold text-blue-600 text-xs dark:text-blue-400" style="font-variant-numeric: tabular-nums" :text="formatCount(ref.visitors || ref.pageviews) + ' visitors'" />
+            </View>
+            <View class="overflow-hidden h-1.5 bg-stone-100 dark:bg-neutral-800 rounded-full">
+              <View class="h-1.5 bg-emerald-500 rounded-full" :style="'width: ' + ref.pct + '%'" />
+            </View>
+          </View>
+        </View>
+      </View>
+
+      <!-- Devices -->
+      <View :if="rankedDevices().length > 0" class="flex-col gap-2">
+        <Text class="px-1 font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Devices'" />
+        <View class="flex-col gap-3 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
+          <View :for="d in rankedDevices()" :key="d.device" class="flex-col gap-1">
+            <View class="flex-row items-center justify-between">
+              <Text class="font-medium text-neutral-900 text-sm dark:text-white" :text="d.device" />
+              <Text class="font-semibold text-neutral-500 text-xs dark:text-neutral-400" style="font-variant-numeric: tabular-nums" :text="d.pct + '%'" />
+            </View>
+            <View class="overflow-hidden h-1.5 bg-stone-100 dark:bg-neutral-800 rounded-full">
+              <View class="h-1.5 bg-blue-600 rounded-full" :style="'width: ' + d.pct + '%'" />
+            </View>
+          </View>
+        </View>
+      </View>
+    </View>
+  </View>
+</ScrollView>

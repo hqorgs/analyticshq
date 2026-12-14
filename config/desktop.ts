@@ -9,22 +9,22 @@ const config: DesktopConfig = {
     bundleId: 'org.analyticshq.app',
     teamId: envVars.APPLE_TEAM_ID || '3JJRNQW6B7',
     version: envVars.MACOS_APP_VERSION || '1.0.0',
-    buildNumber: envVars.APPLE_BUILD_NUMBER || '4',
+    buildNumber: envVars.APPLE_BUILD_NUMBER || '5',
     minimumSystemVersion: '13.0',
     category: 'public.app-category.developer-tools',
     url: envVars.ANALYTICSHQ_URL || 'https://analyticshq.org',
-    nativeScreens: ['Main', 'Settings'],
+    nativeScreens: ['Main', 'Settings', 'MenuBarPopover'],
     nativeScreensDir: 'resources/native/desktop',
     initialScreen: 'Main',
     ...(envVars.DESKTOP_DISTRIBUTION === 'app-store' || envVars.MACOS_NATIVE_AGENT === '0'
       ? {}
       : {
-          agent: {
-            entry: 'app/Desktop/NativeAgent.ts',
-            appRoutes: false,
-            port: 47903,
-          },
-        }),
+      agent: {
+        entry: 'app/Desktop/NativeAgent.ts',
+        appRoutes: false,
+        port: 47903,
+      },
+    }),
     urlSchemes: ['analyticshq'],
     updates: {
       feedUrl: 'https://analyticshq.org/api/updates',

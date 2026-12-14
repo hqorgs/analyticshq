@@ -1,0 +1,233 @@
+<script client>
+import type { AnalyticsLiveSnapshot, AnalyticsProfile } from '../analytics-client'
+import {
+  activeProfile,
+  fetchAnalyticsDashboard,
+  formatCount,
+  hydrateSecureProfiles,
+  subscribeLiveStream,
+  triggerHaptic,
+} from '../analytics-client'
+import { onMobileAppear } from '../desktop-sync'
+import {
+  countryFlagEmoji,
+  NATIVE_COUNTRY_CENTROIDS,
+  NATIVE_MAP_VIEWBOX,
+  NATIVE_MICRO_MARKERS,
+  NATIVE_WORLD_COUNTRIES,
+} from '../world-paths'
+
+const profile = state<AnalyticsProfile | null>(activeProfile())
+const loading = state(false)
+const streaming = state(false)
+const errorText = state('')
+const mapMode = state<'vector' | 'mapkit'>('vector')
+const live = state<AnalyticsLiveSnapshot>({
+  activeVisitors: 0,
+  topPages: [],
+  locations: [],
+  points: [],
+})
+
+let stopStream: (() => void) | null = null
+
+const markers = derived(() => {
+  const out: Array<{ id: string, title: string, subtitle: string, latitude: number, longitude: number }> = []
+  for (const pt of live().points) {
+    const coords = pt.at || NATIVE_COUNTRY_CENTROIDS[pt.country]
+    if (!coords)
+      continue
+    out.push({
+      id: `${pt.country}-${pt.label}`,
+      title: `${countryFlagEmoji(pt.country)} ${pt.label || pt.country}`.trim(),
+      subtitle: `${pt.visitors} online now`,
+      latitude: coords[0],
+      longitude: coords[1],
+    })
+  }
+  return out
+})
+
+function restartStream(): void {
+  if (stopStream) {
+    stopStream()
+    stopStream = null
+  }
+  streaming.set(false)
+  const current = profile()
+  if (!current || !current.readKey)
+    return
+  stopStream = subscribeLiveStream(current, (tick) => {
+    streaming.set(true)
+    live.set(tick)
+  })
+}
+
+async function refresh(silent = false): Promise<void> {
+  if (!silent)
+    triggerHaptic('selection')
+  await hydrateSecureProfiles()
+  const current = activeProfile()
+  profile.set(current)
+  if (!current)
+    return
+  loading.set(true)
+  errorText.set('')
+  try {
+    const data = await fetchAnalyticsDashboard(current, '24h')
+    live.set(data.summary.live)
+    if (!silent)
+      triggerHaptic('success')
+  }
+  catch (err) {
+    errorText.set(err instanceof Error ? err.message : 'Unable to load live visitors.')
+    if (!silent)
+      triggerHaptic('error')
+  }
+  finally {
+    loading.set(false)
+  }
+}
+
+const fallbackPoll = useInterval(() => {
+  if (!streaming() && profile() && !loading())
+    void refresh(true)
+}, 15_000, { immediate: true })
+
+onMount(() => {
+  void refresh(true)
+  restartStream()
+  const stopAppear = onMobileAppear(() => {
+    void refresh(true)
+    restartStream()
+  })
+  return () => {
+    fallbackPoll.pause()
+    if (stopStream)
+      stopStream()
+    stopAppear()
+  }
+})
+</script>
+
+<ScrollView class="flex-1 bg-stone-100 dark:bg-neutral-950">
+  <RefreshControl :refreshing="loading()" @refresh="refresh()" />
+
+  <View class="flex-col gap-4 pb-8 pt-4 px-4">
+    <View class="flex-row items-center justify-between">
+      <View class="flex-col">
+        <Text class="font-bold text-2xl text-neutral-900 dark:text-white" :text="'Realtime'" />
+        <Text class="text-neutral-500 text-xs dark:text-neutral-400" :text="streaming() ? 'Streaming live via SSE' : (live().updatedAt ? 'Updated ' + live().updatedAt : 'Active visitors right now')" />
+      </View>
+      <View class="flex-row gap-1.5 items-center px-3 py-1.5 bg-emerald-500/15 rounded-full">
+        <View class="h-2.5 w-2.5 bg-emerald-500 rounded-full" />
+        <Text class="font-bold text-base text-emerald-700 dark:text-emerald-300" style="font-variant-numeric: tabular-nums" :text="formatCount(live().activeVisitors)" />
+      </View>
+    </View>
+
+    <View :if="errorText()" class="p-3.5 bg-red-50 dark:bg-red-950 border border-red-200 rounded-2xl dark:border-red-800">
+      <Text class="font-medium text-red-700 text-xs dark:text-red-200" :text="errorText()" />
+    </View>
+
+    <View :if="!profile()" class="p-4 bg-white dark:bg-neutral-900 rounded-2xl">
+      <Text class="text-neutral-500 text-sm dark:text-neutral-400" :text="'Connect a site in Settings to watch realtime visitors.'" />
+    </View>
+
+    <View :if="profile()" class="flex-col gap-4">
+      <!-- Live World Map Card -->
+      <View class="flex-col gap-2.5 p-3.5 bg-white dark:bg-neutral-900 rounded-2xl">
+        <View class="flex-row items-center justify-between">
+          <Text class="font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Live Global Pulse'" />
+          <View class="flex-row gap-1">
+            <Pressable
+              class="px-2.5 py-1 rounded-full"
+              :style="mapMode() === 'vector' ? 'background-color: #2563eb' : 'background-color: #94a3b822'"
+              @click="mapMode.set('vector')"
+            >
+              <Text class="font-semibold text-[11px]" :style="mapMode() === 'vector' ? 'color: #ffffff' : 'color: #64748b'" :text="'Vector'" />
+            </Pressable>
+            <Pressable
+              class="px-2.5 py-1 rounded-full"
+              :style="mapMode() === 'mapkit' ? 'background-color: #2563eb' : 'background-color: #94a3b822'"
+              @click="mapMode.set('mapkit')"
+            >
+              <Text class="font-semibold text-[11px]" :style="mapMode() === 'mapkit' ? 'color: #ffffff' : 'color: #64748b'" :text="'Map'" />
+            </Pressable>
+          </View>
+        </View>
+
+        <View :if="mapMode() === 'vector'" class="overflow-hidden h-[200px] w-full bg-stone-100 dark:bg-neutral-950 rounded-xl">
+          <Svg :viewBox="NATIVE_MAP_VIEWBOX" class="h-[200px] w-full">
+            <Path
+              :for="c in NATIVE_WORLD_COUNTRIES"
+              :key="c.id"
+              :d="c.d"
+              fill="#64748b"
+              fill-opacity="0.28"
+              stroke="#0f172a"
+              stroke-opacity="0.16"
+              stroke-width="0.6"
+            />
+            <Circle
+              :for="pt in live().points"
+              :key="pt.country + '-' + pt.label"
+              :cx="(NATIVE_WORLD_COUNTRIES.find(w => w.id === pt.country)?.cx ?? NATIVE_MICRO_MARKERS.find(m => m.id === pt.country)?.cx ?? 400)"
+              :cy="(NATIVE_WORLD_COUNTRIES.find(w => w.id === pt.country)?.cy ?? NATIVE_MICRO_MARKERS.find(m => m.id === pt.country)?.cy ?? 190)"
+              :r="Math.min(12, Math.max(5, 4 + Math.sqrt(pt.visitors) * 2))"
+              fill="#10b981"
+              fill-opacity="0.9"
+              stroke="#ffffff"
+              stroke-width="1.5"
+            />
+          </Svg>
+        </View>
+
+        <Map
+          :if="mapMode() === 'mapkit'"
+          class="overflow-hidden h-[200px] w-full rounded-xl"
+          :latitude="24"
+          :longitude="10"
+          :latitudeDelta="110"
+          :longitudeDelta="180"
+        >
+          <MapMarker
+            :for="m in markers()"
+            :key="m.id"
+            :latitude="m.latitude"
+            :longitude="m.longitude"
+            :title="m.title"
+            :subtitle="m.subtitle"
+          />
+        </Map>
+      </View>
+
+      <!-- Active Pages -->
+      <View class="flex-col gap-2">
+        <Text class="px-1 font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Active Pages'" />
+        <View class="overflow-hidden bg-white dark:bg-neutral-900 rounded-2xl">
+          <View :if="live().topPages.length === 0" class="p-4">
+            <Text class="text-neutral-500 text-sm dark:text-neutral-400" :text="'Waiting for active pageviews...'" />
+          </View>
+          <View :for="p in live().topPages" :key="p.path" class="flex-row items-center justify-between px-4 py-3 border-b border-neutral-100 dark:border-neutral-800">
+            <Text class="flex-1 pr-3 font-medium text-neutral-900 text-sm dark:text-white" :numberOfLines="1" :text="p.path" />
+            <Text class="font-bold text-emerald-600 text-xs dark:text-emerald-400" style="font-variant-numeric: tabular-nums" :text="p.visitors + ' online'" />
+          </View>
+        </View>
+      </View>
+
+      <!-- Active Locations -->
+      <View class="flex-col gap-2">
+        <Text class="px-1 font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Active Locations'" />
+        <View class="overflow-hidden bg-white dark:bg-neutral-900 rounded-2xl">
+          <View :if="live().locations.length === 0" class="p-4">
+            <Text class="text-neutral-500 text-sm dark:text-neutral-400" :text="'Locations appear once visits clear the privacy floor.'" />
+          </View>
+          <View :for="loc in live().locations" :key="loc.country + '-' + loc.label" class="flex-row items-center justify-between px-4 py-3 border-b border-neutral-100 dark:border-neutral-800">
+            <Text class="flex-1 pr-3 font-medium text-neutral-900 text-sm dark:text-white" :text="(countryFlagEmoji(loc.country) + ' ' + loc.label).trim()" />
+            <Text class="font-bold text-blue-600 text-xs dark:text-blue-400" style="font-variant-numeric: tabular-nums" :text="String(loc.visitors)" />
+          </View>
+        </View>
+      </View>
+    </View>
+  </View>
+</ScrollView>

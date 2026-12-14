@@ -1,138 +1,296 @@
 <script client>
-import type { AnalyticsProfile, AnalyticsSummary } from '../analytics-client'
+import type { AnalyticsProfile, AnalyticsRange, AnalyticsSummary } from '../analytics-client'
 import {
   activeProfile,
+  buildTimeseriesPaths,
   DEFAULT_ANALYTICS_URL,
+  emptyAnalyticsSummary,
   fetchAnalyticsDashboard,
   formatCount,
+  formatDelta,
+  formatDuration,
+  formatVitalValue,
+  getStoredRange,
+  hydrateSecureProfiles,
+  loadCachedSnapshot,
+  loadProfiles,
   openExternalUrl,
+  readEventText,
+  selectProfile,
+  setStoredRange,
   triggerHaptic,
 } from '../analytics-client'
+import { onMobileAppear, shareNativeText } from '../desktop-sync'
+
+const RANGES: readonly AnalyticsRange[] = ['24h', '7d', '30d', '90d']
 
 const profile = state<AnalyticsProfile | null>(activeProfile())
-const range = state<'24h' | '7d' | '30d'>('7d')
+const profiles = state<AnalyticsProfile[]>(loadProfiles().profiles)
+const range = state<AnalyticsRange>(getStoredRange())
 const loading = state(false)
 const errorText = state('')
 const fetchedAt = state('')
-const summary = state<AnalyticsSummary>({
-  pageviews: 0,
-  visitors: 0,
-  sessions: 0,
-  bounceRate: 0,
-  avgDurationSeconds: 0,
-  realtimeVisitors: 0,
-  topPages: [],
-  referrers: [],
-  countries: [],
+const isCached = state(false)
+const switcherOpen = state(false)
+const summary = state<AnalyticsSummary>(emptyAnalyticsSummary())
+
+const chart = derived(() => buildTimeseriesPaths(summary().timeseries, 340, 148))
+const pvDelta = derived(() => formatDelta(summary().pageviews, summary().previous?.pageviews))
+const visDelta = derived(() => formatDelta(summary().visitors, summary().previous?.visitors))
+const durDelta = derived(() => formatDelta(summary().avgDurationSeconds, summary().previous?.avgDurationSeconds))
+
+const rankedPages = derived(() => {
+  const list = summary().topPages
+  const max = Math.max(1, list[0]?.pageviews ?? 1)
+  return list.slice(0, 8).map(p => ({ ...p, pct: Math.max(6, Math.round((p.pageviews / max) * 100)) }))
 })
 
-async function refresh(): Promise<void> {
-  triggerHaptic('selection')
+function vitalDotColor(rating: string): string {
+  if (rating === 'good') return '#10b981'
+  if (rating === 'needs-improvement') return '#f59e0b'
+  if (rating === 'poor') return '#ef4444'
+  return '#94a3b8'
+}
+
+async function refresh(silent = false): Promise<void> {
+  if (!silent)
+    triggerHaptic('selection')
+  await hydrateSecureProfiles()
   const current = activeProfile()
   profile.set(current)
+  profiles.set(loadProfiles().profiles)
   if (!current)
     return
+  if (summary().pageviews === 0 && summary().timeseries.length === 0) {
+    const cached = loadCachedSnapshot(current.id, range())
+    if (cached) {
+      summary.set(cached.summary)
+      fetchedAt.set(cached.fetchedAt)
+      isCached.set(true)
+    }
+  }
   loading.set(true)
   errorText.set('')
   try {
     const data = await fetchAnalyticsDashboard(current, range())
     summary.set(data.summary)
     fetchedAt.set(data.fetchedAt)
-    triggerHaptic('success')
+    isCached.set(false)
+    if (!silent)
+      triggerHaptic('success')
   }
   catch (err) {
     errorText.set(err instanceof Error ? err.message : 'Unable to load AnalyticsHQ metrics.')
-    triggerHaptic('error')
+    if (!silent)
+      triggerHaptic('error')
   }
   finally {
     loading.set(false)
   }
 }
 
-function setRange(next: '24h' | '7d' | '30d'): void {
+function handleRangeChange(e: unknown): void {
+  const raw = readEventText(e)
+  const idx = Number(raw)
+  const next = Number.isInteger(idx) && RANGES[idx] ? RANGES[idx] : (RANGES.includes(raw as AnalyticsRange) ? (raw as AnalyticsRange) : null)
+  if (!next)
+    return
   range.set(next)
+  setStoredRange(next)
   void refresh()
 }
 
+function pickSite(id: string): void {
+  const picked = selectProfile(id)
+  if (!picked)
+    return
+  triggerHaptic('selection')
+  profile.set(picked)
+  profiles.set(loadProfiles().profiles)
+  switcherOpen.set(false)
+  void refresh(true)
+}
+
+async function shareSnapshot(): Promise<void> {
+  const p = profile()
+  if (!p)
+    return
+  triggerHaptic('selection')
+  await shareNativeText({
+    title: `${p.name} (${range()})`,
+    text: `${p.name} (${range()}): ${formatCount(summary().visitors)} visitors, ${formatCount(summary().pageviews)} pageviews, ${formatCount(summary().realtimeVisitors)} online now.`,
+    url: `${p.url}/dashboard?site=${encodeURIComponent(p.siteId)}`,
+  })
+}
+
 onMount(() => {
-  if (profile())
-    void refresh()
+  void refresh(true)
+  const stopAppear = onMobileAppear(() => {
+    range.set(getStoredRange())
+    void refresh(true)
+  })
+  return () => stopAppear()
 })
 </script>
 
-<scroll-view class="flex-1 bg-stone-100 dark:bg-neutral-950">
-  <view class="px-4 pt-5 pb-5 bg-gradient-to-br from-[#1d4ed8] via-[#143288] to-[#081642]">
-    <view class="flex-row items-center justify-between">
-      <view>
-        <text class="font-bold text-2xl text-white">AnalyticsHQ</text>
-        <text class="text-xs text-white/80" :text="fetchedAt() ? ('Updated ' + fetchedAt()) : (profile()?.siteId || 'Realtime web analytics')"></text>
-      </view>
-      <a class="px-3.5 py-2 bg-white/20 rounded-full" @click="refresh">
-        <text class="font-semibold text-xs text-white" :text="loading() ? 'Syncing...' : 'Refresh'"></text>
-      </a>
-    </view>
+<ScrollView class="flex-1 bg-stone-100 dark:bg-neutral-950">
+  <RefreshControl :refreshing="loading()" @refresh="refresh()" />
 
-    @if(profile())
-      <view class="flex-row gap-2 mt-3">
-        <a class="px-3 py-1 rounded-full" :class="range() === '24h' ? 'bg-white' : 'bg-white/15'" @click="setRange('24h')">
-          <text class="text-xs font-semibold" :class="range() === '24h' ? 'text-[#143288]' : 'text-white'">24h</text>
-        </a>
-        <a class="px-3 py-1 rounded-full" :class="range() === '7d' ? 'bg-white' : 'bg-white/15'" @click="setRange('7d')">
-          <text class="text-xs font-semibold" :class="range() === '7d' ? 'text-[#143288]' : 'text-white'">7d</text>
-        </a>
-        <a class="px-3 py-1 rounded-full" :class="range() === '30d' ? 'bg-white' : 'bg-white/15'" @click="setRange('30d')">
-          <text class="text-xs font-semibold" :class="range() === '30d' ? 'text-[#143288]' : 'text-white'">30d</text>
-        </a>
-      </view>
+  <View class="flex-col gap-4 pb-8 pt-4 px-4">
+    <!-- Top Bar: Site Switcher + Live Pill + Share -->
+    <View class="flex-row gap-2 items-center justify-between">
+      <Pressable class="flex-1 flex-row gap-2 items-center" @click="profiles().length > 1 ? switcherOpen.set(true) : undefined">
+        <View class="items-center justify-center h-8 w-8 bg-blue-600/15 rounded-lg">
+          <Icon symbol="chart.xyaxis.line" class="h-4 w-4" style="color: #2563eb" />
+        </View>
+        <View class="flex-1 flex-col">
+          <Text class="font-bold text-lg text-neutral-900 dark:text-white" :numberOfLines="1" :text="profile()?.name || 'AnalyticsHQ'" />
+          <Text class="text-neutral-500 text-xs dark:text-neutral-400" :text="fetchedAt() ? ((isCached() ? 'Cached · ' : 'Updated ') + fetchedAt()) : 'Privacy-first web analytics'" />
+        </View>
+      </Pressable>
 
-      <view class="flex-row gap-2.5 mt-3.5">
-        <view class="flex-1 p-3.5 bg-white/15 rounded-2xl">
-          <text class="text-xs text-white/75">Pageviews</text>
-          <text class="mt-1 font-bold text-2xl text-white" :text="formatCount(summary().pageviews)"></text>
-        </view>
-        <view class="flex-1 p-3.5 bg-white/15 rounded-2xl">
-          <text class="text-xs text-white/75">Visitors</text>
-          <text class="mt-1 font-bold text-2xl text-white" :text="formatCount(summary().visitors)"></text>
-        </view>
-        <view class="flex-1 p-3.5 bg-white/15 rounded-2xl">
-          <text class="text-xs text-white/75">Live</text>
-          <text class="mt-1 font-bold text-2xl text-white" :text="formatCount(summary().realtimeVisitors)"></text>
-        </view>
-      </view>
-    @endif
-  </view>
+      <View :if="profile()" class="flex-row gap-2 items-center">
+        <View class="flex-row gap-1.5 items-center px-2.5 py-1 bg-emerald-500/15 rounded-full">
+          <View class="h-2 w-2 bg-emerald-500 rounded-full" />
+          <Text class="font-bold text-emerald-700 text-xs dark:text-emerald-300" :text="formatCount(summary().realtimeVisitors) + ' live'" />
+        </View>
+        <Pressable class="items-center justify-center h-8 w-8 bg-white dark:bg-neutral-900 rounded-full" @click="shareSnapshot()">
+          <Icon symbol="square.and.arrow.up" class="h-4 w-4" style="color: #2563eb" />
+        </Pressable>
+      </View>
+    </View>
 
-  <view class="px-4 pt-4 pb-6">
-    @if(errorText())
-      <view class="mb-3 p-3.5 bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-2xl">
-        <text class="text-xs text-red-700 dark:text-red-200" :text="errorText()"></text>
-      </view>
-    @endif
+    <!-- Native Range Segmented Control -->
+    <View :if="profile()">
+      <NativeSegmentedControl
+        :segments="['24h', '7d', '30d', '90d']"
+        :selectedIndex="RANGES.indexOf(range())"
+        @change="handleRangeChange($event)"
+      />
+    </View>
 
-    @if(!profile())
-      <view class="p-5 bg-white dark:bg-neutral-900 rounded-2xl gap-2.5">
-        <text class="font-semibold text-base text-neutral-900 dark:text-white">Connect AnalyticsHQ</text>
-        <text class="text-sm text-neutral-500 dark:text-neutral-400">Open Settings to sign in via browser or paste a site ID and read key.</text>
-        <a class="mt-2 items-center py-3 bg-[#2563eb] rounded-xl" @click="openExternalUrl(DEFAULT_ANALYTICS_URL)">
-          <text class="font-semibold text-sm text-white">Open analyticshq.org</text>
-        </a>
-      </view>
-    @else
-      <text class="pb-2 px-1 font-medium text-neutral-500 text-xs tracking-wide uppercase dark:text-neutral-400">Top Pages</text>
-      <view class="bg-white dark:bg-neutral-900 rounded-2xl overflow-hidden">
-        @if(summary().topPages.length === 0)
-          <view class="p-4">
-            <text class="text-sm text-neutral-500 dark:text-neutral-400">No pageviews recorded yet.</text>
-          </view>
-        @else
-          @foreach(summary().topPages as p)
-            <view class="px-4 py-3 border-b border-neutral-100 dark:border-neutral-800 flex-row items-center justify-between">
-              <text class="font-medium text-sm text-neutral-900 dark:text-white flex-1 pr-3" :text="p.path"></text>
-              <text class="text-xs font-semibold text-[#2563eb]" :text="formatCount(p.pageviews)"></text>
-            </view>
-          @endforeach
-        @endif
-      </view>
-    @endif
-  </view>
-</scroll-view>
+    <!-- Error Banner -->
+    <View :if="errorText()" class="p-3.5 bg-red-50 dark:bg-red-950 border border-red-200 rounded-2xl dark:border-red-800">
+      <Text class="font-medium text-red-700 text-xs dark:text-red-200" :text="errorText()" />
+    </View>
+
+    <!-- Empty / Unconnected Card -->
+    <View :if="!profile()" class="flex-col gap-3 p-5 bg-white dark:bg-neutral-900 rounded-2xl">
+      <Text class="font-bold text-lg text-neutral-900 dark:text-white" :text="'Connect your first site'" />
+      <Text class="text-neutral-500 text-sm dark:text-neutral-400" :text="'Open the Settings tab to sign in via browser, scan a QR code from your dashboard, or paste a read key.'" />
+      <Pressable class="items-center mt-1 py-3 bg-blue-600 rounded-xl" @click="openExternalUrl(DEFAULT_ANALYTICS_URL)">
+        <Text class="font-semibold text-sm text-white" :text="'Open analyticshq.org'" />
+      </Pressable>
+    </View>
+
+    <!-- Connected Content -->
+    <View :if="profile()" class="flex-col gap-4">
+      <!-- 2x2 KPI Grid with Deltas -->
+      <View class="flex-row gap-2.5">
+        <View class="flex-1 flex-col gap-1 p-3.5 bg-white dark:bg-neutral-900 rounded-2xl">
+          <View class="flex-row items-center justify-between">
+            <Text class="font-medium text-neutral-500 text-xs dark:text-neutral-400" :text="'Visitors'" />
+            <Text :if="!visDelta().neutral" class="font-semibold text-[11px]" :style="visDelta().positive ? 'color: #059669' : 'color: #dc2626'" :text="visDelta().label" />
+          </View>
+          <Text class="font-bold text-2xl text-neutral-900 dark:text-white" style="font-variant-numeric: tabular-nums" :text="formatCount(summary().visitors)" />
+        </View>
+
+        <View class="flex-1 flex-col gap-1 p-3.5 bg-white dark:bg-neutral-900 rounded-2xl">
+          <View class="flex-row items-center justify-between">
+            <Text class="font-medium text-neutral-500 text-xs dark:text-neutral-400" :text="'Pageviews'" />
+            <Text :if="!pvDelta().neutral" class="font-semibold text-[11px]" :style="pvDelta().positive ? 'color: #059669' : 'color: #dc2626'" :text="pvDelta().label" />
+          </View>
+          <Text class="font-bold text-2xl text-neutral-900 dark:text-white" style="font-variant-numeric: tabular-nums" :text="formatCount(summary().pageviews)" />
+        </View>
+      </View>
+
+      <View class="flex-row gap-2.5">
+        <View class="flex-1 flex-col gap-1 p-3.5 bg-white dark:bg-neutral-900 rounded-2xl">
+          <Text class="font-medium text-neutral-500 text-xs dark:text-neutral-400" :text="'Bounce Rate'" />
+          <Text class="font-bold text-2xl text-neutral-900 dark:text-white" style="font-variant-numeric: tabular-nums" :text="Math.round(summary().bounceRate) + '%'" />
+        </View>
+
+        <View class="flex-1 flex-col gap-1 p-3.5 bg-white dark:bg-neutral-900 rounded-2xl">
+          <View class="flex-row items-center justify-between">
+            <Text class="font-medium text-neutral-500 text-xs dark:text-neutral-400" :text="'Avg Visit'" />
+            <Text :if="!durDelta().neutral" class="font-semibold text-[11px]" :style="durDelta().positive ? 'color: #059669' : 'color: #dc2626'" :text="durDelta().label" />
+          </View>
+          <Text class="font-bold text-2xl text-neutral-900 dark:text-white" style="font-variant-numeric: tabular-nums" :text="formatDuration(summary().avgDurationSeconds)" />
+        </View>
+      </View>
+
+      <!-- Native <Svg> Timeseries Chart -->
+      <View class="flex-col gap-2 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
+        <View class="flex-row items-center justify-between">
+          <Text class="font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Traffic Trend'" />
+          <Text class="text-neutral-400 text-xs" :text="formatCount(summary().sessions) + ' sessions'" />
+        </View>
+        <View :if="summary().timeseries.length > 0" class="h-[148px] w-full">
+          <Svg viewBox="0 0 340 148" class="h-[148px] w-full">
+            <Line x1="0" y1="37" x2="340" y2="37" stroke="#94a3b8" stroke-opacity="0.2" stroke-width="1" />
+            <Line x1="0" y1="74" x2="340" y2="74" stroke="#94a3b8" stroke-opacity="0.2" stroke-width="1" />
+            <Line x1="0" y1="111" x2="340" y2="111" stroke="#94a3b8" stroke-opacity="0.2" stroke-width="1" />
+            <Path :d="chart().areaPath" fill="#2563eb" fill-opacity="0.16" />
+            <Path :d="chart().viewsLine" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+            <Path :d="chart().visitorsLine" fill="none" stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          </Svg>
+        </View>
+        <Text :if="summary().timeseries.length === 0" class="py-6 text-center text-neutral-500 text-xs dark:text-neutral-400" :text="'No traffic buckets recorded in this range yet.'" />
+      </View>
+
+      <!-- Core Web Vitals Strip -->
+      <View :if="summary().vitals.length > 0" class="flex-col gap-2.5 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
+        <Text class="font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Core Web Vitals (p75)'" />
+        <View class="flex-row flex-wrap gap-2">
+          <View :for="v in summary().vitals.slice(0, 4)" :key="v.metric" class="flex-1 flex-col gap-1 p-2.5 min-w-[72px] bg-stone-100 dark:bg-neutral-800 rounded-xl">
+            <View class="flex-row items-center justify-between">
+              <Text class="font-bold text-[10px] text-neutral-500 dark:text-neutral-400" :text="v.metric" />
+              <View class="h-2 w-2 rounded-full" :style="'background-color: ' + vitalDotColor(v.rating)" />
+            </View>
+            <Text class="font-bold text-neutral-900 text-sm dark:text-white" style="font-variant-numeric: tabular-nums" :text="formatVitalValue(v.metric, v.value)" />
+          </View>
+        </View>
+      </View>
+
+      <!-- Top Pages -->
+      <View class="flex-col gap-2">
+        <Text class="px-1 font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Top Pages'" />
+        <View class="overflow-hidden bg-white dark:bg-neutral-900 rounded-2xl">
+          <View :if="rankedPages().length === 0" class="p-4">
+            <Text class="text-neutral-500 text-sm dark:text-neutral-400" :text="'No pageviews recorded yet.'" />
+          </View>
+          <View :for="p in rankedPages()" :key="p.path" class="flex-col gap-1.5 px-4 py-3 border-b border-neutral-100 dark:border-neutral-800">
+            <View class="flex-row gap-2 items-center justify-between">
+              <Text class="flex-1 font-medium text-neutral-900 text-sm dark:text-white" :numberOfLines="1" :text="p.path" />
+              <Text class="font-bold text-blue-600 text-xs dark:text-blue-400" style="font-variant-numeric: tabular-nums" :text="formatCount(p.pageviews)" />
+            </View>
+            <View class="overflow-hidden h-1.5 bg-stone-100 dark:bg-neutral-800 rounded-full">
+              <View class="h-1.5 bg-blue-600 rounded-full" :style="'width: ' + p.pct + '%'" />
+            </View>
+          </View>
+        </View>
+      </View>
+    </View>
+  </View>
+
+  <!-- Native iOS Sheet Site Switcher -->
+  <Modal :visible="switcherOpen()" presentationStyle="pageSheet" :sheetDetents="['medium', 'large']" :grabberVisible="true" @close="switcherOpen.set(false)">
+    <View class="flex-1 flex-col gap-3 p-4 bg-stone-100 dark:bg-neutral-950">
+      <Text class="font-bold text-lg text-neutral-900 dark:text-white" :text="'Switch Site'" />
+      <View class="overflow-hidden bg-white dark:bg-neutral-900 rounded-2xl">
+        <Pressable
+          :for="item in profiles()"
+          :key="item.id"
+          class="flex-row items-center justify-between px-4 py-3.5 border-b border-neutral-100 dark:border-neutral-800"
+          @click="pickSite(item.id)"
+        >
+          <View class="flex-1 flex-col pr-3">
+            <Text class="font-semibold text-neutral-900 text-sm dark:text-white" :text="item.name" />
+            <Text class="text-neutral-500 text-xs dark:text-neutral-400" :text="item.siteId" />
+          </View>
+          <Icon :if="profile()?.id === item.id" symbol="checkmark.circle.fill" class="h-5 w-5" style="color: #2563eb" />
+        </Pressable>
+      </View>
+    </View>
+  </Modal>
+</ScrollView>

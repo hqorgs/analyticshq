@@ -1,4 +1,3 @@
-import type { NativeCraft } from './craft-types'
 export interface LocalDiscoveryProfile {
   id: string
   name: string
@@ -24,14 +23,142 @@ export interface LocalDiscoverySnapshot {
   agentAvailable: boolean
 }
 
-const REFRESH_KEY = 'hq.native.refreshIntervalSec.v1'
-
-function craftHandle(): NativeCraft | null {
-  return (globalThis as { craft?: NativeCraft }).craft ?? null
+export interface NativeMenuItem {
+  id?: string
+  label?: string
+  shortcut?: string
+  icon?: string
+  separator?: boolean
+  disabled?: boolean
+  checked?: boolean
 }
 
-function nativeBridge(): Record<string, unknown> | null {
-  return (globalThis as { __stxNativeBridge?: Record<string, unknown> }).__stxNativeBridge ?? null
+/**
+ * CraftMacApplication.swift:869 reads `label` (not `title`) on top-level menus.
+ */
+export interface NativeMenuDefinition {
+  label: string
+  items: NativeMenuItem[]
+}
+
+export interface DesktopUpdateStatus {
+  currentVersion: string
+  state: 'unavailable' | 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'installing' | 'installed' | 'error'
+  selfUpdating: boolean
+  reason?: string
+  version?: string
+  notes?: string
+  publishedAt?: string
+  progress?: number
+  error?: string
+  lastCheckedAt?: string
+}
+
+export interface CraftStatusItemOptions {
+  id?: string
+  title?: string
+  symbol?: string
+  tooltip?: string
+  monospacedDigits?: boolean
+  popover?: {
+    route: string
+    width?: number
+    height?: number
+  }
+}
+
+export interface CraftBridgeHandle {
+  storage?: {
+    getSync?: (key: string) => unknown
+    get?: (key: string) => unknown
+    setSync?: (key: string, value: string) => void
+    set?: (key: string, value: string) => void
+    remove?: (key: string) => void
+  }
+  secureStorage?: {
+    get?: (key: string) => Promise<string | null> | string | null
+    set?: (key: string, value: string) => Promise<void> | void
+    delete?: (key: string) => Promise<void> | void
+    remove?: (key: string) => Promise<void> | void
+  }
+  snapshots?: {
+    save?: (key: string, value: unknown) => Promise<void> | void
+    load?: (key: string) => Promise<unknown> | unknown
+  }
+  desktop?: {
+    post?: (payload: Record<string, unknown>) => Promise<void> | void
+    openWindow?: (options: Record<string, unknown>) => Promise<void> | void
+    focus?: (name?: string) => Promise<void> | void
+    show?: (name?: string) => Promise<void> | void
+    onCommand?: (handler: (id: string) => void) => (() => void) | void
+    onMessage?: (handler: (msg: unknown, from: string) => void) => (() => void) | void
+    onOpenURL?: (handler: (url: string) => void) => (() => void) | void
+    launchAtLogin?: {
+      get?: () => Promise<boolean | { enabled?: boolean }>
+      set?: (enabled: boolean) => Promise<boolean | { enabled?: boolean }>
+    }
+    getLaunchAtLogin?: () => Promise<boolean | { enabled?: boolean }>
+    setLaunchAtLogin?: (enabled: boolean) => Promise<boolean | { enabled?: boolean }>
+    setMenus?: (menus: NativeMenuDefinition[]) => Promise<void> | void
+    statusItem?: {
+      create?: (options: CraftStatusItemOptions) => Promise<void> | void
+      update?: (options: CraftStatusItemOptions) => Promise<void> | void
+      remove?: (id?: string) => Promise<void> | void
+    }
+    exportFile?: (options: { filename: string, content: string, mimeType?: string }) => Promise<boolean | void>
+    contextMenu?: (items: NativeMenuItem[]) => Promise<string | null> | void
+  }
+  navigation?: {
+    onAppear?: (handler: () => void) => (() => void) | void
+    navigate?: (route: string) => void
+  }
+  qrScanner?: {
+    scan?: () => Promise<string | { data?: string, value?: string } | null>
+  }
+  share?: {
+    share?: (payload: { title?: string, text?: string, url?: string }) => Promise<void> | void
+  }
+  haptics?: {
+    selection?: () => void
+    notification?: (kind: 'success' | 'warning' | 'error') => void
+  }
+  browser?: {
+    open?: (url: string) => void
+  }
+  shell?: {
+    openExternal?: (url: string) => void
+  }
+  clipboard?: {
+    write?: (text: string) => Promise<void> | void
+    setString?: (text: string) => Promise<void> | void
+    writeText?: (text: string) => Promise<void> | void
+  }
+  updater?: {
+    status?: () => Promise<unknown>
+    check?: () => Promise<unknown>
+    install?: () => Promise<unknown>
+    relaunch?: () => Promise<void>
+    onChange?: (handler: (status: unknown) => void) => (() => void) | void
+  }
+}
+
+interface NativeBridgeInfo {
+  appURL?: string
+  appVersion?: string
+  appBuild?: string
+}
+
+const REFRESH_KEY = 'hq.native.refreshIntervalSec.v1'
+const MENUBAR_ENABLED_KEY = 'hq.native.menubar.enabled.v1'
+
+export function craftHandle(): CraftBridgeHandle | null {
+  const g = globalThis as unknown as { craft?: CraftBridgeHandle }
+  return g.craft ?? null
+}
+
+function nativeBridge(): NativeBridgeInfo | null {
+  const g = globalThis as unknown as { __stxNativeBridge?: NativeBridgeInfo }
+  return g.__stxNativeBridge ?? null
 }
 
 export function readCraftStorage(key: string): string | null {
@@ -71,6 +198,56 @@ export function writeCraftStorage(key: string, value: string): void {
   catch {}
 }
 
+export async function readSecureSecret(key: string): Promise<string | null> {
+  try {
+    const sec = craftHandle()?.secureStorage
+    if (typeof sec?.get === 'function') {
+      const val = await sec.get(key)
+      if (typeof val === 'string' && val.length > 0)
+        return val
+    }
+  }
+  catch {}
+  return readCraftStorage(`sec:${key}`)
+}
+
+export async function writeSecureSecret(key: string, value: string): Promise<void> {
+  try {
+    const sec = craftHandle()?.secureStorage
+    if (typeof sec?.set === 'function') {
+      await sec.set(key, value)
+      return
+    }
+  }
+  catch {}
+  writeCraftStorage(`sec:${key}`, value)
+}
+
+export async function deleteSecureSecret(key: string): Promise<void> {
+  try {
+    const sec = craftHandle()?.secureStorage
+    if (typeof sec?.delete === 'function') {
+      await sec.delete(key)
+      return
+    }
+    if (typeof sec?.remove === 'function') {
+      await sec.remove(key)
+      return
+    }
+  }
+  catch {}
+  try {
+    if (typeof localStorage !== 'undefined')
+      localStorage.removeItem(`sec:${key}`)
+  }
+  catch {}
+}
+
+export function hasSecureStorage(): boolean {
+  const sec = craftHandle()?.secureStorage
+  return Boolean(sec && typeof sec.set === 'function' && typeof sec.get === 'function')
+}
+
 export function isLocalDesktopAgentAvailable(): boolean {
   const appUrl = String(nativeBridge()?.appURL ?? '')
   return /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\b/i.test(appUrl)
@@ -87,7 +264,8 @@ export function getAppVersionLabel(): string {
 
 export function getInitialWindowParam(key: string): string {
   try {
-    const params = (globalThis as { __stxNativeParams?: Record<string, unknown> }).__stxNativeParams
+    const g = globalThis as unknown as { __stxNativeParams?: Record<string, unknown> }
+    const params = g.__stxNativeParams
     if (params && typeof params === 'object' && params[key] != null)
       return String(params[key])
   }
@@ -107,6 +285,46 @@ export function setRefreshIntervalSec(sec: number): void {
   writeCraftStorage(REFRESH_KEY, String(Math.max(0, Math.round(sec))))
 }
 
+export function getMenuBarEnabled(): boolean {
+  const raw = readCraftStorage(MENUBAR_ENABLED_KEY)
+  return raw !== '0'
+}
+
+export function setMenuBarEnabled(enabled: boolean): void {
+  writeCraftStorage(MENUBAR_ENABLED_KEY, enabled ? '1' : '0')
+  notifyOtherWindows({ type: 'hq:menubar', enabled })
+}
+
+export function updateMenuBarStatusItem(opts: { enabled: boolean, title: string, tooltip?: string }): void {
+  try {
+    const item = craftHandle()?.desktop?.statusItem
+    if (!item)
+      return
+    if (!opts.enabled) {
+      if (typeof item.remove === 'function')
+        void item.remove('analyticshq-live')
+      return
+    }
+    const payload: CraftStatusItemOptions = {
+      id: 'analyticshq-live',
+      title: opts.title,
+      symbol: 'chart.xyaxis.line',
+      tooltip: opts.tooltip || 'AnalyticsHQ Live Visitors',
+      monospacedDigits: true,
+      popover: {
+        route: 'MenuBarPopover',
+        width: 340,
+        height: 440,
+      },
+    }
+    if (typeof item.create === 'function')
+      void item.create(payload)
+    else if (typeof item.update === 'function')
+      void item.update(payload)
+  }
+  catch {}
+}
+
 export function notifyOtherWindows(payload: Record<string, unknown>): void {
   try {
     const post = craftHandle()?.desktop?.post
@@ -114,6 +332,20 @@ export function notifyOtherWindows(payload: Record<string, unknown>): void {
       void post(payload)
   }
   catch {}
+}
+
+export function focusNativeMainWindow(): void {
+  try {
+    const desktop = craftHandle()?.desktop
+    if (typeof desktop?.focus === 'function')
+      void desktop.focus('main')
+    else if (typeof desktop?.show === 'function')
+      void desktop.show('main')
+    else if (typeof desktop?.openWindow === 'function')
+      void desktop.openWindow({ name: 'main', route: 'Main', title: 'AnalyticsHQ' })
+  }
+  catch {}
+  notifyOtherWindows({ type: 'hq:focus' })
 }
 
 export function openNativeSettingsWindow(appName: string, pane?: string): boolean {
@@ -125,10 +357,10 @@ export function openNativeSettingsWindow(appName: string, pane?: string): boolea
         route: 'Settings',
         title: `${appName} Settings`,
         titlebarStyle: 'transparent',
-        width: 780,
-        height: 540,
-        minWidth: 660,
-        minHeight: 460,
+        width: 800,
+        height: 560,
+        minWidth: 680,
+        minHeight: 480,
         ...(pane ? { params: { pane } } : {}),
       })
       if (pane)
@@ -169,9 +401,39 @@ export function onDesktopMessage(handler: (message: Record<string, unknown>, fro
   return () => {}
 }
 
+export function onDeepLinkOpen(handler: (url: string) => void): () => void {
+  try {
+    const register = craftHandle()?.desktop?.onOpenURL
+    if (typeof register === 'function') {
+      const stop = register(handler)
+      if (typeof stop === 'function')
+        return stop
+    }
+  }
+  catch {}
+  return () => {}
+}
+
+export function onMobileAppear(handler: () => void): () => void {
+  try {
+    const register = craftHandle()?.navigation?.onAppear
+    if (typeof register === 'function') {
+      const stop = register(handler)
+      if (typeof stop === 'function')
+        return stop
+    }
+  }
+  catch {}
+  return () => {}
+}
+
 export async function getLaunchAtLogin(): Promise<boolean> {
   try {
     const desktop = craftHandle()?.desktop
+    if (typeof desktop?.launchAtLogin?.get === 'function') {
+      const res = await desktop.launchAtLogin.get()
+      return Boolean(res === true || (typeof res === 'object' && res?.enabled === true))
+    }
     if (typeof desktop?.getLaunchAtLogin === 'function') {
       const res = await desktop.getLaunchAtLogin()
       return Boolean(res === true || (typeof res === 'object' && res?.enabled === true))
@@ -184,6 +446,10 @@ export async function getLaunchAtLogin(): Promise<boolean> {
 export async function setLaunchAtLogin(enabled: boolean): Promise<boolean> {
   try {
     const desktop = craftHandle()?.desktop
+    if (typeof desktop?.launchAtLogin?.set === 'function') {
+      const res = await desktop.launchAtLogin.set(enabled)
+      return Boolean(res === true || (typeof res === 'object' && res?.enabled === true))
+    }
     if (typeof desktop?.setLaunchAtLogin === 'function') {
       const res = await desktop.setLaunchAtLogin(enabled)
       return Boolean(res === true || (typeof res === 'object' && res?.enabled === true))
@@ -191,6 +457,47 @@ export async function setLaunchAtLogin(enabled: boolean): Promise<boolean> {
   }
   catch {}
   return false
+}
+
+export async function exportNativeFile(filename: string, content: string, mimeType = 'text/csv'): Promise<boolean> {
+  try {
+    const fn = craftHandle()?.desktop?.exportFile
+    if (typeof fn === 'function') {
+      await fn({ filename, content, mimeType })
+      return true
+    }
+  }
+  catch {}
+  return copyToClipboard(content)
+}
+
+export async function shareNativeText(payload: { title?: string, text?: string, url?: string }): Promise<boolean> {
+  try {
+    const fn = craftHandle()?.share?.share
+    if (typeof fn === 'function') {
+      await fn(payload)
+      return true
+    }
+  }
+  catch {}
+  return copyToClipboard(payload.url || payload.text || '')
+}
+
+export async function scanNativeQrCode(): Promise<string | null> {
+  try {
+    const scan = craftHandle()?.qrScanner?.scan
+    if (typeof scan === 'function') {
+      const raw = await scan()
+      if (typeof raw === 'string')
+        return raw.trim() || null
+      if (raw && typeof raw === 'object') {
+        const val = String(raw.data ?? raw.value ?? '').trim()
+        return val || null
+      }
+    }
+  }
+  catch {}
+  return null
 }
 
 function emptySnapshot(): LocalDiscoverySnapshot {
@@ -315,21 +622,6 @@ export async function saveDesktopDiscoverySettings(input: {
   }
 }
 
-export interface NativeMenuItem {
-  id?: string
-  label?: string
-  shortcut?: string
-  icon?: string
-  separator?: boolean
-  disabled?: boolean
-  checked?: boolean
-}
-
-export interface NativeMenuDefinition {
-  title: string
-  items: NativeMenuItem[]
-}
-
 export function setNativeAppMenus(menus: NativeMenuDefinition[]): void {
   try {
     const fn = craftHandle()?.desktop?.setMenus
@@ -345,6 +637,10 @@ export async function copyToClipboard(text: string): Promise<boolean> {
     return false
   try {
     const clip = craftHandle()?.clipboard
+    if (typeof clip?.write === 'function') {
+      await clip.write(value)
+      return true
+    }
     if (typeof clip?.setString === 'function') {
       await clip.setString(value)
       return true
@@ -368,19 +664,6 @@ export function sourceLabel(source?: string): string {
   if (source === 'stacks')
     return 'Stacks'
   return 'Saved'
-}
-
-export interface DesktopUpdateStatus {
-  currentVersion: string
-  state: 'unavailable' | 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'installing' | 'installed' | 'error'
-  selfUpdating: boolean
-  reason?: string
-  version?: string
-  notes?: string
-  publishedAt?: string
-  progress?: number
-  error?: string
-  lastCheckedAt?: string
 }
 
 function normalizeUpdateStatus(raw: DesktopUpdateStatus): DesktopUpdateStatus {
@@ -407,7 +690,7 @@ export async function getDesktopUpdateStatus(): Promise<DesktopUpdateStatus> {
     const updater = craftHandle()?.updater
     if (typeof updater?.status === 'function') {
       const status = await updater.status()
-      if (status && typeof status === 'object' && typeof status.state === 'string')
+      if (status && typeof status === 'object' && typeof (status as { state?: unknown }).state === 'string')
         return normalizeUpdateStatus(status as DesktopUpdateStatus)
     }
   }
@@ -420,7 +703,7 @@ export function onDesktopUpdateChange(handler: (status: DesktopUpdateStatus) => 
     const onChange = craftHandle()?.updater?.onChange
     if (typeof onChange === 'function') {
       const stop = onChange((status: unknown) => {
-        if (status && typeof status === 'object' && typeof (status as DesktopUpdateStatus).state === 'string')
+        if (status && typeof status === 'object' && typeof (status as { state?: unknown }).state === 'string')
           handler(normalizeUpdateStatus(status as DesktopUpdateStatus))
       })
       if (typeof stop === 'function')
@@ -436,7 +719,7 @@ export async function checkDesktopUpdate(): Promise<DesktopUpdateStatus> {
     const updater = craftHandle()?.updater
     if (typeof updater?.check === 'function') {
       const status = await updater.check()
-      if (status && typeof status === 'object' && typeof status.state === 'string')
+      if (status && typeof status === 'object' && typeof (status as { state?: unknown }).state === 'string')
         return normalizeUpdateStatus(status as DesktopUpdateStatus)
     }
   }
@@ -449,7 +732,7 @@ export async function installDesktopUpdate(): Promise<DesktopUpdateStatus> {
     const updater = craftHandle()?.updater
     if (typeof updater?.install === 'function') {
       const status = await updater.install()
-      if (status && typeof status === 'object' && typeof status.state === 'string')
+      if (status && typeof status === 'object' && typeof (status as { state?: unknown }).state === 'string')
         return normalizeUpdateStatus(status as DesktopUpdateStatus)
     }
   }

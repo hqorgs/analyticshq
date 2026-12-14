@@ -1,0 +1,171 @@
+<script client>
+import type { AnalyticsProfile, AnalyticsRange, AnalyticsSummary } from '../analytics-client'
+import {
+  activeProfile,
+  buildTimeseriesPaths,
+  DEFAULT_ANALYTICS_URL,
+  emptyAnalyticsSummary,
+  fetchAnalyticsDashboard,
+  formatCount,
+  loadCachedSnapshot,
+  openAnalyticsSettings,
+  openExternalUrl,
+} from '../analytics-client'
+import { focusNativeMainWindow } from '../desktop-sync'
+
+const profile = state<AnalyticsProfile | null>(activeProfile())
+const popoverRange = state<AnalyticsRange>('24h')
+const loading = state(false)
+const summary = state<AnalyticsSummary>(emptyAnalyticsSummary())
+const updatedAt = state('')
+
+const spark = derived(() => buildTimeseriesPaths(summary().timeseries, 296, 68))
+
+async function refresh(): Promise<void> {
+  const current = activeProfile()
+  profile.set(current)
+  if (!current)
+    return
+  const r = popoverRange()
+  const cached = loadCachedSnapshot(current.id, r)
+  if (cached && summary().pageviews === 0) {
+    summary.set(cached.summary)
+    updatedAt.set(cached.fetchedAt)
+  }
+  loading.set(true)
+  try {
+    const data = await fetchAnalyticsDashboard(current, r)
+    summary.set(data.summary)
+    updatedAt.set(data.fetchedAt)
+  }
+  catch {}
+  finally {
+    loading.set(false)
+  }
+}
+
+function setRange(next: AnalyticsRange): void {
+  if (popoverRange() === next)
+    return
+  popoverRange.set(next)
+  void refresh()
+}
+
+function focusMainWindow(): void {
+  focusNativeMainWindow()
+}
+
+function openSettings(): void {
+  openAnalyticsSettings('general')
+}
+
+function openWeb(): void {
+  const p = profile()
+  openExternalUrl(p ? `${p.url}/dashboard?site=${encodeURIComponent(p.siteId)}` : `${DEFAULT_ANALYTICS_URL}/dashboard`)
+}
+
+const livePoll = useInterval(() => {
+  if (profile() && !loading())
+    void refresh()
+}, 30_000, { immediate: true })
+
+onMount(() => {
+  void refresh()
+  return () => livePoll.pause()
+})
+</script>
+
+<View material="popover" class="flex-col gap-[12px] p-[16px] w-[340px]" testID="analyticshq-menubar-popover">
+  <View class="flex-row items-center justify-between">
+    <View class="flex-row gap-[8px] items-center">
+      <View class="h-[8px] w-[8px] rounded-full" style="background-color: #10b981" />
+      <Text class="font-semibold text-[13px]" style="color: label" :numberOfLines="1" :text="profile()?.name || 'AnalyticsHQ'" />
+    </View>
+    <View class="flex-row gap-[6px] items-center">
+      <View class="px-[8px] py-[2px] rounded-full" style="background-color: #10b98122">
+        <Text class="font-bold text-[11px]" style="color: #059669; font-variant-numeric: tabular-nums" :text="formatCount(summary().realtimeVisitors) + ' live'" />
+      </View>
+      <Pressable class="items-center justify-center h-[24px] w-[24px] border rounded-[6px]" style="border-color: separator" @click="openSettings()">
+        <Icon symbol="gearshape" class="h-[12px] w-[12px]" style="color: secondaryLabel" />
+      </Pressable>
+    </View>
+  </View>
+
+  <View :if="!profile()" class="flex-col gap-[8px] py-[12px]">
+    <Text class="text-[12px]" style="color: secondaryLabel" :text="'Open AnalyticsHQ to connect your first site.'" />
+    <Pressable class="items-center justify-center h-[32px] rounded-[8px]" style="background-color: #2563eb" @click="focusMainWindow()">
+      <Text class="font-semibold text-[12px]" style="color: #ffffff" :text="'Open AnalyticsHQ'" />
+    </Pressable>
+  </View>
+
+  <View :if="profile()" class="flex-col gap-[10px]">
+    <View class="flex-row gap-[4px] items-center justify-between">
+      <Text class="font-semibold text-[10px]" style="color: secondaryLabel" :text="updatedAt() ? 'UPDATED ' + updatedAt().slice(11, 16) + ' UTC' : 'LIVE SUMMARY'" />
+      <View class="flex-row gap-[2px] p-[2px] border rounded-[7px]" style="background-color: controlBackground; border-color: separator">
+        <Pressable
+          class="px-[8px] py-[2px] rounded-[5px]"
+          :style="popoverRange() === '24h' ? 'background-color: #2563eb' : 'background-color: transparent'"
+          @click="setRange('24h')"
+        >
+          <Text class="font-semibold text-[10px]" :style="popoverRange() === '24h' ? 'color: #ffffff' : 'color: secondaryLabel'" :text="'24h'" />
+        </Pressable>
+        <Pressable
+          class="px-[8px] py-[2px] rounded-[5px]"
+          :style="popoverRange() === '7d' ? 'background-color: #2563eb' : 'background-color: transparent'"
+          @click="setRange('7d')"
+        >
+          <Text class="font-semibold text-[10px]" :style="popoverRange() === '7d' ? 'color: #ffffff' : 'color: secondaryLabel'" :text="'7d'" />
+        </Pressable>
+      </View>
+    </View>
+
+    <View class="flex-row gap-[8px]">
+      <View class="flex-1 flex-col gap-[2px] p-[10px] border rounded-[10px]" style="background-color: controlBackground; border-color: separator">
+        <Text class="font-semibold text-[10px]" style="color: secondaryLabel" :text="popoverRange().toUpperCase() + ' PAGEVIEWS'" />
+        <Text class="font-bold text-[19px]" style="color: label; font-variant-numeric: tabular-nums" :text="formatCount(summary().pageviews)" />
+      </View>
+      <View class="flex-1 flex-col gap-[2px] p-[10px] border rounded-[10px]" style="background-color: controlBackground; border-color: separator">
+        <Text class="font-semibold text-[10px]" style="color: secondaryLabel" :text="popoverRange().toUpperCase() + ' VISITORS'" />
+        <Text class="font-bold text-[19px]" style="color: label; font-variant-numeric: tabular-nums" :text="formatCount(summary().visitors)" />
+      </View>
+    </View>
+
+    <View :if="summary().timeseries.length > 0" class="p-[6px] h-[68px] w-full border rounded-[8px]" style="background-color: controlBackground; border-color: separator">
+      <Svg viewBox="0 0 296 68" class="h-[56px] w-full">
+        <Path :d="spark().areaPath" fill="#2563eb" fill-opacity="0.16" />
+        <Path :d="spark().viewsLine" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      </Svg>
+    </View>
+
+    <View class="flex-col gap-[5px]">
+      <Text class="font-semibold text-[10px]" style="color: secondaryLabel" :text="'TOP PAGES (' + popoverRange().toUpperCase() + ')'" />
+      <View :for="p in summary().topPages.slice(0, 3)" :key="p.path" class="flex-row gap-[8px] items-center justify-between">
+        <Text class="flex-1 text-[12px]" style="color: label" :numberOfLines="1" :text="p.path" />
+        <Text class="font-semibold text-[11px]" style="color: secondaryLabel; font-variant-numeric: tabular-nums" :text="formatCount(p.pageviews)" />
+      </View>
+      <Text :if="summary().topPages.length === 0" class="text-[11px]" style="color: secondaryLabel" :text="'No pageviews in this window.'" />
+    </View>
+
+    <View class="flex-col gap-[5px]">
+      <Text class="font-semibold text-[10px]" style="color: secondaryLabel" :text="'TOP COUNTRIES'" />
+      <View :for="c in summary().countries.slice(0, 3)" :key="c.code" class="flex-row gap-[8px] items-center justify-between">
+        <Text class="flex-1 text-[12px]" style="color: label" :numberOfLines="1" :text="c.code + '  ' + c.name" />
+        <Text class="font-semibold text-[11px]" style="color: secondaryLabel; font-variant-numeric: tabular-nums" :text="formatCount(c.count)" />
+      </View>
+    </View>
+
+    <View class="h-[1px]" style="background-color: separator" />
+
+    <View class="flex-row gap-[6px] items-center justify-between">
+      <Pressable class="flex-1 items-center justify-center h-[30px] rounded-[7px]" style="background-color: #2563eb" @click="focusMainWindow()">
+        <Text class="font-semibold text-[12px]" style="color: #ffffff" :text="'Open App'" />
+      </Pressable>
+      <Pressable class="items-center justify-center px-[10px] h-[30px] border rounded-[7px]" style="border-color: separator" @click="refresh()">
+        <Text class="font-medium text-[11px]" style="color: label" :text="loading() ? '...' : 'Refresh'" />
+      </Pressable>
+      <Pressable class="items-center justify-center px-[10px] h-[30px] border rounded-[7px]" style="border-color: separator" @click="openWeb()">
+        <Text class="font-medium text-[11px]" style="color: label" :text="'Web'" />
+      </Pressable>
+    </View>
+  </View>
+</View>

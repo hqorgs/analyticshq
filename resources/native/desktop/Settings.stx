@@ -1,5 +1,4 @@
 <script client>
-import { useInterval, useTimeout } from '@stacksjs/stx/composables/use-timer'
 import type { AnalyticsProfile } from '../analytics-client'
 import {
   activeProfile,
@@ -24,13 +23,16 @@ import {
   getDesktopUpdateStatus,
   getInitialWindowParam,
   getLaunchAtLogin,
+  getMenuBarEnabled,
   getRefreshIntervalSec,
+  hasSecureStorage,
   installDesktopUpdate,
   notifyOtherWindows,
   onDesktopMessage,
   onDesktopUpdateChange,
   relaunchDesktopForUpdate,
   setLaunchAtLogin,
+  setMenuBarEnabled,
   setRefreshIntervalSec,
   sourceLabel,
 } from '../desktop-sync'
@@ -48,10 +50,13 @@ const agentAvailable = state(false)
 const scanning = state(false)
 const copiedKey = state(false)
 const statusNotice = state('')
+const confirmRemoveId = state('')
 
 const newRootInput = state('')
 const refreshIntervalSec = state(getRefreshIntervalSec())
 const launchAtLogin = state(false)
+const menuBarEnabled = state(getMenuBarEnabled())
+const keychainReady = state(hasSecureStorage())
 const appVersion = getAppVersionLabel()
 const updateStatus = state<DesktopUpdateStatus | null>(null)
 const canSelfUpdate = derived(() => {
@@ -72,7 +77,7 @@ const formName = state('')
 const connectBusy = state(false)
 const connectNotice = state('')
 const connectCode = state('')
-let pollTimer: ReturnType<typeof useInterval> | null = null
+const activeConnectSession = state<{ host: string, code: string, confirmCode?: string, approveUrl: string } | null>(null)
 
 const activeWorkspaceLabel = derived(() => profile()?.name || 'No site connected')
 const activeWorkspaceDesc = derived(() => {
@@ -95,12 +100,29 @@ const stacksRegistryDesc = derived(() => {
 })
 const dashboardUrl = derived(() => `${profile()?.url || DEFAULT_ANALYTICS_URL}/dashboard`)
 
-function stopPolling(): void {
-  if (pollTimer) {
-    pollTimer.pause()
-    pollTimer = null
+const copiedReset = useTimeout(() => copiedKey.set(false), 1800)
+
+const connectPoll = useInterval(async () => {
+  const session = activeConnectSession()
+  if (!session)
+    return
+  const res = await pollBrowserConnect(session)
+  if (res.status === 'approved' && res.profile) {
+    connectPoll.pause()
+    activeConnectSession.set(null)
+    connectCode.set('')
+    profile.set(res.profile)
+    profiles.set(loadProfiles().profiles)
+    connectNotice.set(`Connected to ${res.profile.name}.`)
+    currentPane.set('workspaces')
   }
-}
+  else if (res.status === 'expired') {
+    connectPoll.pause()
+    activeConnectSession.set(null)
+    connectCode.set('')
+    connectNotice.set('Browser sign-in expired. Click Sign In to try again.')
+  }
+}, 2200, { immediate: false })
 
 function rowDescription(item: AnalyticsProfile): string {
   const parts: string[] = [item.siteId, sourceLabel(item.source)]
@@ -117,7 +139,7 @@ async function copyActiveKey(): Promise<void> {
     return
   if (await copyToClipboard(key)) {
     copiedKey.set(true)
-    useTimeout(() => copiedKey.set(false), 1800)
+    copiedReset.start()
   }
 }
 
@@ -157,12 +179,18 @@ function chooseWorkspace(id: string): void {
   const picked = selectProfile(id)
   if (!picked)
     return
+  confirmRemoveId.set('')
   profile.set(picked)
   profiles.set(loadProfiles().profiles)
   statusNotice.set(`Switched to ${picked.name}.`)
 }
 
-function removeWorkspace(id: string): void {
+function requestRemoveWorkspace(id: string): void {
+  if (confirmRemoveId() !== id) {
+    confirmRemoveId.set(id)
+    return
+  }
+  confirmRemoveId.set('')
   removeProfile(id)
   profile.set(activeProfile())
   profiles.set(loadProfiles().profiles)
@@ -219,6 +247,11 @@ async function toggleLaunchAtLogin(nextVal: boolean): Promise<void> {
   launchAtLogin.set(actual)
 }
 
+function toggleMenuBar(nextVal: boolean): void {
+  menuBarEnabled.set(nextVal)
+  setMenuBarEnabled(nextVal)
+}
+
 async function checkForUpdates(): Promise<void> {
   const next = await checkDesktopUpdate()
   updateStatus.set(next)
@@ -254,28 +287,14 @@ async function saveManualKey(): Promise<void> {
 
 async function beginBrowserSignIn(): Promise<void> {
   connectNotice.set('')
-  stopPolling()
+  connectPoll.pause()
   try {
     const session = await startBrowserConnect(formUrl(), 'AnalyticsHQ macOS')
-    connectCode.set(session.code)
+    activeConnectSession.set(session)
+    connectCode.set(session.confirmCode || session.code)
     openExternalUrl(session.approveUrl)
-    connectNotice.set(`Approve code ${session.code} in your browser to finish signing in.`)
-    pollTimer = useInterval(async () => {
-      const res = await pollBrowserConnect(session)
-      if (res.status === 'approved' && res.profile) {
-        stopPolling()
-        connectCode.set('')
-        profile.set(res.profile)
-        profiles.set(loadProfiles().profiles)
-        connectNotice.set(`Connected to ${res.profile.name}.`)
-        currentPane.set('workspaces')
-      }
-      else if (res.status === 'expired') {
-        stopPolling()
-        connectCode.set('')
-        connectNotice.set('Browser sign-in expired. Click Sign In to try again.')
-      }
-    }, 2200)
+    connectNotice.set(`Approve code ${session.confirmCode || session.code} in your browser to finish signing in.`)
+    connectPoll.resume()
   }
   catch (err) {
     connectNotice.set(err instanceof Error ? err.message : 'Could not start browser sign-in.')
@@ -296,7 +315,7 @@ onMount(() => {
     }
   })
   return () => {
-    stopPolling()
+    connectPoll.pause()
     stopUpdates()
     stopMessages()
   }
@@ -311,7 +330,7 @@ onMount(() => {
       <SettingsSidebarItem id="discovery" label="Local Projects" symbol="magnifyingglass.circle.fill" tone="orange" keywords="dotenv folders auto scan stacks" />
     </SettingsSidebarGroup>
     <SettingsSidebarGroup>
-      <SettingsSidebarItem id="general" label="General" symbol="gearshape.fill" tone="grey" :badge="updateBadge()" keywords="refresh interval login startup about update software" />
+      <SettingsSidebarItem id="general" label="General" symbol="gearshape.fill" tone="grey" :badge="updateBadge()" keywords="refresh interval login startup menubar about update software" />
     </SettingsSidebarGroup>
   </template>
 
@@ -332,23 +351,23 @@ onMount(() => {
         setting="active-workspace"
         keywords="active current site"
       >
-        <Text class="text-[12px] font-medium" style="color: secondaryLabel" :text="activeSourceText()" />
+        <View class="flex-row gap-[8px] items-center">
+          <Text class="font-medium text-[12px]" style="color: secondaryLabel" :text="activeSourceText()" />
+          <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" style="background-color: #2563eb" @click="refreshDiscovery(true)">
+            <Text class="font-medium text-[12px]" style="color: #ffffff" :text="scanning() ? 'Scanning...' : 'Rescan'" />
+          </Pressable>
+        </View>
       </SettingsRow>
       <SettingsRow
         :if="profile()"
         label="Read key"
-        :description="profile() ? maskAnalyticsKey(profile()?.readKey || '') : ''"
+        :description="(profile() ? maskAnalyticsKey(profile()?.readKey || '') : '') + (keychainReady() ? ' · Stored in Keychain' : '')"
         setting="active-key"
-        keywords="read key token"
+        keywords="read key token keychain"
       >
-        <View class="flex-row items-center gap-[6px]">
-          <Pressable class="h-[26px] px-[10px] rounded-[6px] border items-center justify-center" style="border-color: separator" @click="copyActiveKey()">
-            <Text class="text-[12px] font-medium text-center" :style="copiedKey() ? 'color: #059669' : 'color: label'" :text="copiedKey() ? 'Copied' : 'Copy Key'" />
-          </Pressable>
-          <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center" style="background-color: #2563eb" @click="refreshDiscovery(true)">
-          <Text class="text-[12px] font-medium" style="color: #ffffff" :text="scanning() ? 'Scanning...' : 'Rescan'" />
+        <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="copyActiveKey()">
+          <Text class="font-medium text-[12px] text-center" :style="copiedKey() ? 'color: #059669' : 'color: label'" :text="copiedKey() ? 'Copied' : 'Copy Key'" />
         </Pressable>
-        </View>
       </SettingsRow>
     </SettingsGroup>
 
@@ -360,8 +379,8 @@ onMount(() => {
         setting="empty-workspaces"
         multiline
       >
-        <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center" style="background-color: #2563eb" @click="currentPane.set('connect')">
-          <Text class="text-[12px] font-medium" style="color: #ffffff" :text="'Connect'" />
+        <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" style="background-color: #2563eb" @click="currentPane.set('connect')">
+          <Text class="font-medium text-[12px]" style="color: #ffffff" :text="'Connect'" />
         </Pressable>
       </SettingsRow>
 
@@ -373,24 +392,25 @@ onMount(() => {
         :setting="'workspace-' + item.id"
         keywords="workspace site switch"
       >
-        <View class="flex-row items-center gap-[8px]">
+        <View class="flex-row gap-[8px] items-center">
           <Pressable
             :if="!isProfileActive(item)"
-            class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border"
+            class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]"
             style="border-color: separator"
             @click="chooseWorkspace(item.id)"
           >
-            <Text class="text-[12px] font-medium" style="color: label" :text="'Use'" />
+            <Text class="font-medium text-[12px]" style="color: label" :text="'Use'" />
           </Pressable>
-          <View :if="isProfileActive(item)" class="h-[24px] px-[9px] rounded-full items-center justify-center" style="background-color: #2563eb20">
-            <Text class="text-[11px] font-semibold" style="color: #2563eb" :text="'Active'" />
+          <View :if="isProfileActive(item)" class="items-center justify-center px-[9px] h-[24px] rounded-full" style="background-color: #2563eb20">
+            <Text class="font-semibold text-[11px]" style="color: #2563eb" :text="'Active'" />
           </View>
           <Pressable
             :if="isManualProfile(item)"
-            class="h-[26px] px-[8px] rounded-[6px] items-center justify-center"
-            @click="removeWorkspace(item.id)"
+            class="items-center justify-center px-[8px] h-[26px] rounded-[6px]"
+            :style="confirmRemoveId() === item.id ? 'background-color: #dc2626' : 'background-color: transparent'"
+            @click="requestRemoveWorkspace(item.id)"
           >
-            <Text class="text-[12px]" style="color: #2563eb" :text="'Remove'" />
+            <Text class="font-medium text-[12px]" :style="confirmRemoveId() === item.id ? 'color: #ffffff' : 'color: #dc2626'" :text="confirmRemoveId() === item.id ? 'Confirm' : 'Remove'" />
           </Pressable>
         </View>
       </SettingsRow>
@@ -407,16 +427,16 @@ onMount(() => {
         setting="browser-connect"
         keywords="oauth browser login"
       >
-        <Pressable class="h-[28px] px-[12px] rounded-[6px] items-center justify-center" style="background-color: #2563eb" @click="beginBrowserSignIn()">
-          <Text class="text-[12px] font-semibold" style="color: #ffffff" :text="connectCode() ? 'Re-open Browser' : 'Sign In with Browser'" />
+        <Pressable class="items-center justify-center px-[12px] h-[28px] rounded-[6px]" style="background-color: #2563eb" @click="beginBrowserSignIn()">
+          <Text class="font-semibold text-[12px]" style="color: #ffffff" :text="connectCode() ? 'Re-open Browser' : 'Sign In with Browser'" />
         </Pressable>
       </SettingsRow>
     </SettingsGroup>
 
-    <SettingsGroup header="Manual Connection" :footer="connectNotice() || 'Verified directly against your AnalyticsHQ server before saving.'">
+    <SettingsGroup header="Manual Connection" :footer="connectNotice() || 'Verified directly against your AnalyticsHQ server and stored in macOS Keychain.'">
       <SettingsRow label="Host URL" setting="manual-host" keywords="url server host">
         <TextInput
-          class="w-[240px] h-[28px] px-[8px] rounded-[6px] border text-[12px]"
+          class="px-[8px] h-[28px] w-[240px] text-[12px] border rounded-[6px]"
           style="border-color: separator"
           placeholder="https://analyticshq.org"
           :value="formUrl()"
@@ -425,7 +445,7 @@ onMount(() => {
       </SettingsRow>
       <SettingsRow label="Site ID" setting="manual-site" keywords="site id">
         <TextInput
-          class="w-[240px] h-[28px] px-[8px] rounded-[6px] border text-[12px]"
+          class="px-[8px] h-[28px] w-[240px] text-[12px] border rounded-[6px]"
           style="border-color: separator"
           placeholder="69c8bfbf9ceec19f..."
           :value="formSiteId()"
@@ -434,7 +454,7 @@ onMount(() => {
       </SettingsRow>
       <SettingsRow label="Read Key" setting="manual-key" keywords="read key token secret">
         <TextInput
-          class="w-[240px] h-[28px] px-[8px] rounded-[6px] border text-[12px]"
+          class="px-[8px] h-[28px] w-[240px] text-[12px] border rounded-[6px]"
           style="border-color: separator"
           placeholder="ahq_read_..."
           :secure="true"
@@ -444,7 +464,7 @@ onMount(() => {
       </SettingsRow>
       <SettingsRow label="Display Name" description="Optional label shown in the sidebar." setting="manual-name" keywords="name label">
         <TextInput
-          class="w-[240px] h-[28px] px-[8px] rounded-[6px] border text-[12px]"
+          class="px-[8px] h-[28px] w-[240px] text-[12px] border rounded-[6px]"
           style="border-color: separator"
           placeholder="My Site"
           :value="formName()"
@@ -452,8 +472,8 @@ onMount(() => {
         />
       </SettingsRow>
       <SettingsRow label="Verify & Save" setting="manual-save">
-        <Pressable class="h-[28px] px-[14px] rounded-[6px] items-center justify-center" style="background-color: #2563eb" @click="saveManualKey()">
-          <Text class="text-[12px] font-semibold" style="color: #ffffff" :text="connectBusy() ? 'Verifying...' : 'Connect Site'" />
+        <Pressable class="items-center justify-center px-[14px] h-[28px] rounded-[6px]" style="background-color: #2563eb" @click="saveManualKey()">
+          <Text class="font-semibold text-[12px]" style="color: #ffffff" :text="connectBusy() ? 'Verifying...' : 'Connect Site'" />
         </Pressable>
       </SettingsRow>
     </SettingsGroup>
@@ -477,8 +497,8 @@ onMount(() => {
         setting="stacks-registry"
         keywords="hq-desktop.json registry"
       >
-        <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border" style="border-color: separator" @click="refreshDiscovery(true)">
-          <Text class="text-[12px] font-medium" style="color: label" :text="scanning() ? 'Scanning...' : 'Rescan Now'" />
+        <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="refreshDiscovery(true)">
+          <Text class="font-medium text-[12px]" style="color: label" :text="scanning() ? 'Scanning...' : 'Rescan Now'" />
         </Pressable>
       </SettingsRow>
     </SettingsGroup>
@@ -492,63 +512,66 @@ onMount(() => {
         tone="grey"
         :setting="'root-' + root"
       >
-        <Pressable class="h-[24px] px-[8px] rounded-[6px] items-center justify-center" @click="removeScanRoot(root)">
-          <Text class="text-[12px]" style="color: #2563eb" :text="'Remove'" />
+        <Pressable class="items-center justify-center px-[8px] h-[24px] rounded-[6px]" @click="removeScanRoot(root)">
+          <Text class="text-[12px]" style="color: #dc2626" :text="'Remove'" />
         </Pressable>
       </SettingsRow>
       <SettingsRow label="Add folder" description="Path such as ~/Code or ~/Work" setting="add-root" keywords="add folder path">
-        <View class="flex-row items-center gap-[6px]">
+        <View class="flex-row gap-[6px] items-center">
           <TextInput
-            class="w-[180px] h-[26px] px-[8px] rounded-[6px] border text-[12px]"
+            class="px-[8px] h-[26px] w-[180px] text-[12px] border rounded-[6px]"
             style="border-color: separator"
             placeholder="~/Code/Clients"
             :value="newRootInput()"
             @input="newRootInput.set(readEventText($event))"
           />
-          <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center" style="background-color: #2563eb" @click="addScanRoot()">
-            <Text class="text-[12px] font-medium" style="color: #ffffff" :text="'Add'" />
+          <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" style="background-color: #2563eb" @click="addScanRoot()">
+            <Text class="font-medium text-[12px]" style="color: #ffffff" :text="'Add'" />
           </Pressable>
         </View>
       </SettingsRow>
       <SettingsRow label="Reset default folders" setting="reset-roots">
-        <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border" style="border-color: separator" @click="resetScanRoots()">
-          <Text class="text-[12px] font-medium" style="color: label" :text="'Restore Defaults'" />
+        <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="resetScanRoots()">
+          <Text class="font-medium text-[12px]" style="color: label" :text="'Restore Defaults'" />
         </Pressable>
       </SettingsRow>
     </SettingsGroup>
   </SettingsPane>
 
-  <SettingsPane id="general" title="General" keywords="refresh interval login startup version">
-    <SettingsGroup header="Sync & Startup">
+  <SettingsPane id="general" title="General" keywords="refresh interval login startup menubar version">
+    <SettingsGroup header="Menu Bar & Startup">
+      <SettingsRow label="Show live visitors in Menu Bar" description="Display the live visitor count and quick-glance popover in your macOS menu bar." setting="menubar-item" keywords="menubar status item live">
+        <Switch variant="mac" :checked="menuBarEnabled()" @change="toggleMenuBar($event)" />
+      </SettingsRow>
       <SettingsRow label="Auto-refresh interval" description="Keep traffic and live visitor counts updated while AnalyticsHQ is open." setting="refresh-interval" keywords="poll refresh interval">
-        <View class="flex-row items-center gap-[4px]">
+        <View class="flex-row gap-[4px] items-center">
           <Pressable
-            class="h-[26px] px-[9px] rounded-[6px] items-center justify-center"
+            class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
             :style="refreshIntervalSec() === 0 ? 'background-color: #2563eb' : 'background-color: #80808020'"
             @click="setRefreshSec(0)"
           >
-            <Text class="text-[11px] font-medium" :style="refreshIntervalSec() === 0 ? 'color: #ffffff' : 'color: label'" :text="'Off'" />
+            <Text class="font-medium text-[11px]" :style="refreshIntervalSec() === 0 ? 'color: #ffffff' : 'color: label'" :text="'Off'" />
           </Pressable>
           <Pressable
-            class="h-[26px] px-[9px] rounded-[6px] items-center justify-center"
+            class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
             :style="refreshIntervalSec() === 30 ? 'background-color: #2563eb' : 'background-color: #80808020'"
             @click="setRefreshSec(30)"
           >
-            <Text class="text-[11px] font-medium" :style="refreshIntervalSec() === 30 ? 'color: #ffffff' : 'color: label'" :text="'30s'" />
+            <Text class="font-medium text-[11px]" :style="refreshIntervalSec() === 30 ? 'color: #ffffff' : 'color: label'" :text="'30s'" />
           </Pressable>
           <Pressable
-            class="h-[26px] px-[9px] rounded-[6px] items-center justify-center"
+            class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
             :style="refreshIntervalSec() === 60 ? 'background-color: #2563eb' : 'background-color: #80808020'"
             @click="setRefreshSec(60)"
           >
-            <Text class="text-[11px] font-medium" :style="refreshIntervalSec() === 60 ? 'color: #ffffff' : 'color: label'" :text="'60s'" />
+            <Text class="font-medium text-[11px]" :style="refreshIntervalSec() === 60 ? 'color: #ffffff' : 'color: label'" :text="'60s'" />
           </Pressable>
           <Pressable
-            class="h-[26px] px-[9px] rounded-[6px] items-center justify-center"
+            class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
             :style="refreshIntervalSec() === 300 ? 'background-color: #2563eb' : 'background-color: #80808020'"
             @click="setRefreshSec(300)"
           >
-            <Text class="text-[11px] font-medium" :style="refreshIntervalSec() === 300 ? 'color: #ffffff' : 'color: label'" :text="'5m'" />
+            <Text class="font-medium text-[11px]" :style="refreshIntervalSec() === 300 ? 'color: #ffffff' : 'color: label'" :text="'5m'" />
           </Pressable>
         </View>
       </SettingsRow>
@@ -570,25 +593,31 @@ onMount(() => {
     </SettingsGroup>
 
     <SettingsGroup header="Keyboard Shortcuts">
-      <SettingsRow label="Switch sections" description="Jump directly between Overview, Top Pages, Sources, and Quotas." setting="shortcut-sections" keywords="keyboard shortcut cmd">
-        <Text class="text-[12px] font-semibold" style="color: secondaryLabel" :text="'⌘1 - ⌘4'" />
+      <SettingsRow label="Switch sections" description="Jump between Overview, Realtime, Pages & Events, Audience & Geo, and Web Vitals." setting="shortcut-sections" keywords="keyboard shortcut cmd">
+        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘1 - ⌘5'" />
       </SettingsRow>
-      <SettingsRow label="Quick site switcher" description="Open the searchable site switcher in the top-left sidebar." setting="shortcut-switcher" keywords="keyboard shortcut switch site">
-        <Text class="text-[12px] font-semibold" style="color: secondaryLabel" :text="'⌘K'" />
+      <SettingsRow label="Quick site switcher" description="Open the searchable site switcher modal." setting="shortcut-switcher" keywords="keyboard shortcut switch site">
+        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘K'" />
       </SettingsRow>
       <SettingsRow label="Refresh live telemetry" description="Fetch the latest pageviews, referrers, and live visitor metrics." setting="shortcut-refresh" keywords="keyboard shortcut reload refresh">
-        <Text class="text-[12px] font-semibold" style="color: secondaryLabel" :text="'⌘R'" />
+        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘R'" />
+      </SettingsRow>
+      <SettingsRow label="Copy tracking snippet" description="Copy the active site's first-party script tag to your clipboard." setting="shortcut-script" keywords="keyboard shortcut script copy embed">
+        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘⇧C'" />
+      </SettingsRow>
+      <SettingsRow label="Export CSV report" description="Export the active site metrics and timeseries as CSV." setting="shortcut-export" keywords="keyboard shortcut csv export">
+        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘E'" />
       </SettingsRow>
       <SettingsRow label="Open web dashboard" description="Launch the active site in your default browser." setting="shortcut-web" keywords="keyboard shortcut browser web">
-        <Text class="text-[12px] font-semibold" style="color: secondaryLabel" :text="'⌘⇧O'" />
+        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘⇧O'" />
       </SettingsRow>
     </SettingsGroup>
 
     <SettingsGroup header="About">
       <SettingsRow label="Version" :description="appVersion" setting="version" keywords="version build" />
       <SettingsRow label="AnalyticsHQ Web Dashboard" description="Open the full AnalyticsHQ web console in your browser." setting="web-dashboard">
-        <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border" style="border-color: separator" @click="openExternalUrl(dashboardUrl())">
-          <Text class="text-[12px] font-medium" style="color: label" :text="'Open Web'" />
+        <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="openExternalUrl(dashboardUrl())">
+          <Text class="font-medium text-[12px]" style="color: label" :text="'Open Web'" />
         </Pressable>
       </SettingsRow>
     </SettingsGroup>

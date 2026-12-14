@@ -1,75 +1,78 @@
 <script client>
-import { useInterval } from '@stacksjs/stx/composables/use-timer'
-import type { AnalyticsProfile, AnalyticsSummary, AnalyticsUsageMeter } from '../analytics-client'
+import type {
+  AnalyticsLiveSnapshot,
+  AnalyticsProfile,
+  AnalyticsRange,
+  AnalyticsSummary,
+  AnalyticsUsageMeter,
+} from '../analytics-client'
 import {
   activeProfile,
+  buildTimeseriesPaths,
   DEFAULT_ANALYTICS_URL,
+  emptyAnalyticsSummary,
+  exportSummaryCsv,
   fetchAnalyticsDashboard,
   formatCount,
+  formatDelta,
+  formatDuration,
+  formatVitalValue,
+  getStoredRange,
+  loadCachedSnapshot,
   loadProfiles,
-  maskAnalyticsKey,
   openAnalyticsSettings,
   openExternalUrl,
+  parseDeepLinkOrQr,
   pollBrowserConnect,
   readEventText,
-  removeProfile,
   selectProfile,
+  setStoredRange,
   startBrowserConnect,
+  subscribeLiveStream,
   syncLocalAnalyticsProjects,
+  upsertProfile,
   verifyAndSaveKey,
 } from '../analytics-client'
 import {
+  copyToClipboard,
+  focusNativeMainWindow,
   getDesktopUpdateStatus,
+  getMenuBarEnabled,
   getRefreshIntervalSec,
+  onDeepLinkOpen,
   onDesktopCommand,
   onDesktopMessage,
   onDesktopUpdateChange,
   setNativeAppMenus,
   sourceLabel,
+  updateMenuBarStatusItem,
 } from '../desktop-sync'
+import {
+  countryFlagEmoji,
+  NATIVE_COUNTRY_CENTROIDS,
+  NATIVE_MAP_VIEWBOX,
+  NATIVE_MICRO_MARKERS,
+  NATIVE_WORLD_COUNTRIES,
+} from '../world-paths'
 
-type Section = 'overview' | 'pages' | 'sources' | 'quotas' | 'settings'
+type Section = 'overview' | 'realtime' | 'pages' | 'audience' | 'vitals'
 
-interface SectionTheme {
-  canvasFrom: string
-  canvasVia: string
-  canvasTo: string
-  accent: string
-  badgeText: string
-}
-
-const SECTION_THEMES: Record<Section, SectionTheme> = {
-  overview: { canvasFrom: '#1d4ed8', canvasVia: '#143288', canvasTo: '#081642', accent: '#2563eb', badgeText: '#143288' },
-  pages: { canvasFrom: '#6d28d9', canvasVia: '#4c1d95', canvasTo: '#220d4a', accent: '#7c3aed', badgeText: '#4c1d95' },
-  sources: { canvasFrom: '#0f766e', canvasVia: '#115e59', canvasTo: '#042f2e', accent: '#0d9488', badgeText: '#115e59' },
-  quotas: { canvasFrom: '#c2410c', canvasVia: '#7c2d12', canvasTo: '#381206', accent: '#ea580c', badgeText: '#7c2d12' },
-  settings: { canvasFrom: '#be185d', canvasVia: '#831843', canvasTo: '#3b071e', accent: '#db2777', badgeText: '#831843' },
-}
+const RANGES: readonly AnalyticsRange[] = ['24h', '7d', '30d', '90d']
 
 const activeSection = state<Section>('overview')
-const activeTheme = derived(() => SECTION_THEMES[activeSection()])
-const rootCanvasStyle = derived(() => {
-  const t = activeTheme()
-  return `gradient-direction: to-br; gradient-from: ${t.canvasFrom}; gradient-via: ${t.canvasVia}; gradient-to: ${t.canvasTo}`
-})
-const range = state<'24h' | '7d' | '30d'>('7d')
+const range = state<AnalyticsRange>(getStoredRange())
 const profile = state<AnalyticsProfile | null>(activeProfile())
 const profiles = state<AnalyticsProfile[]>(loadProfiles().profiles)
 const loading = state(false)
 const errorText = state('')
+const noticeBanner = state('')
 const fetchedAt = state('')
+const isCached = state(false)
 const usage = state<AnalyticsUsageMeter[]>([])
-const summary = state<AnalyticsSummary>({
-  pageviews: 0,
-  visitors: 0,
-  sessions: 0,
-  bounceRate: 0,
-  avgDurationSeconds: 0,
-  realtimeVisitors: 0,
-  topPages: [],
-  referrers: [],
-  countries: [],
-})
+const summary = state<AnalyticsSummary>(emptyAnalyticsSummary())
+const selectedCountry = state('')
+const realtimeMapMode = state<'mapkit' | 'vector'>('vector')
+const liveConnected = state(false)
 
 const pageSearch = state('')
 const formUrl = state(profile()?.url || DEFAULT_ANALYTICS_URL)
@@ -79,50 +82,42 @@ const formName = state('')
 const formNotice = state('')
 const showQuickKey = state(false)
 const connectCode = state('')
-let pollTimer: ReturnType<typeof useInterval> | null = null
+const connectSession = state<{ host: string, code: string, confirmCode?: string, approveUrl: string } | null>(null)
 
-const profileName = derived(() => profile()?.name || 'AnalyticsHQ Site')
-const profileSite = derived(() => profile()?.siteId || 'Connect')
 const switcherOpen = state(false)
 const projectSearch = state('')
 const hasPendingUpdate = state(false)
-const refreshIntervalLabel = derived(() => {
-  const sec = getRefreshIntervalSec()
-  if (sec === 0)
-    return 'Manual only'
-  if (sec < 60)
-    return `Every ${sec}s`
-  return `Every ${Math.round(sec / 60)}m`
+const menuBarEnabled = state(getMenuBarEnabled())
+let lastRefreshAtMs = 0
+let stopLiveStream: (() => void) | null = null
+
+const profileName = derived(() => profile()?.name || 'Connect Site')
+const profileHost = derived(() => {
+  const p = profile()
+  return p ? (p.localPath || p.url.replace(/^https?:\/\//, '')) : 'No site connected'
 })
+const profileDashboardUrl = derived(() => {
+  const p = profile()
+  return p ? `${p.url}/dashboard?site=${encodeURIComponent(p.siteId)}` : `${DEFAULT_ANALYTICS_URL}/dashboard`
+})
+
 const filteredProfiles = derived(() => {
   const q = projectSearch().trim().toLowerCase()
   const list = profiles()
   if (!q)
     return list
   return list.filter((item) => {
-    const hay = `${item.name || ''} ${('project' in item ? item.project : '') || ''} ${item.siteId || ''} ${item.url || ''} ${sourceLabel(item.source)}`.toLowerCase()
+    const hay = `${item.name} ${item.siteId} ${item.url} ${sourceLabel(item.source)}`.toLowerCase()
     return hay.includes(q)
   })
 })
-const profileHost = derived(() => {
-  const p = profile()
-  return p ? (p.localPath || p.url.replace(/^https?:\/\//, '')) : 'Sign in to sync AnalyticsHQ'
-})
-const profileDashboardUrl = derived(() => `${profile()?.url || DEFAULT_ANALYTICS_URL}/dashboard`)
 
-const engagementScore = derived(() => {
-  const b = summary().bounceRate
-  if (b <= 0)
-    return 100
-  return Math.max(5, Math.min(100, Math.round(100 - b)))
-})
+const chartPaths = derived(() => buildTimeseriesPaths(summary().timeseries, 640, 172))
 
-const formattedDuration = derived(() => {
-  const sec = Math.round(summary().avgDurationSeconds || 0)
-  const min = Math.floor(sec / 60)
-  const rem = sec % 60
-  return min > 0 ? `${min}m ${rem}s` : `${rem}s`
-})
+const pvDelta = derived(() => formatDelta(summary().pageviews, summary().previous?.pageviews))
+const visDelta = derived(() => formatDelta(summary().visitors, summary().previous?.visitors))
+const sessDelta = derived(() => formatDelta(summary().sessions, summary().previous?.sessions))
+const durDelta = derived(() => formatDelta(summary().avgDurationSeconds, summary().previous?.avgDurationSeconds))
 
 const rankedPages = derived(() => {
   const q = pageSearch().trim().toLowerCase()
@@ -140,45 +135,177 @@ const rankedReferrers = derived(() => {
 const rankedCountries = derived(() => {
   const list = summary().countries
   const max = Math.max(1, list[0]?.count ?? 1)
-  return list.map(c => ({ ...c, pct: Math.max(6, Math.round((c.count / max) * 100)) }))
+  const total = list.reduce((acc, c) => acc + c.count, 0) || 1
+  return list.map(c => ({
+    ...c,
+    sharePct: Math.round((c.count / total) * 1000) / 10,
+    pct: Math.max(6, Math.round((c.count / max) * 100)),
+  }))
+})
+
+const countryCountMap = derived(() => {
+  const map: Record<string, number> = {}
+  for (const c of summary().countries)
+    map[c.code.toUpperCase()] = c.count
+  return map
+})
+
+const maxCountryCount = derived(() => {
+  const list = summary().countries
+  return Math.max(1, ...list.map(c => c.count))
+})
+
+const selectedCountryDetail = derived(() => {
+  const code = selectedCountry()
+  if (!code)
+    return null
+  const found = rankedCountries().find(c => c.code.toUpperCase() === code)
+  if (found)
+    return found
+  const worldRow = NATIVE_WORLD_COUNTRIES.find(w => w.id === code)
+  return {
+    code,
+    name: worldRow?.name || code,
+    flag: countryFlagEmoji(code),
+    count: 0,
+    visitors: 0,
+    sharePct: 0,
+    pct: 0,
+  }
+})
+
+const liveMapMarkers = derived(() => {
+  const pts = summary().live.points
+  const out: Array<{ id: string, title: string, subtitle: string, latitude: number, longitude: number, visitors: number }> = []
+  for (const pt of pts) {
+    const coords = pt.at || NATIVE_COUNTRY_CENTROIDS[pt.country]
+    if (!coords)
+      continue
+    out.push({
+      id: `${pt.country}-${pt.label}`,
+      title: `${countryFlagEmoji(pt.country)} ${pt.label || pt.country}`.trim(),
+      subtitle: `${pt.visitors} online now`,
+      latitude: coords[0],
+      longitude: coords[1],
+      visitors: pt.visitors,
+    })
+  }
+  return out
+})
+
+const rankedDevices = derived(() => {
+  const list = summary().devices
+  const total = list.reduce((a, b) => a + b.count, 0) || 1
+  return list.map(d => ({ ...d, pct: Math.max(4, Math.round((d.count / total) * 100)) }))
+})
+
+const rankedBrowsers = derived(() => {
+  const list = summary().browsers
+  const max = Math.max(1, list[0]?.count ?? 1)
+  return list.map(b => ({ ...b, pct: Math.max(6, Math.round((b.count / max) * 100)) }))
+})
+
+const rankedOs = derived(() => {
+  const list = summary().operatingSystems
+  const max = Math.max(1, list[0]?.count ?? 1)
+  return list.map(o => ({ ...o, pct: Math.max(6, Math.round((o.count / max) * 100)) }))
 })
 
 const primaryQuota = derived(() => {
   const m = usage()[0]
   if (!m)
-    return { label: 'Live visitors', value: formatCount(summary().realtimeVisitors), pct: engagementScore() }
-  const pct = m.limit ? Math.min(100, Math.round((m.used / m.limit) * 100)) : 25
+    return { label: 'Live visitors', value: formatCount(summary().realtimeVisitors), pct: 18 }
+  const pct = m.limit ? Math.min(100, Math.round((m.used / m.limit) * 100)) : 22
   const val = m.limit ? `${formatCount(m.used)} / ${formatCount(m.limit)}` : formatCount(m.used)
   return { label: m.label, value: val, pct }
 })
 
-function sectionTitle(): string {
+function sectionHeading(): string {
   const s = activeSection()
-  if (s === 'overview')
-    return 'Overview'
-  if (s === 'pages')
-    return 'Top Pages'
-  if (s === 'sources')
-    return 'Sources & Geo'
-  if (s === 'quotas')
-    return 'Quotas'
-  return 'Settings'
+  if (s === 'overview') return 'Overview'
+  if (s === 'realtime') return 'Realtime'
+  if (s === 'pages') return 'Pages & Events'
+  if (s === 'audience') return 'Audience & Geo'
+  return 'Web Vitals'
 }
 
-function stopPolling(): void {
-  if (pollTimer) {
-    pollTimer.pause()
-    pollTimer = null
+function countryFillColor(code: string): string {
+  const count = countryCountMap()[code] || 0
+  if (selectedCountry() === code)
+    return '#1d4ed8'
+  if (count <= 0)
+    return '#94a3b8'
+  return '#2563eb'
+}
+
+function countryFillOpacity(code: string): number {
+  const count = countryCountMap()[code] || 0
+  if (selectedCountry() === code)
+    return 1
+  if (count <= 0)
+    return 0.22
+  const ratio = Math.sqrt(count / maxCountryCount())
+  return Math.round((0.35 + ratio * 0.65) * 100) / 100
+}
+
+function vitalColor(rating: string): string {
+  if (rating === 'good') return '#10b981'
+  if (rating === 'needs-improvement') return '#f59e0b'
+  if (rating === 'poor') return '#ef4444'
+  return '#94a3b8'
+}
+
+function syncMenuBar(): void {
+  const p = profile()
+  const live = summary().realtimeVisitors
+  updateMenuBarStatusItem({
+    enabled: menuBarEnabled(),
+    title: p ? `${formatCount(live)}` : 'AHQ',
+    tooltip: p ? `${p.name}: ${live} live, ${formatCount(summary().pageviews)} views (${range()})` : 'AnalyticsHQ',
+  })
+}
+
+function applyLiveTick(live: AnalyticsLiveSnapshot): void {
+  liveConnected.set(true)
+  const cur = summary()
+  summary.set({
+    ...cur,
+    realtimeVisitors: live.activeVisitors,
+    live,
+  })
+  syncMenuBar()
+}
+
+function restartLiveStream(): void {
+  if (stopLiveStream) {
+    stopLiveStream()
+    stopLiveStream = null
   }
-  connectCode.set('')
+  liveConnected.set(false)
+  const current = profile()
+  if (!current || !current.readKey)
+    return
+  stopLiveStream = subscribeLiveStream(current, applyLiveTick)
 }
 
 async function refresh(): Promise<void> {
   const current = activeProfile()
   profile.set(current)
   profiles.set(loadProfiles().profiles)
-  if (!current)
+  if (!current) {
+    syncMenuBar()
     return
+  }
+  // Hydrate instantly from offline snapshot if empty
+  if (summary().pageviews === 0 && summary().timeseries.length === 0) {
+    const cached = loadCachedSnapshot(current.id, range())
+    if (cached) {
+      summary.set(cached.summary)
+      usage.set(cached.usage)
+      fetchedAt.set(cached.fetchedAt)
+      isCached.set(true)
+    }
+  }
   loading.set(true)
   errorText.set('')
   try {
@@ -186,6 +313,9 @@ async function refresh(): Promise<void> {
     summary.set(data.summary)
     usage.set(data.usage)
     fetchedAt.set(data.fetchedAt)
+    lastRefreshAtMs = Date.now()
+    isCached.set(false)
+    syncMenuBar()
   }
   catch (err) {
     errorText.set(err instanceof Error ? err.message : 'Failed to load AnalyticsHQ metrics.')
@@ -195,10 +325,54 @@ async function refresh(): Promise<void> {
   }
 }
 
-function switchRange(next: '24h' | '7d' | '30d'): void {
+function switchRange(next: AnalyticsRange): void {
   range.set(next)
+  setStoredRange(next)
   void refresh()
 }
+
+function handleRangeSegment(e: unknown): void {
+  const raw = readEventText(e)
+  const idx = Number(raw)
+  const picked = Number.isInteger(idx) && RANGES[idx] ? RANGES[idx] : (RANGES.includes(raw as AnalyticsRange) ? (raw as AnalyticsRange) : null)
+  if (picked)
+    switchRange(picked)
+}
+
+const connectPoll = useInterval(async () => {
+  const sess = connectSession()
+  if (!sess)
+    return
+  const res = await pollBrowserConnect(sess)
+  if (res.status === 'approved' && res.profile) {
+    connectSession.set(null)
+    connectCode.set('')
+    connectPoll.pause()
+    profile.set(res.profile)
+    profiles.set(loadProfiles().profiles)
+    formNotice.set(`Connected to ${res.profile.name}.`)
+    activeSection.set('overview')
+    restartLiveStream()
+    await refresh()
+  }
+  else if (res.status === 'expired') {
+    connectSession.set(null)
+    connectCode.set('')
+    connectPoll.pause()
+    formNotice.set('Browser sign-in expired. Click Sign In to try again.')
+  }
+}, 2200, { immediate: false })
+
+const autoRefreshTicker = useInterval(() => {
+  const sec = getRefreshIntervalSec()
+  if (sec <= 0 || !profile() || loading())
+    return
+  if (lastRefreshAtMs > 0 && Date.now() - lastRefreshAtMs < sec * 1000)
+    return
+  void refresh()
+}, 5_000, { immediate: true })
+
+const noticeReset = useTimeout(() => noticeBanner.set(''), 3000)
 
 async function saveManualKey(): Promise<void> {
   formNotice.set('')
@@ -208,8 +382,9 @@ async function saveManualKey(): Promise<void> {
     profiles.set(loadProfiles().profiles)
     formKey.set('')
     showQuickKey.set(false)
-    formNotice.set(`Connected to ${res.profile.siteId}`)
+    formNotice.set(`Connected to ${res.profile.name}.`)
     activeSection.set('overview')
+    restartLiveStream()
     await refresh()
   }
   catch (err) {
@@ -219,51 +394,51 @@ async function saveManualKey(): Promise<void> {
 
 async function beginConnect(): Promise<void> {
   formNotice.set('')
-  stopPolling()
+  connectPoll.pause()
   try {
     const session = await startBrowserConnect(formUrl(), 'AnalyticsHQ macOS')
-    connectCode.set(session.code)
+    connectSession.set(session)
+    connectCode.set(session.confirmCode || session.code)
     openExternalUrl(session.approveUrl)
-    formNotice.set(`Approve code ${session.code} in your browser to finish signing in.`)
-    pollTimer = useInterval(async () => {
-      const res = await pollBrowserConnect(session)
-      if (res.status === 'approved' && res.profile) {
-        stopPolling()
-        profile.set(res.profile)
-        profiles.set(loadProfiles().profiles)
-        formNotice.set(`Connected to ${res.profile.siteId}`)
-        activeSection.set('overview')
-        await refresh()
-      }
-      else if (res.status === 'expired') {
-        stopPolling()
-        formNotice.set('Browser sign-in expired. Click Sign In to try again.')
-      }
-    }, 2200)
+    formNotice.set(`Approve code ${session.confirmCode || session.code} in your browser to finish signing in.`)
+    connectPoll.resume()
   }
   catch (err) {
     formNotice.set(err instanceof Error ? err.message : 'Could not start browser sign-in.')
   }
 }
 
-let autoRefreshTimer: ReturnType<typeof useInterval> | null = null
-
 function openSettings(pane = 'workspaces'): void {
-  if (!openAnalyticsSettings(pane))
-    activeSection.set('settings')
+  openAnalyticsSettings(pane)
 }
 
-function resetAutoRefreshTimer(): void {
-  if (autoRefreshTimer) {
-    autoRefreshTimer.pause()
-    autoRefreshTimer = null
+async function copyEmbedScriptAction(): Promise<void> {
+  const current = profile()
+  if (!current)
+    return
+  const endTag = '</' + 'script>'
+  const snippet = `<script defer src="${current.url}/script.js" data-site="${current.siteId}">${endTag}`
+  if (await copyToClipboard(snippet)) {
+    noticeBanner.set(`Copied tracking snippet for ${current.siteId}.`)
+    noticeReset.start()
   }
-  const sec = getRefreshIntervalSec()
-  if (sec > 0) {
-    autoRefreshTimer = useInterval(() => {
-      if (profile() && !loading())
-        void refresh()
-    }, sec * 1000)
+}
+
+function openCountryInWeb(code: string): void {
+  const current = profile()
+  if (!current || !code)
+    return
+  openExternalUrl(`${current.url}/dashboard?site=${encodeURIComponent(current.siteId)}&country=${encodeURIComponent(code)}`)
+}
+
+async function exportCsvAction(): Promise<void> {
+  const current = profile()
+  if (!current)
+    return
+  const ok = await exportSummaryCsv(current, range(), summary())
+  if (ok) {
+    noticeBanner.set(`Exported ${current.siteId} (${range()}) CSV.`)
+    noticeReset.start()
   }
 }
 
@@ -272,9 +447,11 @@ async function syncAndRefresh(forceRescan = false): Promise<void> {
   profiles.set(store.profiles)
   const nextActive = activeProfile()
   profile.set(nextActive)
-  resetAutoRefreshTimer()
+  restartLiveStream()
   if (nextActive)
     await refresh()
+  else
+    syncMenuBar()
 }
 
 function toggleSwitcher(): void {
@@ -294,31 +471,50 @@ function chooseProfile(id: string): void {
     return
   profile.set(picked)
   profiles.set(loadProfiles().profiles)
+  selectedCountry.set('')
   switcherOpen.set(false)
   projectSearch.set('')
+  restartLiveStream()
   void refresh()
 }
 
-function disconnectProfile(id: string): void {
-  removeProfile(id)
-  profile.set(activeProfile())
+function handleDeepLink(rawUrl: string): void {
+  const action = parseDeepLinkOrQr(rawUrl)
+  if (!action)
+    return
+  if (action.kind === 'site') {
+    const match = profiles().find(p => p.siteId === action.siteId)
+    if (match)
+      chooseProfile(match.id)
+    return
+  }
+  const saved = upsertProfile({
+    url: action.url,
+    siteId: action.siteId,
+    readKey: action.readKey,
+    name: action.name,
+  })
+  profile.set(saved)
   profiles.set(loadProfiles().profiles)
-  if (profile())
-    void refresh()
+  restartLiveStream()
+  void refresh()
 }
 
 onMount(() => {
   setNativeAppMenus([
     {
-      title: 'Go',
+      label: 'Go',
       items: [
-        { id: 'nav-overview', label: 'Overview', shortcut: 'cmd+1', icon: 'sparkles' },
-        { id: 'nav-pages', label: 'Top Pages', shortcut: 'cmd+2', icon: 'doc.richtext.fill' },
-        { id: 'nav-sources', label: 'Sources', shortcut: 'cmd+3', icon: 'globe.americas.fill' },
-        { id: 'nav-quotas', label: 'Quotas', shortcut: 'cmd+4', icon: 'gauge.with.dots.needle.67percent' },
+        { id: 'nav-overview', label: 'Overview', shortcut: 'cmd+1', icon: 'chart.xyaxis.line' },
+        { id: 'nav-realtime', label: 'Realtime', shortcut: 'cmd+2', icon: 'waveform.path.ecg' },
+        { id: 'nav-pages', label: 'Pages & Events', shortcut: 'cmd+3', icon: 'doc.richtext.fill' },
+        { id: 'nav-audience', label: 'Audience & Geo', shortcut: 'cmd+4', icon: 'globe.americas.fill' },
+        { id: 'nav-vitals', label: 'Web Vitals', shortcut: 'cmd+5', icon: 'gauge.with.dots.needle.67percent' },
         { separator: true },
-        { id: 'switcher', label: 'Switch Site…', shortcut: 'cmd+k', icon: 'globe' },
+        { id: 'switcher', label: 'Switch Site...', shortcut: 'cmd+k', icon: 'arrow.left.arrow.right' },
         { id: 'refresh', label: 'Refresh Data', shortcut: 'cmd+r', icon: 'arrow.clockwise' },
+        { id: 'copy-script', label: 'Copy Tracking Snippet', shortcut: 'cmd+shift+c', icon: 'doc.on.clipboard' },
+        { id: 'export-csv', label: 'Export CSV...', shortcut: 'cmd+e', icon: 'square.and.arrow.up' },
         { id: 'open-web', label: 'Open Web Dashboard', shortcut: 'cmd+shift+o', icon: 'safari' },
       ],
     },
@@ -329,31 +525,19 @@ onMount(() => {
   const stopUpdates = onDesktopUpdateChange((st) => {
     hasPendingUpdate.set(Boolean(st.selfUpdating && (st.state === 'available' || st.state === 'installed')))
   })
+  const stopDeepLink = onDeepLinkOpen(handleDeepLink)
   const stopCommands = onDesktopCommand((id) => {
-    if (id === 'settings')
-      openSettings(hasPendingUpdate() ? 'general' : 'workspaces')
-    else if (id === 'refresh')
-      void refresh()
-    else if (id === 'switcher')
-      toggleSwitcher()
-    else if (id === 'open-web')
-      openExternalUrl(profileDashboardUrl())
-    else if (id === 'nav-overview') {
-      switcherOpen.set(false)
-      activeSection.set('overview')
-    }
-    else if (id === 'nav-pages') {
-      switcherOpen.set(false)
-      activeSection.set('pages')
-    }
-    else if (id === 'nav-sources') {
-      switcherOpen.set(false)
-      activeSection.set('sources')
-    }
-    else if (id === 'nav-quotas') {
-      switcherOpen.set(false)
-      activeSection.set('quotas')
-    }
+    if (id === 'settings') openSettings(hasPendingUpdate() ? 'general' : 'workspaces')
+    else if (id === 'refresh') void refresh()
+    else if (id === 'switcher') toggleSwitcher()
+    else if (id === 'copy-script') void copyEmbedScriptAction()
+    else if (id === 'export-csv') void exportCsvAction()
+    else if (id === 'open-web') openExternalUrl(profileDashboardUrl())
+    else if (id === 'nav-overview') { switcherOpen.set(false); activeSection.set('overview') }
+    else if (id === 'nav-realtime') { switcherOpen.set(false); activeSection.set('realtime') }
+    else if (id === 'nav-pages') { switcherOpen.set(false); activeSection.set('pages') }
+    else if (id === 'nav-audience') { switcherOpen.set(false); activeSection.set('audience') }
+    else if (id === 'nav-vitals') { switcherOpen.set(false); activeSection.set('vitals') }
   })
   const stopMessages = onDesktopMessage((msg) => {
     if (msg.type === 'hq:sync') {
@@ -361,149 +545,112 @@ onMount(() => {
       profiles.set(store.profiles)
       const nextActive = activeProfile()
       profile.set(nextActive)
-      resetAutoRefreshTimer()
+      restartLiveStream()
       if (nextActive)
+        void refresh()
+    }
+    if (msg.type === 'hq:menubar' && typeof msg.enabled === 'boolean') {
+      menuBarEnabled.set(msg.enabled)
+      syncMenuBar()
+    }
+    if (msg.type === 'hq:focus') {
+      focusNativeMainWindow()
+      if (profile() && !loading())
         void refresh()
     }
   })
   void syncAndRefresh(false)
   return () => {
-    stopPolling()
+    connectPoll.pause()
+    autoRefreshTicker.pause()
+    if (stopLiveStream)
+      stopLiveStream()
     stopUpdates()
+    stopDeepLink()
     stopCommands()
     stopMessages()
-    if (autoRefreshTimer)
-      autoRefreshTimer.pause()
   }
 })
 </script>
 
-<View class="flex-1 flex-row" :style="rootCanvasStyle()" testID="analyticshq-main">
-  <!-- Multi-Color Sidebar (each page has its own distinct accent & backdrop color) -->
-  <View class="w-[220px] shrink-0 flex-col justify-between pt-[46px] pb-[14px] px-[12px]">
-    <View class="flex-col">
-      <!-- Top-Left Switcher -->
-      <View class="flex-col mb-[10px]">
-        <Pressable
-          testID="project-switcher"
-          class="flex-row items-center gap-[8px] h-[36px] px-[10px] rounded-[10px] border hover:bg-[#ffffff2b] active:bg-[#ffffff36]"
-          style="background-color: #ffffff1c; border-color: #ffffff2e"
-          @click="toggleSwitcher()"
-        >
-          <View class="w-[20px] h-[20px] rounded-[6px] items-center justify-center" style="background-color: #ffffff26">
-            <Icon symbol="globe" class="w-[11px] h-[11px]" style="color: #ffffff" />
-          </View>
-          <Text class="flex-1 text-[12px] font-semibold" style="color: #ffffff" :numberOfLines="1" :text="profile() ? profileName() : 'Connect Site'" />
-          <Text class="text-[10px] font-medium" style="color: #ffffff78" :text="'⌘K'" />
-          <Icon :symbol="switcherOpen() ? 'chevron.up' : 'chevron.up.chevron.down'" class="w-[10px] h-[10px]" style="color: #ffffffbf" />
-        </Pressable>
-
-        <!-- Searchable Switcher Popover Panel -->
-        <View :if="switcherOpen()" testID="project-switcher-panel" class="flex-col mt-[6px] p-[8px] rounded-[12px] border" style="background-color: #0000004d; border-color: #ffffff30">
-          <View class="flex-row items-center gap-[6px] h-[30px] px-[8px] rounded-[8px] border" style="background-color: #ffffff1a; border-color: #ffffff2e">
-            <Icon symbol="magnifyingglass" class="w-[11px] h-[11px]" style="color: #ffffffb8" />
-            <TextInput
-              testID="project-switcher-input"
-              class="flex-1 h-[18px] text-[12px]"
-              style="color: #ffffff"
-              :bordered="false"
-              :autoFocus="true"
-              placeholder="Switch site..."
-              :value="projectSearch()"
-              @input="projectSearch.set(readEventText($event))"
-            />
-            <Pressable :if="projectSearch().length > 0" class="w-[16px] h-[16px] rounded-full items-center justify-center" style="background-color: #ffffff28" @click="projectSearch.set('')">
-              <Icon symbol="xmark" class="w-[8px] h-[8px]" style="color: #ffffff" />
-            </Pressable>
-          </View>
-
-          <ScrollView class="mt-[6px]" :style="'height: ' + Math.min(200, Math.max(36, filteredProfiles().length * 32)) + 'px'">
-            <View class="flex-col gap-[2px]">
-              <Pressable
-                :for="item in filteredProfiles()"
-                :key="item.id"
-                class="flex-row items-center gap-[8px] h-[30px] px-[8px] rounded-[7px] hover:bg-[#ffffff20]"
-                :style="profile()?.id === item.id ? 'background-color: #ffffff28' : 'background-color: transparent'"
-                @click="chooseProfile(item.id)"
-              >
-                <Icon :if="profile()?.id === item.id" symbol="checkmark" class="w-[10px] h-[10px]" style="color: #ffffff" />
-                <View :if="profile()?.id !== item.id" class="w-[10px] items-center justify-center">
-                  <View class="w-[5px] h-[5px] rounded-full" style="background-color: #ffffff4d" />
-                </View>
-                <Text class="flex-1 text-[12px] font-medium" :style="profile()?.id === item.id ? 'color: #ffffff' : 'color: #ffffffd6'" :numberOfLines="1" :text="item.name" />
-                <Text class="text-[9px] font-semibold" style="color: #ffffff85" :text="sourceLabel(item.source)" />
-              </Pressable>
-              <View :if="filteredProfiles().length === 0" class="h-[34px] items-center justify-center">
-                <Text class="text-[11px]" style="color: #ffffff99" :text="'No matching sites'" />
-              </View>
-            </View>
-          </ScrollView>
-
-          <View class="h-[1px] my-[6px]" style="background-color: #ffffff22" />
-          <Pressable
-            class="flex-row items-center gap-[6px] h-[28px] px-[8px] rounded-[7px] hover:bg-[#ffffff1c]"
-            @click="switcherOpen.set(false); projectSearch.set(''); openSettings('workspaces')"
-          >
-            <Icon symbol="gearshape" class="w-[11px] h-[11px]" style="color: #ffffffb8" />
-            <Text class="text-[11px] font-medium" style="color: #ffffffd6" :text="'Manage Sites…'" />
-          </Pressable>
-        </View>
-      </View>
+<SplitView orientation="horizontal" dividerStyle="thin" autosaveName="analyticshq-main-split" class="flex-1" testID="analyticshq-main">
+  <!-- Native macOS Vibrancy Sidebar -->
+  <View material="sidebar" class="flex-col justify-between shrink-0 pb-[14px] pt-[46px] px-[12px] max-w-[280px] min-w-[200px] w-[228px]">
+    <View class="flex-col gap-[12px]">
+      <!-- Site Switcher Button -->
       <Pressable
-        testID="nav-overview"
-        class="flex-row items-center gap-[10px] h-[40px] px-[10px] rounded-[10px] hover:bg-[#ffffff1c]"
-        :style="activeSection() === 'overview' ? 'background-color: #ffffff2e' : 'background-color: transparent'"
-        @click="switcherOpen.set(false); activeSection.set('overview')"
+        testID="project-switcher"
+        class="flex-row gap-[8px] items-center px-[10px] h-[36px] border rounded-[9px]"
+        style="background-color: controlBackground; border-color: separator"
+        @click="toggleSwitcher()"
       >
-        <View class="w-[28px] h-[28px] rounded-[8px] items-center justify-center bg-gradient-to-br from-[#60a5fa] to-[#2563eb] shadow-sm">
-          <Icon symbol="sparkles" class="w-[14px] h-[14px]" style="color: #ffffff" />
+        <View class="items-center justify-center h-[20px] w-[20px] rounded-[6px]" style="background-color: #2563eb22">
+          <Icon symbol="globe" class="h-[11px] w-[11px]" style="color: #2563eb" />
         </View>
-        <Text class="flex-1 text-[13px] font-semibold" style="color: #ffffff" :text="'Overview'" />
-        <Text class="text-[10px] font-medium" style="color: #ffffff66" :text="'⌘1'" />
+        <Text class="flex-1 font-semibold text-[12px]" style="color: label" :numberOfLines="1" :text="profileName()" />
+        <Text class="font-medium text-[10px]" style="color: tertiaryLabel" :text="'⌘K'" />
+        <Icon symbol="chevron.up.chevron.down" class="h-[10px] w-[10px]" style="color: secondaryLabel" />
       </Pressable>
 
-      <View class="h-[1px] my-[10px] mx-[4px]" style="background-color: #ffffff22" />
+      <!-- Primary Navigation -->
+      <View class="flex-col gap-[2px]">
+        <Pressable
+          testID="nav-overview"
+          class="flex-row gap-[9px] items-center px-[10px] h-[34px] rounded-[8px]"
+          :style="activeSection() === 'overview' ? 'background-color: #2563eb1f' : 'background-color: transparent'"
+          @click="activeSection.set('overview')"
+        >
+          <Icon symbol="chart.xyaxis.line" class="h-[14px] w-[14px]" :style="activeSection() === 'overview' ? 'color: #2563eb' : 'color: secondaryLabel'" />
+          <Text class="flex-1 font-medium text-[13px]" :style="activeSection() === 'overview' ? 'color: #2563eb' : 'color: label'" :text="'Overview'" />
+          <Text class="text-[10px]" style="color: tertiaryLabel" :text="'⌘1'" />
+        </Pressable>
 
-      <View class="flex-col gap-[3px]">
+        <Pressable
+          testID="nav-realtime"
+          class="flex-row gap-[9px] items-center px-[10px] h-[34px] rounded-[8px]"
+          :style="activeSection() === 'realtime' ? 'background-color: #2563eb1f' : 'background-color: transparent'"
+          @click="activeSection.set('realtime')"
+        >
+          <Icon symbol="waveform.path.ecg" class="h-[14px] w-[14px]" :style="activeSection() === 'realtime' ? 'color: #2563eb' : 'color: secondaryLabel'" />
+          <Text class="flex-1 font-medium text-[13px]" :style="activeSection() === 'realtime' ? 'color: #2563eb' : 'color: label'" :text="'Realtime'" />
+          <View :if="summary().realtimeVisitors > 0" class="flex-row gap-[4px] items-center px-[6px] h-[18px] rounded-full" style="background-color: #10b98122">
+            <View class="h-[6px] w-[6px] rounded-full" style="background-color: #10b981" />
+            <Text class="font-bold text-[10px]" style="color: #059669" :text="formatCount(summary().realtimeVisitors)" />
+          </View>
+          <Text :if="summary().realtimeVisitors === 0" class="text-[10px]" style="color: tertiaryLabel" :text="'⌘2'" />
+        </Pressable>
+
         <Pressable
           testID="nav-pages"
-          class="flex-row items-center gap-[10px] h-[40px] px-[10px] rounded-[10px] hover:bg-[#ffffff1c]"
-          :style="activeSection() === 'pages' ? 'background-color: #ffffff2e' : 'background-color: transparent'"
-          @click="switcherOpen.set(false); activeSection.set('pages')"
+          class="flex-row gap-[9px] items-center px-[10px] h-[34px] rounded-[8px]"
+          :style="activeSection() === 'pages' ? 'background-color: #2563eb1f' : 'background-color: transparent'"
+          @click="activeSection.set('pages')"
         >
-          <View class="w-[28px] h-[28px] rounded-[8px] items-center justify-center bg-gradient-to-br from-[#a78bfa] to-[#7c3aed] shadow-sm">
-            <Icon symbol="doc.richtext.fill" class="w-[14px] h-[14px]" style="color: #ffffff" />
-          </View>
-          <Text class="flex-1 text-[13px] font-medium" style="color: #ffffff" :text="'Top Pages'" />
-          <View :if="summary().realtimeVisitors > 0" class="min-w-[20px] h-[20px] px-[6px] rounded-full items-center justify-center" style="background-color: #ffffff">
-            <Text class="text-[10px] font-bold text-center" :style="'color: ' + activeTheme().badgeText" :text="formatCount(summary().realtimeVisitors) + ' live'" />
-          </View>
+          <Icon symbol="doc.richtext.fill" class="h-[14px] w-[14px]" :style="activeSection() === 'pages' ? 'color: #2563eb' : 'color: secondaryLabel'" />
+          <Text class="flex-1 font-medium text-[13px]" :style="activeSection() === 'pages' ? 'color: #2563eb' : 'color: label'" :text="'Pages & Events'" />
+          <Text class="text-[10px]" style="color: tertiaryLabel" :text="'⌘3'" />
         </Pressable>
 
         <Pressable
-          testID="nav-sources"
-          class="flex-row items-center gap-[10px] h-[40px] px-[10px] rounded-[10px] hover:bg-[#ffffff1c]"
-          :style="activeSection() === 'sources' ? 'background-color: #ffffff2e' : 'background-color: transparent'"
-          @click="switcherOpen.set(false); activeSection.set('sources')"
+          testID="nav-audience"
+          class="flex-row gap-[9px] items-center px-[10px] h-[34px] rounded-[8px]"
+          :style="activeSection() === 'audience' ? 'background-color: #2563eb1f' : 'background-color: transparent'"
+          @click="activeSection.set('audience')"
         >
-          <View class="w-[28px] h-[28px] rounded-[8px] items-center justify-center bg-gradient-to-br from-[#2dd4bf] to-[#0d9488] shadow-sm">
-            <Icon symbol="globe.americas.fill" class="w-[14px] h-[14px]" style="color: #ffffff" />
-          </View>
-          <Text class="flex-1 text-[13px] font-medium" style="color: #ffffff" :text="'Sources'" />
-          <Text class="text-[10px] font-medium" style="color: #ffffff66" :text="'⌘3'" />
+          <Icon symbol="globe.americas.fill" class="h-[14px] w-[14px]" :style="activeSection() === 'audience' ? 'color: #2563eb' : 'color: secondaryLabel'" />
+          <Text class="flex-1 font-medium text-[13px]" :style="activeSection() === 'audience' ? 'color: #2563eb' : 'color: label'" :text="'Audience & Geo'" />
+          <Text class="text-[10px]" style="color: tertiaryLabel" :text="'⌘4'" />
         </Pressable>
 
         <Pressable
-          testID="nav-quotas"
-          class="flex-row items-center gap-[10px] h-[40px] px-[10px] rounded-[10px] hover:bg-[#ffffff1c]"
-          :style="activeSection() === 'quotas' ? 'background-color: #ffffff2e' : 'background-color: transparent'"
-          @click="switcherOpen.set(false); activeSection.set('quotas')"
+          testID="nav-vitals"
+          class="flex-row gap-[9px] items-center px-[10px] h-[34px] rounded-[8px]"
+          :style="activeSection() === 'vitals' ? 'background-color: #2563eb1f' : 'background-color: transparent'"
+          @click="activeSection.set('vitals')"
         >
-          <View class="w-[28px] h-[28px] rounded-[8px] items-center justify-center bg-gradient-to-br from-[#fb923c] to-[#ea580c] shadow-sm">
-            <Icon symbol="gauge.with.dots.needle.67percent" class="w-[14px] h-[14px]" style="color: #ffffff" />
-          </View>
-          <Text class="flex-1 text-[13px] font-medium" style="color: #ffffff" :text="'Quotas'" />
-          <Text class="text-[10px] font-medium" style="color: #ffffff66" :text="'⌘4'" />
+          <Icon symbol="gauge.with.dots.needle.67percent" class="h-[14px] w-[14px]" :style="activeSection() === 'vitals' ? 'color: #2563eb' : 'color: secondaryLabel'" />
+          <Text class="flex-1 font-medium text-[13px]" :style="activeSection() === 'vitals' ? 'color: #2563eb' : 'color: label'" :text="'Web Vitals'" />
+          <Text class="text-[10px]" style="color: tertiaryLabel" :text="'⌘5'" />
         </Pressable>
       </View>
     </View>
@@ -511,516 +658,588 @@ onMount(() => {
     <!-- Sidebar Footer -->
     <View class="flex-col gap-[8px]">
       <Pressable
-        class="flex-row items-center gap-[10px] h-[34px] px-[10px] rounded-[9px] hover:bg-[#ffffff1c]"
-        :style="activeSection() === 'settings' ? 'background-color: #ffffff2e' : 'background-color: transparent'"
+        class="flex-row gap-[9px] items-center px-[10px] h-[32px] rounded-[8px]"
         @click="openSettings(hasPendingUpdate() ? 'general' : 'workspaces')"
       >
-        <View class="w-[28px] items-center justify-center">
-          <Icon symbol="gearshape.fill" class="w-[14px] h-[14px]" style="color: #ffffffc8" />
-        </View>
-        <Text class="flex-1 text-[13px] font-medium" style="color: #ffffffe0" :text="'Settings'" />
-        <View :if="hasPendingUpdate()" class="w-[7px] h-[7px] rounded-full" style="background-color: #fbbf24" />
-        <Text class="text-[10px] font-medium" style="color: #ffffff78" :text="'⌘,'" />
+        <Icon symbol="gearshape.fill" class="h-[14px] w-[14px]" style="color: secondaryLabel" />
+        <Text class="flex-1 font-medium text-[13px]" style="color: label" :text="'Settings'" />
+        <View :if="hasPendingUpdate()" class="h-[7px] w-[7px] rounded-full" style="background-color: #f59e0b" />
+        <Text class="text-[10px]" style="color: tertiaryLabel" :text="'⌘,'" />
       </Pressable>
 
-      <View class="h-[1px] mx-[4px]" style="background-color: #ffffff20" />
+      <View class="h-[1px]" style="background-color: separator" />
 
-      <Pressable class="flex-col gap-[6px] p-[10px] rounded-[12px]" style="background-color: #ffffff18" @click="openSettings('workspaces')">
-        <View class="flex-row items-center justify-between gap-[6px]">
-          <Text class="flex-1 text-[11px] font-semibold" style="color: #ffffff" :numberOfLines="1" :text="profileName()" />
-          <Text class="text-[10px]" style="color: #ffffffb8" :text="profile() ? primaryQuota().value : 'Offline'" />
+      <Pressable class="flex-col gap-[6px] p-[10px] border rounded-[10px]" style="background-color: controlBackground; border-color: separator" @click="activeSection.set('vitals')">
+        <View class="flex-row gap-[6px] items-center justify-between">
+          <Text class="flex-1 font-semibold text-[11px]" style="color: label" :numberOfLines="1" :text="primaryQuota().label" />
+          <Text class="font-medium text-[10px]" style="color: secondaryLabel" :text="profile() ? primaryQuota().value : 'Offline'" />
         </View>
-        <View class="h-[4px] rounded-full overflow-hidden" style="background-color: #ffffff26">
-          <View class="h-[4px] rounded-full" :style="'background-color: #ffffff; width: ' + (profile() ? Math.max(8, primaryQuota().pct) : 0) + '%'" />
+        <View class="overflow-hidden h-[4px] rounded-full" style="background-color: separator">
+          <View class="h-[4px] rounded-full" :style="'background-color: #2563eb; width: ' + (profile() ? Math.max(6, primaryQuota().pct) : 0) + '%'" />
         </View>
       </Pressable>
 
-      <View class="flex-row items-center gap-[6px] px-[8px] pt-[2px]">
-        <Icon symbol="lock.fill" class="w-[10px] h-[10px]" style="color: #ffffff99" />
-        <Text class="flex-1 text-[11px]" style="color: #ffffff99" :numberOfLines="1" :text="profileHost()" />
+      <View class="flex-row gap-[6px] items-center px-[4px]">
+        <Icon symbol="lock.shield.fill" class="h-[11px] w-[11px]" style="color: secondaryLabel" />
+        <Text class="flex-1 text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="profileHost()" />
       </View>
     </View>
   </View>
 
-  <!-- MODE A: Overview Hub -->
-  <View :if="activeSection() === 'overview'" class="flex-1 flex-col min-w-0">
-    <View class="h-[48px] px-[24px] flex-row items-center justify-between">
-      <View class="flex-row items-center gap-[6px]">
-        <Text class="text-[12px] font-medium" style="color: #ffffffb0" :text="fetchedAt() ? ('Synced ' + fetchedAt()) : 'AnalyticsHQ'" />
-      </View>
-      <Text class="text-[13px] font-semibold" style="color: #ffffffe8" :text="'Overview'" />
-      <View class="flex-row items-center gap-[6px]">
-        <View :if="profile()" class="flex-row items-center gap-[2px] p-[2px] rounded-full" style="background-color: #ffffff18">
-          <Pressable class="px-[9px] h-[24px] rounded-full items-center justify-center" :style="range() === '24h' ? 'background-color: #ffffff' : 'background-color: transparent'" @click="switchRange('24h')">
-            <Text class="text-[11px] font-semibold" :style="range() === '24h' ? 'color: #143288' : 'color: #ffffff'" :text="'24h'" />
-          </Pressable>
-          <Pressable class="px-[9px] h-[24px] rounded-full items-center justify-center" :style="range() === '7d' ? 'background-color: #ffffff' : 'background-color: transparent'" @click="switchRange('7d')">
-            <Text class="text-[11px] font-semibold" :style="range() === '7d' ? 'color: #143288' : 'color: #ffffff'" :text="'7d'" />
-          </Pressable>
-          <Pressable class="px-[9px] h-[24px] rounded-full items-center justify-center" :style="range() === '30d' ? 'background-color: #ffffff' : 'background-color: transparent'" @click="switchRange('30d')">
-            <Text class="text-[11px] font-semibold" :style="range() === '30d' ? 'color: #143288' : 'color: #ffffff'" :text="'30d'" />
-          </Pressable>
+  <!-- Unified Content Pane -->
+  <View class="flex-1 flex-col min-w-0" style="background-color: windowBackground">
+    <!-- Native Header Toolbar -->
+    <View material="header" class="flex-row items-center justify-between px-[24px] h-[52px] border-b" style="border-color: separator">
+      <View class="flex-row gap-[10px] items-center">
+        <Text class="font-semibold text-[15px]" style="color: label" :text="sectionHeading()" />
+        <View :if="profile()" class="flex-row gap-[5px] items-center px-[8px] h-[22px] rounded-full" style="background-color: #10b9811a">
+          <View class="h-[6px] w-[6px] rounded-full" style="background-color: #10b981" />
+          <Text class="font-semibold text-[11px]" style="color: #059669" :text="formatCount(summary().realtimeVisitors) + ' online'" />
         </View>
-        <Pressable class="flex-row items-center justify-center gap-[6px] h-[28px] px-[12px] rounded-full hover:bg-[#ffffff2c]" style="background-color: #ffffff1c" @click="openExternalUrl(profileDashboardUrl())">
-          <Icon symbol="safari" class="w-[12px] h-[12px]" style="color: #ffffff" />
-          <Text class="text-[12px] font-medium text-center" style="color: #ffffff" :text="'Web'" />
+        <Text :if="fetchedAt()" class="text-[11px]" style="color: tertiaryLabel" :text="(isCached() ? 'Cached · ' : 'Synced ') + fetchedAt()" />
+      </View>
+
+      <View class="flex-row gap-[8px] items-center">
+        <SegmentedControl
+          :if="profile()"
+          :segments="['24h', '7d', '30d', '90d']"
+          :selectedIndex="RANGES.indexOf(range())"
+          @change="handleRangeSegment($event)"
+        />
+        <Pressable
+          :if="profile()"
+          class="flex-row gap-[5px] items-center px-[10px] h-[28px] border rounded-[7px]"
+          style="background-color: controlBackground; border-color: separator"
+          @click="refresh()"
+        >
+          <Icon symbol="arrow.clockwise" class="h-[12px] w-[12px]" style="color: label" />
+          <Text class="font-medium text-[12px]" style="color: label" :text="loading() ? 'Syncing' : 'Refresh'" />
+        </Pressable>
+        <Pressable
+          :if="profile()"
+          class="flex-row gap-[5px] items-center px-[10px] h-[28px] border rounded-[7px]"
+          style="background-color: controlBackground; border-color: separator"
+          @click="exportCsvAction()"
+        >
+          <Icon symbol="square.and.arrow.up" class="h-[12px] w-[12px]" style="color: label" />
+          <Text class="font-medium text-[12px]" style="color: label" :text="'CSV'" />
+        </Pressable>
+        <Pressable
+          class="flex-row gap-[5px] items-center px-[10px] h-[28px] border rounded-[7px]"
+          style="background-color: controlBackground; border-color: separator"
+          @click="openExternalUrl(profileDashboardUrl())"
+        >
+          <Icon symbol="safari" class="h-[12px] w-[12px]" style="color: label" />
+          <Text class="font-medium text-[12px]" style="color: label" :text="'Web'" />
         </Pressable>
       </View>
     </View>
 
     <ScrollView class="flex-1">
-      <View class="flex-col gap-[24px] px-[32px] pt-[12px] pb-[32px]">
-        <View :if="errorText()" class="flex-row items-center justify-between p-[12px] rounded-[12px] border" style="background-color: #00000033; border-color: #ffffff38">
-          <Text class="text-[12px] flex-1" style="color: #ffffff" :text="errorText()" />
-          <Pressable class="px-[10px] py-[4px] rounded-full" style="background-color: #ffffff24" @click="openSettings('workspaces')">
-            <Text class="text-[11px] font-semibold" style="color: #ffffff" :text="'Settings'" />
+      <View class="flex-col gap-[20px] px-[24px] py-[20px]">
+        <!-- Status / Error Banners -->
+        <View :if="errorText()" class="flex-row items-center justify-between px-[14px] py-[10px] border rounded-[10px]" style="background-color: #ef444418; border-color: #ef444440">
+          <Text class="flex-1 font-medium text-[12px]" style="color: #dc2626" :text="errorText()" />
+          <Pressable class="px-[10px] py-[4px] rounded-[6px]" style="background-color: #ef444424" @click="openSettings('workspaces')">
+            <Text class="font-semibold text-[11px]" style="color: #dc2626" :text="'Open Settings'" />
           </Pressable>
+        </View>
+
+        <View :if="noticeBanner()" class="flex-row gap-[8px] items-center px-[14px] py-[9px] border rounded-[10px]" style="background-color: #2563eb14; border-color: #2563eb38">
+          <Icon symbol="checkmark.circle.fill" class="h-[13px] w-[13px]" style="color: #2563eb" />
+          <Text class="font-medium text-[12px]" style="color: label" :text="noticeBanner()" />
         </View>
 
         <!-- Unconnected Onboarding -->
-        <View :if="!profile()" class="flex-col gap-[24px] pt-[24px]">
-          <View class="flex-col items-center gap-[18px]">
-            <View class="w-[108px] h-[108px] rounded-full items-center justify-center bg-gradient-to-br from-[#60a5fa] to-[#2563eb] shadow-lg border-[2px]" style="border-color: #ffffff44">
-              <Icon symbol="chart.xyaxis.line" class="w-[46px] h-[46px]" style="color: #ffffff" />
-            </View>
-            <View class="flex-col items-center gap-[8px] max-w-[560px]">
-              <Text class="text-[30px] font-bold text-center" style="color: #ffffff" :text="'Welcome to AnalyticsHQ'" />
-              <Text class="text-[14px] text-center" style="color: #ffffffcc" :text="'Privacy-first realtime traffic, top pages, referrers, and audience insights on your Mac.'" />
-            </View>
-            <View class="flex-row items-center gap-[12px] pt-[4px]">
-              <Pressable class="flex-row items-center gap-[8px] h-[40px] px-[20px] rounded-full shadow-md" style="background-color: #ffffff" @click="beginConnect()">
-                <Icon symbol="safari.fill" class="w-[15px] h-[15px]" style="color: #143288" />
-                <Text class="text-[13px] font-bold" style="color: #143288" :text="'Sign In with Browser'" />
-              </Pressable>
-              <Pressable class="flex-row items-center gap-[8px] h-[40px] px-[18px] rounded-full border" style="background-color: #ffffff14; border-color: #ffffff38" @click="showQuickKey.set(!showQuickKey())">
-                <Icon symbol="key.fill" class="w-[14px] h-[14px]" style="color: #ffffff" />
-                <Text class="text-[13px] font-semibold" style="color: #ffffff" :text="'Enter Read Key'" />
-              </Pressable>
-            </View>
-
-            <View :if="connectCode() || formNotice()" class="px-[16px] py-[10px] rounded-[12px] border" style="background-color: #ffffff16; border-color: #ffffff2e">
-              <Text class="text-[12px] font-medium" style="color: #ffffff" :text="formNotice()" />
-            </View>
-
-            <View :if="showQuickKey()" class="w-[540px] flex-col gap-[10px] p-[20px] rounded-[18px] border" style="background-color: #ffffff16; border-color: #ffffff2c">
-              <Text class="text-[14px] font-semibold" style="color: #ffffff" :text="'Quick Connect with Read Key'" />
-              <View class="flex-row gap-[10px]">
-                <View class="flex-1 flex-col gap-[4px]">
-                  <Text class="text-[11px]" style="color: #ffffffb8" :text="'Host URL'" />
-                  <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" style="background-color: windowBackground" placeholder="https://analyticshq.org" :value="formUrl()" @input="formUrl.set(readEventText($event))" />
-                </View>
-                <View class="flex-1 flex-col gap-[4px]">
-                  <Text class="text-[11px]" style="color: #ffffffb8" :text="'Site ID'" />
-                  <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" style="background-color: windowBackground" placeholder="site-slug" :value="formSite()" @input="formSite.set(readEventText($event))" />
-                </View>
-              </View>
-              <View class="flex-col gap-[4px]">
-                <Text class="text-[11px]" style="color: #ffffffb8" :text="'Read Key'" />
-                <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" style="background-color: windowBackground" placeholder="ahq_read_..." :value="formKey()" @input="formKey.set(readEventText($event))" />
-              </View>
-              <View class="flex-row justify-end gap-[8px] pt-[4px]">
-                <Pressable class="h-[34px] px-[14px] rounded-full items-center justify-center" style="background-color: #ffffff1c" @click="showQuickKey.set(false)">
-                  <Text class="text-[12px] font-semibold" style="color: #ffffff" :text="'Cancel'" />
-                </Pressable>
-                <Pressable class="h-[34px] px-[16px] rounded-full items-center justify-center" style="background-color: #ffffff" @click="saveManualKey()">
-                  <Text class="text-[12px] font-bold" style="color: #143288" :text="'Connect Site'" />
-                </Pressable>
-              </View>
-            </View>
+        <View :if="!profile()" class="flex-col gap-[18px] items-center py-[36px]">
+          <View class="items-center justify-center h-[72px] w-[72px] border rounded-[18px]" style="background-color: #2563eb16; border-color: #2563eb36">
+            <Icon symbol="chart.xyaxis.line" class="h-[34px] w-[34px]" style="color: #2563eb" />
+          </View>
+          <View class="flex-col gap-[6px] items-center max-w-[520px]">
+            <Text class="font-bold text-[24px] text-center" style="color: label" :text="'Connect your AnalyticsHQ site'" />
+            <Text class="text-[13px] text-center" style="color: secondaryLabel" :text="'Privacy-first realtime traffic, vector world maps, top pages, and Core Web Vitals right on your Mac.'" />
+          </View>
+          <View class="flex-row gap-[10px] items-center">
+            <Pressable class="flex-row gap-[7px] items-center px-[18px] h-[36px] rounded-[8px]" style="background-color: #2563eb" @click="beginConnect()">
+              <Icon symbol="safari.fill" class="h-[14px] w-[14px]" style="color: #ffffff" />
+              <Text class="font-semibold text-[13px]" style="color: #ffffff" :text="'Sign In with Browser'" />
+            </Pressable>
+            <Pressable class="flex-row gap-[7px] items-center px-[16px] h-[36px] border rounded-[8px]" style="background-color: controlBackground; border-color: separator" @click="showQuickKey.set(!showQuickKey())">
+              <Icon symbol="key.fill" class="h-[13px] w-[13px]" style="color: label" />
+              <Text class="font-medium text-[13px]" style="color: label" :text="'Enter Read Key'" />
+            </Pressable>
           </View>
 
-          <View class="flex-row gap-[14px] pt-[8px]">
-            <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" style="background-color: #ffffff12; border-color: #ffffff22" @click="switcherOpen.set(false); activeSection.set('pages')">
-              <View class="flex-row items-center justify-between">
-                <Text class="text-[13px] font-semibold" style="color: #ffffff" :text="'Top Pages'" />
-                <View class="w-[36px] h-[36px] rounded-full items-center justify-center bg-gradient-to-br from-[#a78bfa] to-[#7c3aed]">
-                  <Icon symbol="doc.richtext.fill" class="w-[16px] h-[16px]" style="color: #ffffff" />
-                </View>
-              </View>
-              <Text class="text-[12px] pt-[12px]" style="color: #ffffffb8" :text="'Compare pageviews, unique visitors, and trends across 24h, 7d, and 30d ranges.'" />
-            </Pressable>
+          <View :if="connectCode() || formNotice()" class="px-[14px] py-[8px] border rounded-[9px]" style="background-color: controlBackground; border-color: separator">
+            <Text class="font-medium text-[12px]" style="color: label" :text="formNotice()" />
+          </View>
 
-            <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" style="background-color: #ffffff12; border-color: #ffffff22" @click="switcherOpen.set(false); activeSection.set('sources')">
-              <View class="flex-row items-center justify-between">
-                <Text class="text-[13px] font-semibold" style="color: #ffffff" :text="'Referrers & Geo'" />
-                <View class="w-[36px] h-[36px] rounded-full items-center justify-center bg-gradient-to-br from-[#2dd4bf] to-[#0d9488]">
-                  <Icon symbol="globe.americas.fill" class="w-[16px] h-[16px]" style="color: #ffffff" />
-                </View>
+          <View :if="showQuickKey()" class="flex-col gap-[12px] p-[18px] w-[520px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <Text class="font-semibold text-[13px]" style="color: label" :text="'Quick Connect with Read Key'" />
+            <View class="flex-row gap-[10px]">
+              <View class="flex-1 flex-col gap-[4px]">
+                <Text class="text-[11px]" style="color: secondaryLabel" :text="'Host URL'" />
+                <TextInput class="px-[10px] h-[32px] text-[12px] border rounded-[7px]" style="border-color: separator" placeholder="https://analyticshq.org" :value="formUrl()" @input="formUrl.set(readEventText($event))" />
               </View>
-              <Text class="text-[12px] pt-[12px]" style="color: #ffffffb8" :text="'See where visitors discover your product and which regions drive engagement.'" />
-            </Pressable>
-
-            <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" style="background-color: #ffffff12; border-color: #ffffff22" @click="switcherOpen.set(false); activeSection.set('quotas')">
-              <View class="flex-row items-center justify-between">
-                <Text class="text-[13px] font-semibold" style="color: #ffffff" :text="'Usage & Quotas'" />
-                <View class="w-[36px] h-[36px] rounded-full items-center justify-center bg-gradient-to-br from-[#fb923c] to-[#ea580c]">
-                  <Icon symbol="gauge.with.dots.needle.67percent" class="w-[16px] h-[16px]" style="color: #ffffff" />
-                </View>
+              <View class="flex-1 flex-col gap-[4px]">
+                <Text class="text-[11px]" style="color: secondaryLabel" :text="'Site ID'" />
+                <TextInput class="px-[10px] h-[32px] text-[12px] border rounded-[7px]" style="border-color: separator" placeholder="site-slug" :value="formSite()" @input="formSite.set(readEventText($event))" />
               </View>
-              <Text class="text-[12px] pt-[12px]" style="color: #ffffffb8" :text="'Monitor monthly event allowances across all connected sites in one view.'" />
-            </Pressable>
+            </View>
+            <View class="flex-col gap-[4px]">
+              <Text class="text-[11px]" style="color: secondaryLabel" :text="'Read Key (stored in macOS Keychain)'" />
+              <TextInput class="px-[10px] h-[32px] text-[12px] border rounded-[7px]" style="border-color: separator" placeholder="ahq_read_..." :secure="true" :value="formKey()" @input="formKey.set(readEventText($event))" />
+            </View>
+            <View class="flex-row gap-[8px] justify-end">
+              <Pressable class="items-center justify-center px-[14px] h-[32px] border rounded-[7px]" style="border-color: separator" @click="showQuickKey.set(false)">
+                <Text class="font-medium text-[12px]" style="color: label" :text="'Cancel'" />
+              </Pressable>
+              <Pressable class="items-center justify-center px-[16px] h-[32px] rounded-[7px]" style="background-color: #2563eb" @click="saveManualKey()">
+                <Text class="font-semibold text-[12px]" style="color: #ffffff" :text="'Verify & Connect'" />
+              </Pressable>
+            </View>
           </View>
         </View>
 
-        <!-- Connected Overview Hub -->
-        <View :if="profile()" class="flex-col gap-[24px]">
-          <View class="flex-row items-center gap-[28px] pt-[6px]">
-            <View class="w-[132px] h-[132px] rounded-full items-center justify-center gap-[2px] border-[10px]" style="background-color: #00000028; border-color: #ffffff44">
-              <Text class="text-[32px] font-bold text-center" style="color: #ffffff" :text="formatCount(summary().realtimeVisitors)" />
-              <Text class="text-[9px] font-bold text-center" style="color: #ffffffc8" :text="'LIVE NOW'" />
-            </View>
-            <View class="flex-1 flex-col gap-[10px]">
-              <Text class="text-[28px] font-bold" style="color: #ffffff" :text="formatCount(summary().pageviews) + ' pageviews in the last ' + range()" />
-              <Text class="text-[13px]" style="color: #ffffffcc" :text="'Cookieless web analytics and live audience metrics synced from ' + profileHost() + '.'" />
-              <View class="flex-row items-center gap-[8px] pt-[2px]">
-                <View class="h-[26px] flex-row items-center justify-center gap-[6px] px-[10px] rounded-full" style="background-color: #ffffff1c">
-                  <Icon symbol="person.2.fill" class="w-[11px] h-[11px]" style="color: #ffffff" />
-                  <Text class="text-[11px] font-medium text-center" style="color: #ffffff" :text="formatCount(summary().visitors) + ' visitors'" />
-                </View>
-                <View class="h-[26px] flex-row items-center justify-center gap-[6px] px-[10px] rounded-full" style="background-color: #ffffff1c">
-                  <Icon symbol="clock.fill" class="w-[11px] h-[11px]" style="color: #ffffff" />
-                  <Text class="text-[11px] font-medium text-center" style="color: #ffffff" :text="formattedDuration() + ' avg'" />
-                </View>
-                <View class="h-[26px] flex-row items-center justify-center gap-[6px] px-[10px] rounded-full" style="background-color: #ffffff1c">
-                  <Icon symbol="arrow.uturn.left" class="w-[11px] h-[11px]" style="color: #ffffff" />
-                  <Text class="text-[11px] font-medium text-center" style="color: #ffffff" :text="Math.round(summary().bounceRate) + '% bounce'" />
-                </View>
-              </View>
-              <View class="flex-row items-center gap-[10px] pt-[4px]">
-                <Pressable class="flex-row items-center justify-center gap-[6px] h-[34px] px-[16px] rounded-full" style="background-color: #ffffff" @click="switcherOpen.set(false); activeSection.set('pages')">
-                  <Icon symbol="doc.richtext.fill" class="w-[13px] h-[13px]" style="color: #143288" />
-                  <Text class="text-[12px] font-bold text-center" style="color: #143288" :text="'Explore Pages'" />
-                </Pressable>
-                <Pressable class="flex-row items-center justify-center gap-[6px] h-[34px] px-[14px] rounded-full border" style="background-color: #ffffff14; border-color: #ffffff30" @click="openExternalUrl(profileDashboardUrl())">
-                  <Icon symbol="safari" class="w-[13px] h-[13px]" style="color: #ffffff" />
-                  <Text class="text-[12px] font-semibold text-center" style="color: #ffffff" :text="'Open Web Dashboard'" />
-                </Pressable>
-              </View>
-            </View>
-          </View>
-
-          <View class="flex-col gap-[14px]">
-            <View class="flex-row gap-[14px]">
-              <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" style="background-color: #ffffff14; border-color: #ffffff24" @click="switcherOpen.set(false); activeSection.set('pages')">
-                <View class="flex-row items-center justify-between">
-                  <View class="flex-row items-center gap-[8px]">
-                    <View class="w-[24px] h-[24px] rounded-[7px] items-center justify-center bg-gradient-to-br from-[#a78bfa] to-[#7c3aed]">
-                      <Icon symbol="eye.fill" class="w-[12px] h-[12px]" style="color: #ffffff" />
-                    </View>
-                    <Text class="text-[13px] font-semibold" style="color: #ffffff" :text="'Pageviews'" />
-                  </View>
-                  <View class="w-[44px] h-[44px] rounded-full items-center justify-center bg-gradient-to-br from-[#a78bfa] to-[#7c3aed] shadow-md">
-                    <Icon symbol="chart.xyaxis.line" class="w-[20px] h-[20px]" style="color: #ffffff" />
-                  </View>
-                </View>
-                <View class="flex-row items-end justify-between pt-[16px]">
-                  <View class="flex-col gap-[2px]">
-                    <Text class="text-[26px] font-bold" style="color: #ffffff" :text="formatCount(summary().pageviews)" />
-                    <Text class="text-[12px]" style="color: #ffffffb8" :text="formatCount(summary().sessions) + ' sessions'" />
-                  </View>
-                  <View class="h-[24px] px-[12px] rounded-full items-center justify-center" style="background-color: #ffffff22">
-                    <Text class="text-[11px] font-semibold text-center" style="color: #ffffff" :text="'Pages'" />
-                  </View>
-                </View>
-              </Pressable>
-
-              <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" style="background-color: #ffffff14; border-color: #ffffff24" @click="switcherOpen.set(false); activeSection.set('sources')">
-                <View class="flex-row items-center justify-between">
-                  <View class="flex-row items-center gap-[8px]">
-                    <View class="w-[24px] h-[24px] rounded-[7px] items-center justify-center bg-gradient-to-br from-[#2dd4bf] to-[#0d9488]">
-                      <Icon symbol="person.2.fill" class="w-[12px] h-[12px]" style="color: #ffffff" />
-                    </View>
-                    <Text class="text-[13px] font-semibold" style="color: #ffffff" :text="'Unique Visitors'" />
-                  </View>
-                  <View class="w-[44px] h-[44px] rounded-full items-center justify-center bg-gradient-to-br from-[#2dd4bf] to-[#0d9488] shadow-md">
-                    <Icon symbol="globe.americas.fill" class="w-[20px] h-[20px]" style="color: #ffffff" />
-                  </View>
-                </View>
-                <View class="flex-row items-end justify-between pt-[16px]">
-                  <View class="flex-col gap-[2px]">
-                    <Text class="text-[26px] font-bold" style="color: #ffffff" :text="formatCount(summary().visitors)" />
-                    <Text class="text-[12px]" style="color: #ffffffb8" :text="summary().referrers.length + ' active referrers'" />
-                  </View>
-                  <View class="h-[24px] px-[12px] rounded-full items-center justify-center" style="background-color: #ffffff22">
-                    <Text class="text-[11px] font-semibold text-center" style="color: #ffffff" :text="'Sources'" />
-                  </View>
-                </View>
-              </Pressable>
-            </View>
-
-            <View class="flex-row gap-[14px]">
-              <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" style="background-color: #ffffff14; border-color: #ffffff24" @click="switcherOpen.set(false); activeSection.set('pages')">
-                <View class="flex-row items-center justify-between">
-                  <View class="flex-row items-center gap-[8px]">
-                    <View class="w-[24px] h-[24px] rounded-[7px] items-center justify-center bg-gradient-to-br from-[#f472b6] to-[#db2777]">
-                      <Icon symbol="timer" class="w-[12px] h-[12px]" style="color: #ffffff" />
-                    </View>
-                    <Text class="text-[13px] font-semibold" style="color: #ffffff" :text="'Engagement'" />
-                  </View>
-                  <View class="w-[44px] h-[44px] rounded-full items-center justify-center bg-gradient-to-br from-[#f472b6] to-[#db2777] shadow-md">
-                    <Icon symbol="clock.fill" class="w-[20px] h-[20px]" style="color: #ffffff" />
-                  </View>
-                </View>
-                <View class="flex-row items-end justify-between pt-[16px]">
-                  <View class="flex-col gap-[2px]">
-                    <Text class="text-[26px] font-bold" style="color: #ffffff" :text="formattedDuration()" />
-                    <Text class="text-[12px]" style="color: #ffffffb8" :text="Math.round(summary().bounceRate) + '% bounce rate'" />
-                  </View>
-                  <View class="h-[24px] px-[12px] rounded-full items-center justify-center" style="background-color: #ffffff22">
-                    <Text class="text-[11px] font-semibold text-center" style="color: #ffffff" :text="'Inspect'" />
-                  </View>
-                </View>
-              </Pressable>
-
-              <Pressable class="flex-1 flex-col justify-between p-[18px] rounded-[18px] border" style="background-color: #ffffff14; border-color: #ffffff24" @click="switcherOpen.set(false); activeSection.set('quotas')">
-                <View class="flex-row items-center justify-between">
-                  <View class="flex-row items-center gap-[8px]">
-                    <View class="w-[24px] h-[24px] rounded-[7px] items-center justify-center bg-gradient-to-br from-[#fb923c] to-[#ea580c]">
-                      <Icon symbol="gauge.with.dots.needle.67percent" class="w-[12px] h-[12px]" style="color: #ffffff" />
-                    </View>
-                    <Text class="text-[13px] font-semibold" style="color: #ffffff" :text="'Plan Quotas'" />
-                  </View>
-                  <View class="w-[44px] h-[44px] rounded-full items-center justify-center bg-gradient-to-br from-[#fb923c] to-[#ea580c] shadow-md">
-                    <Icon symbol="chart.bar.fill" class="w-[20px] h-[20px]" style="color: #ffffff" />
-                  </View>
-                </View>
-                <View class="flex-row items-end justify-between pt-[16px]">
-                  <View class="flex-col gap-[2px]">
-                    <Text class="text-[26px] font-bold" style="color: #ffffff" :text="primaryQuota().value" />
-                    <Text class="text-[12px]" style="color: #ffffffb8" :text="primaryQuota().label" />
-                  </View>
-                  <View class="h-[24px] px-[12px] rounded-full items-center justify-center" style="background-color: #ffffff22">
-                    <Text class="text-[11px] font-semibold text-center" style="color: #ffffff" :text="'Meters'" />
-                  </View>
-                </View>
-              </Pressable>
-            </View>
-          </View>
-
-          <View class="flex-col gap-[8px] p-[18px] rounded-[18px] border" style="background-color: #ffffff12; border-color: #ffffff22">
-            <View class="flex-row items-center justify-between pb-[4px]">
-              <Text class="text-[14px] font-semibold" style="color: #ffffff" :text="'Top Pages'" />
-              <Pressable class="h-[24px] px-[12px] rounded-full items-center justify-center" style="background-color: #ffffff18" @click="switcherOpen.set(false); activeSection.set('pages')">
-                <Text class="text-[11px] font-semibold text-center" style="color: #ffffff" :text="'View All'" />
-                <Text class="text-[10px] font-medium" style="color: #ffffff66" :text="'⌘2'" />
-        </Pressable>
-            </View>
-            <Text :if="rankedPages().length === 0" class="text-[13px] py-[12px]" style="color: #ffffffa8" :text="'No pageviews recorded in this range.'" />
-            <View :for="p in rankedPages().slice(0, 5)" :key="p.path" class="flex-col gap-[5px] py-[6px]">
+        <!-- SECTION 1: OVERVIEW -->
+        <View :if="profile() && activeSection() === 'overview'" class="flex-col gap-[18px]">
+          <!-- 4-Column KPI Strip with Period Deltas -->
+          <View class="flex-row gap-[12px]">
+            <View class="flex-1 flex-col gap-[6px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
               <View class="flex-row items-center justify-between">
-                <Text class="text-[13px] font-medium flex-1 pr-[12px]" style="color: #ffffff" :numberOfLines="1" :text="p.path" />
-                <Text class="text-[12px] font-semibold" style="color: #ffffff" :text="formatCount(p.pageviews) + ' views'" />
+                <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="'UNIQUE VISITORS'" />
+                <View :if="!visDelta().neutral" class="px-[6px] py-[2px] rounded-full" :style="visDelta().positive ? 'background-color: #10b98120' : 'background-color: #ef444420'">
+                  <Text class="font-semibold text-[10px]" :style="visDelta().positive ? 'color: #059669' : 'color: #dc2626'" :text="visDelta().label" />
+                </View>
               </View>
-              <View class="h-[4px] rounded-full overflow-hidden" style="background-color: #ffffff20">
-                <View class="h-[4px] rounded-full" :style="'background-color: #ffffff; width: ' + p.pct + '%'" />
+              <Text class="font-bold text-[26px]" style="color: label; font-variant-numeric: tabular-nums" :text="formatCount(summary().visitors)" />
+              <Text class="text-[11px]" style="color: tertiaryLabel" :text="formatCount(summary().sessions) + ' sessions'" />
+            </View>
+
+            <View class="flex-1 flex-col gap-[6px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+              <View class="flex-row items-center justify-between">
+                <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="'PAGEVIEWS'" />
+                <View :if="!pvDelta().neutral" class="px-[6px] py-[2px] rounded-full" :style="pvDelta().positive ? 'background-color: #10b98120' : 'background-color: #ef444420'">
+                  <Text class="font-semibold text-[10px]" :style="pvDelta().positive ? 'color: #059669' : 'color: #dc2626'" :text="pvDelta().label" />
+                </View>
+              </View>
+              <Text class="font-bold text-[26px]" style="color: label; font-variant-numeric: tabular-nums" :text="formatCount(summary().pageviews)" />
+              <Text class="text-[11px]" style="color: tertiaryLabel" :text="'Last ' + range()" />
+            </View>
+
+            <View class="flex-1 flex-col gap-[6px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+              <View class="flex-row items-center justify-between">
+                <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="'BOUNCE RATE'" />
+                <View :if="!sessDelta().neutral" class="px-[6px] py-[2px] rounded-full" style="background-color: #2563eb18">
+                  <Text class="font-semibold text-[10px]" style="color: #2563eb" :text="sessDelta().label + ' sess'" />
+                </View>
+              </View>
+              <Text class="font-bold text-[26px]" style="color: label; font-variant-numeric: tabular-nums" :text="Math.round(summary().bounceRate) + '%'" />
+              <Text class="text-[11px]" style="color: tertiaryLabel" :text="'Single-page visits'" />
+            </View>
+
+            <View class="flex-1 flex-col gap-[6px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+              <View class="flex-row items-center justify-between">
+                <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="'AVG DURATION'" />
+                <View :if="!durDelta().neutral" class="px-[6px] py-[2px] rounded-full" :style="durDelta().positive ? 'background-color: #10b98120' : 'background-color: #ef444420'">
+                  <Text class="font-semibold text-[10px]" :style="durDelta().positive ? 'color: #059669' : 'color: #dc2626'" :text="durDelta().label" />
+                </View>
+              </View>
+              <Text class="font-bold text-[26px]" style="color: label; font-variant-numeric: tabular-nums" :text="formatDuration(summary().avgDurationSeconds)" />
+              <Text class="text-[11px]" style="color: tertiaryLabel" :text="'Per engaged session'" />
+            </View>
+          </View>
+
+          <!-- Native <Svg> Timeseries Area + Dual-Line Chart -->
+          <View class="flex-col gap-[10px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <View class="flex-row items-center justify-between">
+              <Text class="font-semibold text-[12px]" style="color: label" :text="'Traffic Trend (' + range() + ')'" />
+              <View class="flex-row gap-[12px] items-center">
+                <View class="flex-row gap-[5px] items-center">
+                  <View class="h-[8px] w-[8px] rounded-full" style="background-color: #2563eb" />
+                  <Text class="text-[11px]" style="color: secondaryLabel" :text="'Pageviews'" />
+                </View>
+                <View class="flex-row gap-[5px] items-center">
+                  <View class="h-[8px] w-[8px] rounded-full" style="background-color: #10b981" />
+                  <Text class="text-[11px]" style="color: secondaryLabel" :text="'Visitors'" />
+                </View>
               </View>
             </View>
+
+            <View :if="summary().timeseries.length > 0" class="h-[172px] w-full">
+              <Svg viewBox="0 0 640 172" class="h-[172px] w-full">
+                <Line x1="0" y1="43" x2="640" y2="43" stroke="#94a3b8" stroke-opacity="0.2" stroke-width="1" />
+                <Line x1="0" y1="86" x2="640" y2="86" stroke="#94a3b8" stroke-opacity="0.2" stroke-width="1" />
+                <Line x1="0" y1="129" x2="640" y2="129" stroke="#94a3b8" stroke-opacity="0.2" stroke-width="1" />
+                <Path :d="chartPaths().areaPath" fill="#2563eb" fill-opacity="0.14" />
+                <Path :d="chartPaths().viewsLine" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+                <Path :d="chartPaths().visitorsLine" fill="none" stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+              </Svg>
+            </View>
+            <View :if="summary().timeseries.length === 0" class="items-center justify-center h-[140px]">
+              <Text class="text-[12px]" style="color: secondaryLabel" :text="'No timeseries traffic recorded in this range yet.'" />
+            </View>
+          </View>
+
+          <!-- Side-by-Side Top Pages & Top Sources -->
+          <View class="flex-row gap-[14px]">
+            <View class="flex-1 flex-col gap-[8px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+              <View class="flex-row items-center justify-between">
+                <Text class="font-semibold text-[12px]" style="color: label" :text="'Top Pages'" />
+                <Pressable @click="activeSection.set('pages')">
+                  <Text class="font-medium text-[11px]" style="color: #2563eb" :text="'View all'" />
+                </Pressable>
+              </View>
+              <View :for="item in rankedPages().slice(0, 6)" :key="item.path" class="flex-col gap-[4px]">
+                <View class="flex-row gap-[8px] items-center justify-between">
+                  <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="item.path" />
+                  <Text class="font-semibold text-[12px]" style="color: secondaryLabel; font-variant-numeric: tabular-nums" :text="formatCount(item.pageviews)" />
+                </View>
+                <View class="overflow-hidden h-[4px] rounded-full" style="background-color: separator">
+                  <View class="h-[4px] rounded-full" :style="'background-color: #2563eb; width: ' + item.pct + '%'" />
+                </View>
+              </View>
+              <Text :if="rankedPages().length === 0" class="py-[12px] text-[12px]" style="color: secondaryLabel" :text="'No pageviews yet.'" />
+            </View>
+
+            <View class="flex-1 flex-col gap-[8px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+              <View class="flex-row items-center justify-between">
+                <Text class="font-semibold text-[12px]" style="color: label" :text="'Top Sources'" />
+                <Pressable @click="activeSection.set('audience')">
+                  <Text class="font-medium text-[11px]" style="color: #2563eb" :text="'Explore Geo'" />
+                </Pressable>
+              </View>
+              <View :for="item in rankedReferrers().slice(0, 6)" :key="item.source" class="flex-col gap-[4px]">
+                <View class="flex-row gap-[8px] items-center justify-between">
+                  <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="item.source" />
+                  <Text class="font-semibold text-[12px]" style="color: secondaryLabel; font-variant-numeric: tabular-nums" :text="formatCount(item.visitors || item.pageviews)" />
+                </View>
+                <View class="overflow-hidden h-[4px] rounded-full" style="background-color: separator">
+                  <View class="h-[4px] rounded-full" :style="'background-color: #10b981; width: ' + item.pct + '%'" />
+                </View>
+              </View>
+              <Text :if="rankedReferrers().length === 0" class="py-[12px] text-[12px]" style="color: secondaryLabel" :text="'No referrers yet.'" />
+            </View>
+          </View>
+        </View>
+
+        <!-- SECTION 2: REALTIME -->
+        <View :if="profile() && activeSection() === 'realtime'" class="flex-col gap-[18px]">
+          <View class="flex-row items-center justify-between p-[18px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <View class="flex-row gap-[14px] items-center">
+              <View class="items-center justify-center h-[52px] w-[52px] rounded-full" style="background-color: #10b98122">
+                <Text class="font-bold text-[22px]" style="color: #059669; font-variant-numeric: tabular-nums" :text="formatCount(summary().realtimeVisitors)" />
+              </View>
+              <View class="flex-col gap-[2px]">
+                <Text class="font-bold text-[16px]" style="color: label" :text="'Active visitors right now'" />
+                <Text class="text-[12px]" style="color: secondaryLabel" :text="liveConnected() ? 'Streaming live via SSE from ' + profileHost() : 'Synced from ' + profileHost()" />
+              </View>
+            </View>
+            <View class="flex-row gap-[6px] items-center">
+              <Pressable
+                class="items-center justify-center px-[10px] h-[28px] border rounded-[7px]"
+                :style="realtimeMapMode() === 'vector' ? 'background-color: #2563eb; border-color: #2563eb' : 'background-color: transparent; border-color: separator'"
+                @click="realtimeMapMode.set('vector')"
+              >
+                <Text class="font-semibold text-[11px]" :style="realtimeMapMode() === 'vector' ? 'color: #ffffff' : 'color: label'" :text="'Vector Pulse'" />
+              </Pressable>
+              <Pressable
+                class="items-center justify-center px-[10px] h-[28px] border rounded-[7px]"
+                :style="realtimeMapMode() === 'mapkit' ? 'background-color: #2563eb; border-color: #2563eb' : 'background-color: transparent; border-color: separator'"
+                @click="realtimeMapMode.set('mapkit')"
+              >
+                <Text class="font-semibold text-[11px]" :style="realtimeMapMode() === 'mapkit' ? 'color: #ffffff' : 'color: label'" :text="'Apple Maps'" />
+              </Pressable>
+            </View>
+          </View>
+
+          <!-- Live World Map (Offline Vector Choropleth OR Native Apple Maps MKMapView) -->
+          <View class="flex-col gap-[10px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <Text class="font-semibold text-[12px]" style="color: label" :text="'Live Global Pulse'" />
+            <View :if="realtimeMapMode() === 'vector'" class="overflow-hidden h-[290px] w-full rounded-[8px]" style="background-color: windowBackground">
+              <Svg :viewBox="NATIVE_MAP_VIEWBOX" class="h-[290px] w-full">
+                <Path
+                  :for="c in NATIVE_WORLD_COUNTRIES"
+                  :key="c.id"
+                  :d="c.d"
+                  :fill="countryFillColor(c.id)"
+                  :fill-opacity="countryFillOpacity(c.id)"
+                  stroke="#0f172a"
+                  stroke-opacity="0.18"
+                  stroke-width="0.6"
+                />
+                <Circle
+                  :for="pt in summary().live.points"
+                  :key="pt.country + '-' + pt.label"
+                  :cx="(NATIVE_WORLD_COUNTRIES.find(w => w.id === pt.country)?.cx ?? NATIVE_MICRO_MARKERS.find(m => m.id === pt.country)?.cx ?? 400)"
+                  :cy="(NATIVE_WORLD_COUNTRIES.find(w => w.id === pt.country)?.cy ?? NATIVE_MICRO_MARKERS.find(m => m.id === pt.country)?.cy ?? 190)"
+                  :r="Math.min(12, Math.max(5, 4 + Math.sqrt(pt.visitors) * 2))"
+                  fill="#10b981"
+                  fill-opacity="0.88"
+                  stroke="#ffffff"
+                  stroke-width="1.5"
+                />
+              </Svg>
+            </View>
+            <Map
+              :if="realtimeMapMode() === 'mapkit'"
+              class="overflow-hidden h-[290px] w-full rounded-[8px]"
+              :latitude="24"
+              :longitude="10"
+              :latitudeDelta="110"
+              :longitudeDelta="180"
+            >
+              <MapMarker
+                :for="m in liveMapMarkers()"
+                :key="m.id"
+                :latitude="m.latitude"
+                :longitude="m.longitude"
+                :title="m.title"
+                :subtitle="m.subtitle"
+              />
+            </Map>
+          </View>
+
+          <View class="flex-row gap-[14px]">
+            <View class="flex-1 flex-col gap-[8px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+              <Text class="font-semibold text-[12px]" style="color: label" :text="'Active Pages'" />
+              <View :for="p in summary().live.topPages" :key="p.path" class="flex-row items-center justify-between py-[4px]">
+                <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="p.path" />
+                <Text class="font-semibold text-[12px]" style="color: #059669; font-variant-numeric: tabular-nums" :text="p.visitors + ' live'" />
+              </View>
+              <Text :if="summary().live.topPages.length === 0" class="py-[8px] text-[12px]" style="color: secondaryLabel" :text="'Waiting for active pageviews...'" />
+            </View>
+
+            <View class="flex-1 flex-col gap-[8px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+              <Text class="font-semibold text-[12px]" style="color: label" :text="'Active Locations'" />
+              <View :for="loc in summary().live.locations" :key="loc.country + '-' + loc.label" class="flex-row items-center justify-between py-[4px]">
+                <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="(countryFlagEmoji(loc.country) + ' ' + loc.label).trim()" />
+                <Text class="font-semibold text-[12px]" style="color: #2563eb; font-variant-numeric: tabular-nums" :text="String(loc.visitors)" />
+              </View>
+              <Text :if="summary().live.locations.length === 0" class="py-[8px] text-[12px]" style="color: secondaryLabel" :text="'Locations appear once visits clear the privacy floor.'" />
+            </View>
+          </View>
+        </View>
+
+        <!-- SECTION 3: PAGES & EVENTS -->
+        <View :if="profile() && activeSection() === 'pages'" class="flex-col gap-[16px]">
+          <View class="flex-row gap-[8px] items-center px-[10px] h-[34px] border rounded-[8px]" style="background-color: controlBackground; border-color: separator">
+            <Icon symbol="magnifyingglass" class="h-[12px] w-[12px]" style="color: secondaryLabel" />
+            <TextInput
+              class="flex-1 h-[22px] text-[12px]"
+              :bordered="false"
+              placeholder="Filter paths..."
+              :value="pageSearch()"
+              @input="pageSearch.set(readEventText($event))"
+            />
+          </View>
+
+          <View class="flex-col gap-[8px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <Text class="font-semibold text-[12px]" style="color: label" :text="'Top Pages (' + rankedPages().length + ')'" />
+            <View :for="item in rankedPages()" :key="item.path" class="flex-col gap-[4px] py-[3px]">
+              <View class="flex-row gap-[10px] items-center justify-between">
+                <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="item.path" />
+                <Text class="text-[11px]" style="color: secondaryLabel; font-variant-numeric: tabular-nums" :text="formatCount(item.visitors) + ' visitors'" />
+                <Text class="w-[56px] font-semibold text-[12px] text-right" style="color: label; font-variant-numeric: tabular-nums" :text="formatCount(item.pageviews)" />
+              </View>
+              <View class="overflow-hidden h-[4px] rounded-full" style="background-color: separator">
+                <View class="h-[4px] rounded-full" :style="'background-color: #2563eb; width: ' + item.pct + '%'" />
+              </View>
+            </View>
+            <Text :if="rankedPages().length === 0" class="py-[12px] text-[12px]" style="color: secondaryLabel" :text="'No matching pages in this range.'" />
+          </View>
+
+          <View class="flex-row gap-[14px]">
+            <View class="flex-1 flex-col gap-[8px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+              <Text class="font-semibold text-[12px]" style="color: label" :text="'Custom Events'" />
+              <View :for="ev in summary().events" :key="ev.name" class="flex-row items-center justify-between py-[4px]">
+                <Text class="flex-1 font-medium text-[12px]" style="color: label" :text="ev.name" />
+                <Text class="font-semibold text-[12px]" style="color: #2563eb; font-variant-numeric: tabular-nums" :text="formatCount(ev.count)" />
+              </View>
+              <Text :if="summary().events.length === 0" class="py-[8px] text-[12px]" style="color: secondaryLabel" :text="'No custom events recorded yet.'" />
+            </View>
+
+            <View class="flex-1 flex-col gap-[8px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+              <Text class="font-semibold text-[12px]" style="color: label" :text="'Goals'" />
+              <View :for="g in summary().goals" :key="g.name" class="flex-row items-center justify-between py-[4px]">
+                <Text class="flex-1 font-medium text-[12px]" style="color: label" :text="g.name" />
+                <Text class="font-semibold text-[12px]" style="color: #059669; font-variant-numeric: tabular-nums" :text="formatCount(g.conversions) + ' (' + g.rate.toFixed(1) + '%)'" />
+              </View>
+              <Text :if="summary().goals.length === 0" class="py-[8px] text-[12px]" style="color: secondaryLabel" :text="'No goals configured for this site.'" />
+            </View>
+          </View>
+        </View>
+
+        <!-- SECTION 4: AUDIENCE & GEO (NATIVE VECTOR CHOROPLETH) -->
+        <View :if="profile() && activeSection() === 'audience'" class="flex-col gap-[16px]">
+          <View class="flex-col gap-[10px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <View class="flex-row items-center justify-between">
+              <View class="flex-row gap-[8px] items-center">
+                <Text class="font-semibold text-[13px]" style="color: label" :text="'Global Audience Map'" />
+                <Text class="text-[11px]" style="color: secondaryLabel" :text="rankedCountries().length + ' countries'" />
+              </View>
+              <View :if="selectedCountryDetail()" class="flex-row gap-[8px] items-center px-[10px] py-[4px] rounded-full" style="background-color: #2563eb1a">
+                <Text class="font-semibold text-[11px]" style="color: #2563eb" :text="selectedCountryDetail()!.code + ' · ' + selectedCountryDetail()!.name + ': ' + formatCount(selectedCountryDetail()!.count) + ' (' + selectedCountryDetail()!.sharePct + '%)'" />
+                <Pressable @click="openCountryInWeb(selectedCountryDetail()!.code)">
+                  <Text class="font-semibold text-[11px]" style="color: #2563eb" :text="'Open Web'" />
+                </Pressable>
+                <Pressable @click="selectedCountry.set('')">
+                  <Text class="font-bold text-[11px]" style="color: #2563eb" :text="'Reset'" />
+                </Pressable>
+              </View>
+            </View>
+
+            <View class="overflow-hidden h-[300px] w-full rounded-[8px]" style="background-color: windowBackground">
+              <Svg :viewBox="NATIVE_MAP_VIEWBOX" class="h-[300px] w-full">
+                <Path
+                  :for="c in NATIVE_WORLD_COUNTRIES"
+                  :key="c.id"
+                  :d="c.d"
+                  :fill="countryFillColor(c.id)"
+                  :fill-opacity="countryFillOpacity(c.id)"
+                  stroke="#0f172a"
+                  stroke-opacity="0.18"
+                  stroke-width="0.6"
+                />
+                <Circle
+                  :for="m in NATIVE_MICRO_MARKERS"
+                  :key="m.id"
+                  :cx="m.cx"
+                  :cy="m.cy"
+                  :r="(countryCountMap()[m.id] || 0) > 0 ? 4.5 : 0"
+                  fill="#2563eb"
+                  stroke="#ffffff"
+                  stroke-width="1"
+                />
+              </Svg>
+            </View>
+
+            <View class="flex-row flex-wrap gap-[6px]">
+              <Pressable
+                :for="c in rankedCountries().slice(0, 12)"
+                :key="c.code"
+                class="flex-row gap-[6px] items-center px-[10px] h-[28px] border rounded-full"
+                :style="selectedCountry() === c.code ? 'background-color: #2563eb; border-color: #2563eb' : 'background-color: windowBackground; border-color: separator'"
+                @click="selectedCountry.set(selectedCountry() === c.code ? '' : c.code)"
+              >
+                <Text class="font-medium text-[11px]" :style="selectedCountry() === c.code ? 'color: #ffffff' : 'color: label'" :text="(c.flag + ' ' + c.name).trim()" />
+                <Text class="font-semibold text-[11px]" :style="selectedCountry() === c.code ? 'color: #ffffffcc' : 'color: secondaryLabel'" :text="formatCount(c.count)" />
+              </Pressable>
+            </View>
+          </View>
+
+          <!-- Devices / Browsers / OS -->
+          <View class="flex-row gap-[14px]">
+            <View class="flex-1 flex-col gap-[8px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+              <Text class="font-semibold text-[12px]" style="color: label" :text="'Devices'" />
+              <View :for="d in rankedDevices()" :key="d.device" class="flex-col gap-[3px]">
+                <View class="flex-row items-center justify-between">
+                  <Text class="font-medium text-[12px]" style="color: label" :text="d.device" />
+                  <Text class="font-semibold text-[11px]" style="color: secondaryLabel; font-variant-numeric: tabular-nums" :text="d.pct + '%'" />
+                </View>
+                <View class="overflow-hidden h-[4px] rounded-full" style="background-color: separator">
+                  <View class="h-[4px] rounded-full" :style="'background-color: #2563eb; width: ' + d.pct + '%'" />
+                </View>
+              </View>
+              <Text :if="rankedDevices().length === 0" class="text-[12px]" style="color: secondaryLabel" :text="'No device data yet.'" />
+            </View>
+
+            <View class="flex-1 flex-col gap-[8px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+              <Text class="font-semibold text-[12px]" style="color: label" :text="'Browsers'" />
+              <View :for="b in rankedBrowsers().slice(0, 6)" :key="b.browser" class="flex-row items-center justify-between py-[2px]">
+                <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="b.browser" />
+                <Text class="font-semibold text-[11px]" style="color: secondaryLabel; font-variant-numeric: tabular-nums" :text="formatCount(b.count)" />
+              </View>
+              <Text :if="rankedBrowsers().length === 0" class="text-[12px]" style="color: secondaryLabel" :text="'No browser data yet.'" />
+            </View>
+
+            <View class="flex-1 flex-col gap-[8px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+              <Text class="font-semibold text-[12px]" style="color: label" :text="'Operating Systems'" />
+              <View :for="o in rankedOs().slice(0, 6)" :key="o.os" class="flex-row items-center justify-between py-[2px]">
+                <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="o.os" />
+                <Text class="font-semibold text-[11px]" style="color: secondaryLabel; font-variant-numeric: tabular-nums" :text="formatCount(o.count)" />
+              </View>
+              <Text :if="rankedOs().length === 0" class="text-[12px]" style="color: secondaryLabel" :text="'No OS data yet.'" />
+            </View>
+          </View>
+        </View>
+
+        <!-- SECTION 5: WEB VITALS & QUOTAS -->
+        <View :if="profile() && activeSection() === 'vitals'" class="flex-col gap-[16px]">
+          <View class="flex-col gap-[12px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <View class="flex-row items-center justify-between">
+              <Text class="font-semibold text-[13px]" style="color: label" :text="'Core Web Vitals (p75 real visits)'" />
+              <Text class="text-[11px]" style="color: secondaryLabel" :text="'Good · Needs Improvement · Poor'" />
+            </View>
+            <View class="flex-row gap-[12px]">
+              <View :for="v in summary().vitals" :key="v.metric" class="flex-1 flex-col gap-[6px] p-[14px] border rounded-[10px]" style="background-color: windowBackground; border-color: separator">
+                <View class="flex-row items-center justify-between">
+                  <Text class="font-bold text-[11px]" style="color: secondaryLabel" :text="v.metric" />
+                  <View class="h-[8px] w-[8px] rounded-full" :style="'background-color: ' + vitalColor(v.rating)" />
+                </View>
+                <Text class="font-bold text-[22px]" style="color: label; font-variant-numeric: tabular-nums" :text="formatVitalValue(v.metric, v.value)" />
+                <Text class="text-[11px]" style="color: tertiaryLabel" :text="formatCount(v.samples) + ' samples'" />
+              </View>
+            </View>
+            <Text :if="summary().vitals.length === 0" class="text-[12px]" style="color: secondaryLabel" :text="'No Core Web Vitals recorded in this range yet.'" />
+          </View>
+
+          <View class="flex-col gap-[10px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <Text class="font-semibold text-[13px]" style="color: label" :text="'Plan Usage & Quotas'" />
+            <View :for="m in usage()" :key="m.label" class="flex-col gap-[5px] py-[4px]">
+              <View class="flex-row items-center justify-between">
+                <Text class="font-medium text-[12px]" style="color: label" :text="m.label" />
+                <Text class="font-semibold text-[12px]" style="color: secondaryLabel; font-variant-numeric: tabular-nums" :text="m.limit ? (formatCount(m.used) + ' / ' + formatCount(m.limit)) : formatCount(m.used)" />
+              </View>
+              <View class="overflow-hidden h-[6px] rounded-full" style="background-color: separator">
+                <View class="h-[6px] rounded-full" :style="'background-color: #2563eb; width: ' + (m.limit ? Math.min(100, Math.max(4, Math.round((m.used / m.limit) * 100))) : 20) + '%'" />
+              </View>
+            </View>
+            <Text :if="usage().length === 0" class="text-[12px]" style="color: secondaryLabel" :text="'No usage meters reported for this plan.'" />
           </View>
         </View>
       </View>
     </ScrollView>
   </View>
 
-  <!-- MODE B: Inset Rounded Sheet -->
-  <View :if="activeSection() !== 'overview'" class="flex-1 flex-col min-w-0 m-[8px] ml-0 rounded-[14px] overflow-hidden shadow-lg" style="background-color: windowBackground">
-    <View class="h-[52px] px-[20px] flex-row items-center justify-between border-b shrink-0" style="border-color: separator">
-      <View class="flex-row items-center gap-[8px]">
-        <Text class="text-[13px]" style="color: secondaryLabel" :text="'AnalyticsHQ'" />
-        <Text class="text-[12px]" style="color: secondaryLabel" :text="'›'" />
-        <Text class="text-[13px] font-semibold" style="color: label" :text="sectionTitle()" />
+  <!-- Cmd+K Site Switcher Modal -->
+  <Modal :visible="switcherOpen()" title="Switch Site" @close="switcherOpen.set(false)">
+    <View class="flex-col gap-[10px] p-[14px] w-[420px]" style="background-color: windowBackground">
+      <View class="flex-row gap-[8px] items-center px-[10px] h-[34px] border rounded-[8px]" style="background-color: controlBackground; border-color: separator">
+        <Icon symbol="magnifyingglass" class="h-[12px] w-[12px]" style="color: secondaryLabel" />
+        <TextInput
+          testID="project-switcher-input"
+          class="flex-1 h-[22px] text-[13px]"
+          :bordered="false"
+          :autoFocus="true"
+          placeholder="Search connected sites..."
+          :value="projectSearch()"
+          @input="projectSearch.set(readEventText($event))"
+        />
       </View>
-      <View class="flex-row items-center gap-[8px]">
-        <View :if="profile()" class="flex-row items-center gap-[4px]">
-          <Pressable class="px-[10px] h-[26px] rounded-full items-center justify-center border" :style="range() === '24h' ? ('background-color: ' + activeTheme().accent + '; border-color: ' + activeTheme().accent) : 'background-color: #80808012; border-color: separator'" @click="switchRange('24h')">
-            <Text class="text-[11px] font-semibold text-center" :style="range() === '24h' ? 'color: #ffffff' : 'color: label'" :text="'24h'" />
+      <ScrollView class="max-h-[260px]">
+        <View class="flex-col gap-[3px]">
+          <Pressable
+            :for="item in filteredProfiles()"
+            :key="item.id"
+            class="flex-row gap-[10px] items-center px-[10px] h-[38px] rounded-[8px]"
+            :style="profile()?.id === item.id ? 'background-color: #2563eb1e' : 'background-color: transparent'"
+            @click="chooseProfile(item.id)"
+          >
+            <Icon :symbol="profile()?.id === item.id ? 'checkmark.circle.fill' : 'globe'" class="h-[14px] w-[14px]" :style="profile()?.id === item.id ? 'color: #2563eb' : 'color: secondaryLabel'" />
+            <View class="flex-1 flex-col">
+              <Text class="font-medium text-[13px]" style="color: label" :numberOfLines="1" :text="item.name" />
+              <Text class="text-[10px]" style="color: secondaryLabel" :numberOfLines="1" :text="item.siteId + ' · ' + sourceLabel(item.source)" />
+            </View>
           </Pressable>
-          <Pressable class="px-[10px] h-[26px] rounded-full items-center justify-center border" :style="range() === '7d' ? ('background-color: ' + activeTheme().accent + '; border-color: ' + activeTheme().accent) : 'background-color: #80808012; border-color: separator'" @click="switchRange('7d')">
-            <Text class="text-[11px] font-semibold text-center" :style="range() === '7d' ? 'color: #ffffff' : 'color: label'" :text="'7d'" />
-          </Pressable>
-          <Pressable class="px-[10px] h-[26px] rounded-full items-center justify-center border" :style="range() === '30d' ? ('background-color: ' + activeTheme().accent + '; border-color: ' + activeTheme().accent) : 'background-color: #80808012; border-color: separator'" @click="switchRange('30d')">
-            <Text class="text-[11px] font-semibold text-center" :style="range() === '30d' ? 'color: #ffffff' : 'color: label'" :text="'30d'" />
-          </Pressable>
+          <Text :if="filteredProfiles().length === 0" class="py-[16px] text-[12px] text-center" style="color: secondaryLabel" :text="'No matching sites.'" />
         </View>
-        <Pressable :if="profile()" class="flex-row items-center justify-center gap-[6px] h-[28px] px-[12px] rounded-[8px] border" style="border-color: separator" @click="refresh()">
-          <Icon symbol="arrow.clockwise" class="w-[12px] h-[12px]" :style="'color: ' + activeTheme().accent" />
-          <Text class="text-[12px] font-medium text-center" style="color: label" :text="loading() ? 'Syncing...' : 'Refresh'" />
-        </Pressable>
-      </View>
+      </ScrollView>
+      <View class="h-[1px]" style="background-color: separator" />
+      <Pressable class="flex-row items-center justify-between px-[8px] h-[32px] rounded-[7px]" @click="switcherOpen.set(false); openSettings('workspaces')">
+        <Text class="font-medium text-[12px]" style="color: #2563eb" :text="'Manage Sites & Add Key...'" />
+        <Text class="text-[11px]" style="color: tertiaryLabel" :text="'⌘,'" />
+      </Pressable>
     </View>
-
-    <!-- PAGES SECTION (Royal Violet Accent) -->
-    <ScrollView :if="activeSection() === 'pages'" class="flex-1">
-      <View class="flex-col gap-[16px] p-[24px]">
-        <View class="flex-row items-center justify-between">
-          <Text class="text-[15px] font-semibold" style="color: label" :text="'Top Pages (' + range() + ')'" />
-          <View class="flex-row items-center gap-[6px] w-[256px] h-[30px] px-[10px] rounded-[8px] border" style="border-color: separator; background-color: controlBackground">
-          <Icon symbol="magnifyingglass" class="w-[12px] h-[12px]" style="color: secondaryLabel" />
-          <TextInput class="flex-1 h-[20px] text-[12px]" :bordered="false" placeholder="Filter page path..." :value="pageSearch()" @input="pageSearch.set(readEventText($event))" />
-          <Pressable :if="pageSearch().length > 0" class="w-[16px] h-[16px] rounded-full items-center justify-center" style="background-color: #80808028" @click="pageSearch.set('')">
-            <Icon symbol="xmark" class="w-[8px] h-[8px]" style="color: secondaryLabel" />
-          </Pressable>
-        </View>
-        </View>
-        <View class="flex-col gap-[10px] p-[18px] rounded-[12px] border" style="background-color: controlBackground; border-color: separator">
-          <Text :if="rankedPages().length === 0" class="text-[13px]" style="color: secondaryLabel" :text="profile() ? 'No pageviews recorded for this filter.' : 'Connect a site in Settings to view traffic.'" />
-          <View :for="p in rankedPages()" :key="p.path" class="flex-col gap-[5px] py-[6px]">
-            <View class="flex-row items-center justify-between">
-              <Text class="text-[13px] font-medium flex-1 pr-[12px]" style="color: label" :numberOfLines="1" :text="p.path" />
-              <Text class="text-[12px] font-semibold" style="color: #7c3aed" :text="formatCount(p.pageviews) + ' views · ' + formatCount(p.visitors) + ' visitors'" />
-            </View>
-            <View class="h-[6px] rounded-full overflow-hidden" style="background-color: windowBackground">
-              <View class="h-[6px] rounded-full" :style="'background-color: #7c3aed; width: ' + p.pct + '%'" />
-            </View>
-          </View>
-        </View>
-      </View>
-    </ScrollView>
-
-    <!-- SOURCES SECTION (Deep Teal Accent) -->
-    <ScrollView :if="activeSection() === 'sources'" class="flex-1">
-      <View class="flex-col gap-[16px] p-[24px]">
-        <View class="flex-row gap-[16px]">
-          <View class="flex-1 flex-col gap-[10px] p-[18px] rounded-[12px] border" style="background-color: controlBackground; border-color: separator">
-            <Text class="text-[14px] font-semibold" style="color: label" :text="'Top Referrers'" />
-            <Text :if="rankedReferrers().length === 0" class="text-[13px]" style="color: secondaryLabel" :text="'No referrer traffic yet.'" />
-            <View :for="r in rankedReferrers()" :key="r.source" class="flex-col gap-[5px] py-[6px]">
-              <View class="flex-row items-center justify-between">
-                <Text class="text-[13px] font-medium flex-1 pr-[8px]" style="color: label" :numberOfLines="1" :text="r.source || 'Direct'" />
-                <Text class="text-[12px] font-semibold" style="color: #0d9488" :text="formatCount(r.visitors || r.pageviews)" />
-              </View>
-              <View class="h-[6px] rounded-full overflow-hidden" style="background-color: windowBackground">
-                <View class="h-[6px] rounded-full" :style="'background-color: #0d9488; width: ' + r.pct + '%'" />
-              </View>
-            </View>
-          </View>
-
-          <View class="flex-1 flex-col gap-[10px] p-[18px] rounded-[12px] border" style="background-color: controlBackground; border-color: separator">
-            <Text class="text-[14px] font-semibold" style="color: label" :text="'Top Countries'" />
-            <Text :if="rankedCountries().length === 0" class="text-[13px]" style="color: secondaryLabel" :text="'No country breakdown yet.'" />
-            <View :for="c in rankedCountries()" :key="c.code" class="flex-col gap-[5px] py-[6px]">
-              <View class="flex-row items-center justify-between">
-                <Text class="text-[13px] font-medium" style="color: label" :text="c.code" />
-                <Text class="text-[12px] font-semibold" style="color: #0d9488" :text="formatCount(c.count)" />
-              </View>
-              <View class="h-[6px] rounded-full overflow-hidden" style="background-color: windowBackground">
-                <View class="h-[6px] rounded-full" :style="'background-color: #0d9488; width: ' + c.pct + '%'" />
-              </View>
-            </View>
-          </View>
-        </View>
-      </View>
-    </ScrollView>
-
-    <!-- QUOTAS SECTION (Burnt Orange Accent) -->
-    <ScrollView :if="activeSection() === 'quotas'" class="flex-1">
-      <View class="flex-col gap-[16px] p-[24px]">
-        <!-- Workspace Telemetry Summary Strip -->
-        <View :if="profile()" class="flex-row gap-[12px]">
-          <View class="flex-1 flex-col gap-[4px] p-[16px] rounded-[12px] border" style="background-color: controlBackground; border-color: separator">
-            <Text class="text-[10px] font-bold tracking-wider" style="color: secondaryLabel" :text="'ACTIVE SITE'" />
-            <Text class="text-[16px] font-bold" style="color: label" :numberOfLines="1" :text="profileName()" />
-            <Text class="text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="profileHost()" />
-          </View>
-          <View class="flex-1 flex-col gap-[4px] p-[16px] rounded-[12px] border" style="background-color: controlBackground; border-color: separator">
-            <Text class="text-[10px] font-bold tracking-wider" style="color: secondaryLabel" :text="'TRAFFIC VOLUME'" />
-            <Text class="text-[16px] font-bold" style="color: #ea580c" :text="formatCount(summary().pageviews) + ' views'" />
-            <Text class="text-[11px]" style="color: secondaryLabel" :text="formatCount(summary().visitors) + ' visitors · ' + formatCount(summary().sessions) + ' sessions'" />
-          </View>
-          <View class="flex-1 flex-col gap-[4px] p-[16px] rounded-[12px] border" style="background-color: controlBackground; border-color: separator">
-            <View class="flex-row items-center justify-between">
-              <Text class="text-[10px] font-bold tracking-wider" style="color: secondaryLabel" :text="'SYNC SCHEDULE'" />
-              <Pressable @click="openSettings('general')">
-                <Text class="text-[11px] font-semibold" style="color: #ea580c" :text="'Configure'" />
-              </Pressable>
-            </View>
-            <Text class="text-[16px] font-bold" style="color: label" :text="refreshIntervalLabel()" />
-            <Text class="text-[11px]" style="color: secondaryLabel" :text="fetchedAt() ? ('Last synced ' + fetchedAt()) : 'Ready to sync'" />
-          </View>
-        </View>
-
-        <View class="flex-col gap-[12px] p-[18px] rounded-[12px] border" style="background-color: controlBackground; border-color: separator">
-          <Text class="text-[15px] font-semibold" style="color: label" :text="'Site Quotas & Events'" />
-          <Text :if="usage().length === 0" class="text-[13px]" style="color: secondaryLabel" :text="profile() ? 'No plan quota limits reported for this site yet. All ' + formatCount(summary().pageviews) + ' pageviews are within allowance.' : 'Connect a site to view usage meters.'" />
-          <View :for="m in usage()" :key="m.label" class="flex-col gap-[6px] py-[8px] border-t" style="border-color: separator">
-            <View class="flex-row items-center justify-between">
-              <Text class="text-[13px] font-semibold" style="color: label" :text="m.label" />
-              <Text class="text-[12px] font-semibold" style="color: #ea580c" :text="m.limit !== null ? (formatCount(m.used) + ' / ' + formatCount(m.limit)) : formatCount(m.used)" />
-            </View>
-            <View class="h-[7px] rounded-full overflow-hidden" style="background-color: windowBackground">
-              <View class="h-[7px] rounded-full" :style="'background-color: #ea580c; width: ' + (m.limit ? Math.min(100, Math.max(4, Math.round((m.used / m.limit) * 100))) : 20) + '%'" />
-            </View>
-          </View>
-        </View>
-      </View>
-    </ScrollView>
-
-    <!-- SETTINGS SECTION -->
-    <ScrollView :if="activeSection() === 'settings'" class="flex-1">
-      <View class="flex-col gap-[16px] p-[24px] max-w-[740px]">
-        <View class="flex-row items-center justify-between p-[18px] rounded-[12px] border" style="background-color: controlBackground; border-color: separator">
-          <View class="flex-col gap-[3px] flex-1 pr-[16px]">
-            <Text class="text-[14px] font-semibold" style="color: label" :text="'Browser Sign-In'" />
-            <Text class="text-[12px]" style="color: secondaryLabel" :text="'Approve AnalyticsHQ Desktop in your browser with one click, no keys to copy.'" />
-          </View>
-          <Pressable class="flex-row items-center gap-[6px] h-[34px] px-[16px] rounded-full" style="background-color: #2563eb" @click="beginConnect()">
-            <Icon symbol="safari.fill" class="w-[13px] h-[13px]" style="color: #ffffff" />
-            <Text class="text-[12px] font-semibold" style="color: #ffffff" :text="connectCode() ? ('Code: ' + connectCode()) : 'Sign In with Browser'" />
-          </Pressable>
-        </View>
-
-        <View class="flex-col gap-[10px] p-[18px] rounded-[12px] border" style="background-color: controlBackground; border-color: separator">
-          <Text class="text-[14px] font-semibold" style="color: label" :text="'Manual Site Connection'" />
-          <View class="flex-row gap-[12px]">
-            <View class="flex-1 flex-col gap-[4px]">
-              <Text class="text-[11px] font-medium" style="color: secondaryLabel" :text="'Host URL'" />
-              <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" placeholder="https://analyticshq.org" :value="formUrl()" @input="formUrl.set(readEventText($event))" />
-            </View>
-            <View class="flex-1 flex-col gap-[4px]">
-              <Text class="text-[11px] font-medium" style="color: secondaryLabel" :text="'Site ID'" />
-              <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" placeholder="my-site" :value="formSite()" @input="formSite.set(readEventText($event))" />
-            </View>
-          </View>
-          <View class="flex-row gap-[12px]">
-            <View class="flex-1 flex-col gap-[4px]">
-              <Text class="text-[11px] font-medium" style="color: secondaryLabel" :text="'Read Key'" />
-              <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" placeholder="ahq_read_..." :value="formKey()" @input="formKey.set(readEventText($event))" />
-            </View>
-            <View class="flex-1 flex-col gap-[4px]">
-              <Text class="text-[11px] font-medium" style="color: secondaryLabel" :text="'Display Label (optional)'" />
-              <TextInput class="h-[34px] px-[10px] rounded-[8px] text-[13px]" placeholder="Marketing Site" :value="formName()" @input="formName.set(readEventText($event))" />
-            </View>
-          </View>
-          <View class="flex-row items-center justify-between pt-[6px]">
-            <Text class="text-[12px]" style="color: #2563eb" :text="formNotice()" />
-            <Pressable class="h-[34px] px-[18px] rounded-full items-center justify-center" style="background-color: #2563eb" @click="saveManualKey()">
-              <Text class="text-[12px] font-semibold" style="color: #ffffff" :text="'Save & Connect'" />
-            </Pressable>
-          </View>
-        </View>
-
-        <View :if="profiles().length > 0" class="flex-col gap-[8px] p-[18px] rounded-[12px] border" style="background-color: controlBackground; border-color: separator">
-          <Text class="text-[14px] font-semibold" style="color: label" :text="'Saved Sites'" />
-          <View :for="item in profiles()" :key="item.id" class="flex-row items-center justify-between py-[10px] border-t" style="border-color: separator">
-            <View class="flex-col gap-[2px]">
-              <View class="flex-row items-center gap-[8px]">
-                <Text class="text-[13px] font-semibold" style="color: label" :text="item.name" />
-                <View :if="profile()?.id === item.id" class="px-[7px] py-[2px] rounded-full" style="background-color: #2563eb1e">
-                  <Text class="text-[10px] font-bold" style="color: #2563eb" :text="'ACTIVE'" />
-                </View>
-              </View>
-              <Text class="text-[11px]" style="color: secondaryLabel" :text="item.siteId + ' · ' + maskAnalyticsKey(item.readKey)" />
-            </View>
-            <View class="flex-row gap-[8px]">
-              <Pressable :if="profile()?.id !== item.id" class="px-[12px] h-[28px] rounded-[7px] border items-center justify-center" style="border-color: separator" @click="chooseProfile(item.id)">
-                <Text class="text-[12px] font-medium" style="color: label" :text="'Switch'" />
-              </Pressable>
-              <Pressable class="px-[12px] h-[28px] rounded-[7px] items-center justify-center" style="background-color: #2563eb18" @click="disconnectProfile(item.id)">
-                <Text class="text-[12px] font-medium" style="color: #2563eb" :text="'Remove'" />
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </View>
-    </ScrollView>
-  </View>
-</View>
+  </Modal>
+</SplitView>
