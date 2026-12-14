@@ -26,7 +26,8 @@
  * path — JWT signing, token exchange, pagination, folding — is exercised without
  * a network or a real Google project.
  */
-import { type GaRecord, toRecord } from './ga-import'
+import type { GaRecord } from './ga-import'
+import { toRecord } from './ga-import'
 import { getAccessToken as exchangeToken, SCOPE_ANALYTICS_READONLY } from './google-auth'
 
 /**
@@ -115,6 +116,7 @@ export async function runReport(
     const res = await fetchImpl(`${API_BASE()}/v1beta/properties/${propertyId}:runReport`, {
       method: 'POST',
       headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(30_000),
       body: JSON.stringify({
         dateRanges: [dateRange],
         dimensions: GA4_DIMENSIONS.map(name => ({ name })),
@@ -132,7 +134,8 @@ export async function runReport(
     }
     const data = await res.json() as { rows?: Ga4Row[], rowCount?: number }
     const batch = data.rows ?? []
-    rows.push(...batch)
+    for (const item of batch)
+      rows.push(item)
     rowCount = data.rowCount ?? rows.length
     if (batch.length < PAGE_SIZE)
       break

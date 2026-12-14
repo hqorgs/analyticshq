@@ -1,4 +1,53 @@
 import type { EnhancedRequest } from '@stacksjs/bun-router'
+import type { PlanFeatures, PlanLimits } from '../../config/plans'
+import type { AlertChannel } from '../Alerts/delivery'
+import type { SiteRole } from './access'
+import type { AppClient } from './app-mode'
+import type { VitalAggregate } from './vitals'
+import process from 'node:process'
+import { createHash, timingSafeEqual } from 'node:crypto'
+import { Auth, authCookieName } from '@stacksjs/auth'
+import { config } from '@stacksjs/config'
+import { db } from '@stacksjs/database'
+import { log } from '@stacksjs/logging'
+import privacy from '../../config/privacy'
+import { featureUnavailableMessage, isUnlimited, limitReachedMessage } from '../../config/plans'
+import { checkWebhookUrl } from '../Alerts/url-safety'
+import { sendSiteInvite } from '../Mail/SiteInvite'
+import { sameOrigin } from '../Support/origin'
+import { SETTINGS_READ_KEY_NAME } from '../Support/read-key'
+import { mintSiteToken, revokeSiteTokens, SITE_SCOPES, siteForToken } from '../Support/site-tokens'
+import { readCookieValue } from '../Support/social'
+import { tzCookie, validTimeZone } from '../Support/timezone'
+import { ASSIGNABLE_ROLES, isAssignableRole, listReachableSites, listSiteMembers, resolveSiteRole, satisfies, siteExists } from './access'
+import { ALERT_CONDITIONS, ALERT_METRICS, isAlertCondition, isAlertMetric, isRelative } from './alerts'
+import { appDimensions, declaresApp, hashInstall, mintAppSecret, readAppClient, withAppProperties } from './app-mode'
+import { formatCount, renderBadge, renderSparkline, sanitizeLabel } from './badge'
+import { capacityReport, coreCount, cpuLoadCheck, dbConnectionsCheck, disk, diskCheck, gatewayMemory, gatewayMemoryCheck, hostMemoryCheck, liveStreamsCheck, load15, loopbackConnections, loopbackPortsCheck, meminfo, portRangeSize } from './capacity'
+import { CONNECT_MAX_ROWS, describeFields, parseFieldList, planQuery, shapeRow, shareTokenVerdict } from './connect'
+import { checkDomainShape, snippetFor, verifyDomainDns } from './custom-domain'
+import { planForSite } from './entitlements'
+import { normalizeEnvironment } from './environment'
+import { serializeEventProperties } from './event-properties'
+import { estimateRows, FATHOM_MAX_ROWS_PER_REQUEST, FATHOM_MAX_UPLOAD_BYTES, FATHOM_PAGE_VIEW_PREFIX, FATHOM_SESSION_PREFIX, fathomBasename, fathomImportWarnings, readFathomExport, toRecords as fathomRecords } from './fathom-import'
+import { readFathomZip } from './fathom-zip'
+import { buildFilterSql, collectFilters, FILTER_COLUMNS, FILTER_OPS, MAX_FILTERS, MAX_PATTERN_LENGTH, mergeFilters, parseFilterKey, parseSegmentFilters, segmentPopulation, shouldSuppress, validateFilters } from './filters'
+import { computeFunnel, FUNNEL_SCOPES, isFunnelScope, parseSteps, validateSteps } from './funnels'
+import { buildInsert, GA_PAGE_VIEW_PREFIX, GA_SESSION_PREFIX, synthesizeRecord } from './ga-import'
+import { fetchGa4History, importWarnings, normalizePropertyId, parseServiceAccountKey } from './ga4'
+import { cityFromIp, geoPermits, regionFromIp } from './geo'
+import { expiryFrom, hashToken, inviteRefusal, looksLikeEmail, mintToken, normalizeEmail } from './invites'
+import { formatMinor, normalizeCurrency, resolveConversionAmount, toMinorUnits } from './money'
+import { liveStats, maxStreams, openLiveStream, pokeLive, sharedSnapshot } from './realtime'
+import { foldRegions } from './regions'
+import { normalizeOrigin } from './install'
+import { clampWindowDays, evictSiteSalts, getVisitorSalt } from './salt'
+import { buildSearchInsert, fetchSearchConsoleHistory, searchImportWarnings, searchRowId } from './search-console'
+import { minSegmentSizeFor } from './segment-floor'
+import { mintSiteId, normalizeSiteInput } from './sites'
+import { cleanReferrer, clientIp, geoCountry, hashVisitor, isBot, parseUserAgent, randomId, referrerSource } from './tracking'
+import { listVisitors, timelinesEnabled, VISITOR_LIST_LIMIT, visitorTimeline } from './visitors'
+import { buildDeviceReport, buildReport, isVitalDevice, isVitalMetric, parseVitalsPayload, VITAL_THRESHOLDS } from './vitals'
 /**
  * analyticshq — ingest + stats API.
  *
@@ -12,56 +61,6 @@ import type { EnhancedRequest } from '@stacksjs/bun-router'
  * backend. A plain `GET` at the root would 404 against the STX views instead —
  * which is why the tracker is a static asset and `/health` lives under `/api`.
  */
-
-import process from 'node:process'
-import { createHash, timingSafeEqual } from 'node:crypto'
-import { config } from '@stacksjs/config'
-import { db } from '@stacksjs/database'
-import { formatCount, renderBadge, renderSparkline, sanitizeLabel } from './badge'
-import { ASSIGNABLE_ROLES, isAssignableRole, listReachableSites, listSiteMembers, resolveSiteRole, satisfies, siteExists, type SiteRole } from './access'
-import { type AppClient, appDimensions, declaresApp, hashInstall, mintAppSecret, readAppClient, withAppProperties } from './app-mode'
-import { ALERT_CONDITIONS, ALERT_METRICS, isAlertCondition, isAlertMetric, isRelative } from './alerts'
-import { planForSite } from './entitlements'
-import { SETTINGS_READ_KEY_NAME } from '../Support/read-key'
-import { mintSiteToken, revokeSiteTokens, SITE_SCOPES, siteForToken } from '../Support/site-tokens'
-import { normalizeEnvironment } from './environment'
-import { serializeEventProperties } from './event-properties'
-import { expiryFrom, hashToken, inviteRefusal, looksLikeEmail, mintToken, normalizeEmail } from './invites'
-import { sendSiteInvite } from '../Mail/SiteInvite'
-import { featureUnavailableMessage, isUnlimited, limitReachedMessage, type PlanFeatures, type PlanLimits } from '../../config/plans'
-import type { AlertChannel } from '../Alerts/delivery'
-import { checkWebhookUrl } from '../Alerts/url-safety'
-import { computeFunnel, FUNNEL_SCOPES, isFunnelScope, parseSteps, validateSteps } from './funnels'
-import { buildFilterSql, collectFilters, FILTER_COLUMNS, FILTER_OPS, MAX_FILTERS, MAX_PATTERN_LENGTH, mergeFilters, parseFilterKey, parseSegmentFilters, segmentPopulation, shouldSuppress, validateFilters } from './filters'
-import { formatMinor, normalizeCurrency, resolveConversionAmount, toMinorUnits } from './money'
-import { checkDomainShape, snippetFor, verifyDomainDns } from './custom-domain'
-import { mintSiteId, normalizeSiteInput } from './sites'
-import { buildDeviceReport, buildReport, isVitalDevice, isVitalMetric, parseVitalsPayload, type VitalAggregate, VITAL_THRESHOLDS } from './vitals'
-import { buildInsert, GA_PAGE_VIEW_PREFIX, GA_SESSION_PREFIX, synthesizeRecord } from './ga-import'
-import { fetchGa4History, importWarnings, normalizePropertyId, parseServiceAccountKey } from './ga4'
-import { buildSearchInsert, fetchSearchConsoleHistory, searchImportWarnings, searchRowId } from './search-console'
-import { estimateRows, FATHOM_MAX_ROWS_PER_REQUEST, FATHOM_MAX_UPLOAD_BYTES, FATHOM_PAGE_VIEW_PREFIX, FATHOM_SESSION_PREFIX, fathomBasename, fathomImportWarnings, readFathomExport, toRecords as fathomRecords } from './fathom-import'
-import { readFathomZip } from './fathom-zip'
-import { foldRegions } from './regions'
-import { CONNECT_MAX_ROWS, describeFields, parseFieldList, planQuery, shapeRow, shareTokenVerdict } from './connect'
-import privacy from '../../config/privacy'
-import { clampWindowDays, getVisitorSalt } from './salt'
-import {
-  cleanReferrer,
-  clientIp,
-  geoCountry,
-  hashVisitor,
-  isBot,
-  parseUserAgent,
-  randomId,
-  referrerSource,
-} from './tracking'
-import { cityFromIp, geoPermits, regionFromIp } from './geo'
-import { minSegmentSizeFor } from './segment-floor'
-import { tzCookie, validTimeZone } from '../Support/timezone'
-import { listVisitors, timelinesEnabled, VISITOR_LIST_LIMIT, visitorTimeline } from './visitors'
-import { liveStats, maxStreams, openLiveStream, pokeLive, sharedSnapshot } from './realtime'
-import { capacityReport, coreCount, cpuLoadCheck, dbConnectionsCheck, disk, diskCheck, gatewayMemory, gatewayMemoryCheck, hostMemoryCheck, liveStreamsCheck, load15, loopbackConnections, loopbackPortsCheck, meminfo, portRangeSize } from './capacity'
 
 /**
  * Postgres positional-placeholder shim. bun-query-builder's `db.unsafe()` passes
@@ -124,11 +123,10 @@ interface HandlerRequest {
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Allow-Methods': 'POST, GET, PATCH, DELETE, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
   'Access-Control-Max-Age': '86400',
 }
-
 
 type AnalyticsRequest = Pick<EnhancedRequest, 'url' | 'headers' | 'params' | 'query' | 'jsonBody' | '_authenticatedUser'>
 
@@ -146,27 +144,49 @@ export function corsPreflight(): Response {
   return new Response(null, { status: 204, headers: CORS })
 }
 
+const SAME_ORIGIN_EXEMPT = new Set(['POST /collect', 'POST /api/prefs/timezone'])
+
 export async function handleAnalyticsRoute(key: string, request: AnalyticsRequest): Promise<Response> {
   const handler = ANALYTICS_HANDLERS.get(key)
   if (!handler)
     return new Response(JSON.stringify({ error: 'Not found' }), { status: 404, headers: { 'Content-Type': 'application/json' } })
+  // Guard cookie-authenticated mutations against cross-site/subdomain CSRF.
+  if (/^(?:POST|PATCH|DELETE)\s/.test(key) && !SAME_ORIGIN_EXEMPT.has(key)) {
+    const hasAuthHeader = Boolean(request.headers?.get?.('authorization')?.trim())
+    const hasCookie = Boolean(request.headers?.get?.('cookie')?.trim())
+    if (hasCookie && !hasAuthHeader && !sameOrigin(request))
+      return json({ error: 'Forbidden' }, 403)
+  }
   return handler(request)
 }
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { 'Content-Type': 'application/json', ...CORS },
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...CORS },
   })
 }
 
-/** Parse a `from`/`to` window from the query string, defaulting to last 7d. */
+const MAX_WINDOW_DAYS = 366
+
+/** Parse a `from`/`to` window from the query string, defaulting to last 7d and capping span. */
 function window(req: { query?: Record<string, string | string[]> }): { from: string, to: string } {
   const now = new Date()
   const weekAgo = new Date(now.getTime() - 7 * 864e5)
-  const from = (req.query?.from as string) || weekAgo.toISOString()
-  const to = (req.query?.to as string) || now.toISOString()
-  return { from, to }
+  const rawFrom = typeof req.query?.from === 'string' ? req.query.from : ''
+  const rawTo = typeof req.query?.to === 'string' ? req.query.to : ''
+  const parsedFrom = rawFrom ? Date.parse(rawFrom) : Number.NaN
+  const parsedTo = rawTo ? Date.parse(rawTo) : Number.NaN
+  const toMs = Number.isFinite(parsedTo) ? parsedTo : now.getTime()
+  let fromMs = Number.isFinite(parsedFrom) ? parsedFrom : (rawFrom ? weekAgo.getTime() : toMs - 7 * 864e5)
+  if (fromMs > toMs)
+    fromMs = toMs - 7 * 864e5
+  if (toMs - fromMs > MAX_WINDOW_DAYS * 864e5)
+    fromMs = toMs - MAX_WINDOW_DAYS * 864e5
+  return {
+    from: Number.isFinite(parsedFrom) && rawFrom.length <= 40 && fromMs === parsedFrom ? rawFrom : new Date(fromMs).toISOString(),
+    to: Number.isFinite(parsedTo) && rawTo.length <= 40 ? rawTo : new Date(toMs).toISOString(),
+  }
 }
 
 /**
@@ -463,12 +483,12 @@ function matchesGoal(
   const pattern = goal.pattern ?? ''
   switch (goal.match_type) {
     case 'contains':
-      return subject.includes(pattern)
+    return subject.includes(pattern)
     case 'starts_with':
-      return subject.startsWith(pattern)
+    return subject.startsWith(pattern)
     case 'exact':
     default:
-      return subject === pattern
+    return subject === pattern
   }
 }
 
@@ -485,8 +505,6 @@ function conversionId(sessionId: string, goalId: string): string {
 // ---------------------------------------------------------------------------
 // Ingest
 // ---------------------------------------------------------------------------
-
-
 
 /** What `/collect` reads off a request: the parsed JSON body and the headers. */
 export interface CollectRequest {
@@ -625,7 +643,7 @@ export async function collect(request: CollectRequest, io: CollectIo = liveIo): 
   //
   // 204, the same as the bot path: the tracker ignores the body, and an error
   // status would only invite a retry.
-  if (privacy.respectDnt && request.headers?.get('sec-gpc') === '1')
+  if (privacy.respectDnt && (request.headers?.get('sec-gpc') === '1' || request.headers?.get('dnt') === '1'))
     return new Response(null, { status: 204, headers: CORS })
 
   const ip = clientIp(request.headers)
@@ -690,7 +708,7 @@ export async function collect(request: CollectRequest, io: CollectIo = liveIo): 
       const placeholders = samples.map(() => `(?, ?, ?, ?, ?, ?, ?, ?, ?)`).join(', ')
       const params = samples.flatMap(s => [randomId(), String(siteId), visitorId, vpath, s.metric, s.value, vnow, vdevice, environment])
       await io.query(`INSERT INTO web_vitals (id, site_id, visitor_id, path, metric, value, timestamp, device_type, environment) VALUES ${placeholders}`, params)
-        // Never 500 the public beacon, matching every other insert on this path.
+      // Never 500 the public beacon, matching every other insert on this path.
         .catch(() => {})
     }
     return new Response(null, { status: 204, headers: CORS })
@@ -761,8 +779,12 @@ export async function collect(request: CollectRequest, io: CollectIo = liveIo): 
     created_at: now,
   }).catch(() => {})
 
+  const clippedSource = source ? source.slice(0, 128) : null
+  const clippedHost = url?.hostname ? url.hostname.slice(0, 128) : null
+  const isNewSession = !recentSession[0]?.session_id
+
   // Create the session only when we did not already find an active session row.
-  if (!recentSession[0]?.session_id) {
+  if (isNewSession) {
     await io.insertOrIgnore('sessions', {
       id: sessionId,
       site_id: String(siteId),
@@ -770,14 +792,14 @@ export async function collect(request: CollectRequest, io: CollectIo = liveIo): 
       entry_path: path,
       exit_path: path,
       referrer: cleanReferrer(body.r),
-      referrer_source: source,
+      referrer_source: clippedSource,
       country: country ?? null,
       region: region ?? null,
       city: city ?? null,
       device_type: info.deviceType,
       browser: info.browser,
       os: info.os,
-      page_view_count: 0,
+      page_view_count: 1,
       event_count: 0,
       is_bounce: true,
       duration: 0,
@@ -793,9 +815,9 @@ export async function collect(request: CollectRequest, io: CollectIo = liveIo): 
       session_id: sessionId,
       visitor_id: visitorId,
       path,
-      hostname: url?.hostname ?? null,
+      hostname: clippedHost,
       referrer: cleanReferrer(body.r),
-      referrer_source: source,
+      referrer_source: clippedSource,
       utm_source: utmParam(body.utm_source),
       utm_medium: utmParam(body.utm_medium),
       utm_campaign: utmParam(body.utm_campaign),
@@ -809,15 +831,25 @@ export async function collect(request: CollectRequest, io: CollectIo = liveIo): 
       browser_version: appInfo?.browserVersion ?? null,
       os: info.os,
       os_version: appInfo?.osVersion ?? null,
-      // title / screen_width / screen_height are no longer collected (#10) — the
-      // tracker stops sending them and the columns are dropped by migration 37.
-      // Nothing ever read them: every SELECT in this file is column-explicit and
-      // none names them, and device_type comes from the User-Agent above.
-      is_unique: false,
-      is_bounce: false,
+      is_unique: isNewSession,
+      is_bounce: isNewSession,
       environment,
       timestamp: now,
+    }).catch((err) => {
+      log.warn('[collect] page_views insert failed', err)
     })
+    if (!isNewSession) {
+      await io.query(
+        `UPDATE sessions
+         SET exit_path = ?,
+             ended_at = ?,
+             page_view_count = COALESCE(page_view_count, 1) + 1,
+             is_bounce = false,
+             duration = GREATEST(0, EXTRACT(EPOCH FROM (?::timestamptz - started_at::timestamptz))::int)
+         WHERE id = ? AND site_id = ?`,
+        [path, now, now, sessionId, String(siteId)],
+      ).catch(() => {})
+    }
     // Open dashboards on this site see the visitor within a few hundred
     // milliseconds (app/Analytics/realtime.ts). A map lookup when nobody is
     // watching, which is almost always.
@@ -838,12 +870,18 @@ export async function collect(request: CollectRequest, io: CollectIo = liveIo): 
       site_id: String(siteId),
       session_id: sessionId,
       visitor_id: visitorId,
-      name: String(event),
+      name: String(event).slice(0, 128),
       properties: props,
       path,
       environment,
       timestamp: now,
     }).catch(() => {})
+    if (!isNewSession) {
+      await io.query(
+        `UPDATE sessions SET event_count = COALESCE(event_count, 0) + 1, ended_at = ? WHERE id = ? AND site_id = ?`,
+        [now, sessionId, String(siteId)],
+      ).catch(() => {})
+    }
   }
 
   // Goal / conversion matching. Runs AFTER the session insert above so the
@@ -905,9 +943,9 @@ export async function collect(request: CollectRequest, io: CollectIo = liveIo): 
         amount_minor: amountMinor,
         currency,
         path,
-        referrer_source: source,
-        utm_source: utmParam(body.utm_source),
-        utm_campaign: utmParam(body.utm_campaign),
+        referrer_source: clippedSource,
+        utm_source: utmParam(body.utm_source)?.slice(0, 128) ?? null,
+        utm_campaign: utmParam(body.utm_campaign)?.slice(0, 128) ?? null,
         timestamp: now,
       }).catch(() => {})
     }
@@ -985,15 +1023,26 @@ function authUserId(request: HandlerRequest): string | null {
  * still answers 401 when no credential resolves.
  */
 async function requireSiteRead(request: HandlerRequest, siteId: string): Promise<Response | null> {
-  // Read off the header rather than a bearerToken() helper: HandlerRequest
-  // declares no such method here, and line 3272 reads the same header the same
-  // way, so this stays consistent with the rest of the file.
-  const presented = String(request.headers?.get?.('authorization') ?? '').replace(/^Bearer\s+/i, '')
+  const authHeader = String(request.headers?.get?.('authorization') ?? '')
+  const presented = authHeader.replace(/^Bearer\s+/i, '').trim()
   // A read key is a site token carrying `site:read` (app/Support/site-tokens.ts).
-  // Anything else falls through to the person check.
-  const key = await siteForToken(presented, SITE_SCOPES.read)
-  if (!key)
+  const key = presented ? await siteForToken(presented, SITE_SCOPES.read) : null
+  if (!key) {
+    // Routes using requireSiteRead omit `.middleware('auth')` so machine keys
+    // are not rejected before reaching this handler. Resolve human Bearer or
+    // HttpOnly auth-token cookie credentials before delegating to requireSiteRole.
+    if (!authUserId(request)) {
+      const humanToken = presented || readCookieValue(request.headers?.get?.('cookie'), authCookieName())
+      if (humanToken) {
+        const user = await Auth.getUserFromToken(humanToken).catch(() => null)
+        if (user) {
+          Auth.setUser(user)
+          ;(request as { _authenticatedUser?: unknown })._authenticatedUser = user
+        }
+      }
+    }
     return requireSiteRole(request, siteId, 'viewer')
+  }
 
   // A key for a different site answers 404, as an unknown site does: a caller
   // who cannot read a site should not learn that it exists.
@@ -1080,8 +1129,6 @@ async function requirePlanIncludes(siteId: string, feature: keyof PlanFeatures, 
 // unguessable) rather than caller-supplied, so nobody can claim an already-live
 // public site-id embedded in someone else's tracking snippet.
 
-
-
 handlers.get('/api/sites', async (request) => {
   const uid = authUserId(request)
   if (!uid)
@@ -1153,8 +1200,6 @@ async function pendingInviteCount(siteId: string): Promise<number> {
   return Number(rows?.[0]?.n ?? 0)
 }
 
-
-
 handlers.get('/api/sites/{siteId}/members', async (request) => {
   const siteId = request.params.siteId
   // Viewer, not admin: knowing who else can see a site is part of knowing whether
@@ -1206,8 +1251,6 @@ handlers.post('/api/sites/{siteId}/members', async (request) => {
   return json({ members: await listSiteMembers(siteId) })
 })
 
-
-
 // Issue (or replace) a site's read key. Admin-only.
 //
 // The credential a server presents to read this site's analytics without a
@@ -1242,11 +1285,11 @@ handlers.delete('/api/sites/{siteId}/read-key', async (request) => {
   return json({ revoked: true })
 })
 
-
-
 handlers.delete('/api/sites/{siteId}/members/{userId}', async (request) => {
   const siteId = request.params.siteId
   const targetId = Number(request.params.userId)
+  if (!Number.isInteger(targetId) || targetId <= 0)
+    return json({ error: 'Invalid user id' }, 400)
   const denied = await requireSiteRole(request, siteId, 'admin')
   if (denied)
     return denied
@@ -1295,8 +1338,6 @@ async function listSiteInvites(siteId: string): Promise<Array<Record<string, unk
     invitedBy: r.invited_by_email ?? null,
   }))
 }
-
-
 
 handlers.get('/api/sites/{siteId}/invites', async (request) => {
   const siteId = request.params.siteId
@@ -1393,10 +1434,11 @@ handlers.post('/api/sites/{siteId}/invites', async (request) => {
   // caller-addressed mail path, is capped at 3.
 })
 
-
-
 handlers.delete('/api/sites/{siteId}/invites/{inviteId}', async (request) => {
   const siteId = request.params.siteId
+  const inviteId = Number(request.params.inviteId)
+  if (!Number.isInteger(inviteId) || inviteId <= 0)
+    return json({ error: 'Invalid invite id' }, 400)
   const denied = await requireSiteRole(request, siteId, 'admin')
   if (denied)
     return denied
@@ -1405,12 +1447,10 @@ handlers.delete('/api/sites/{siteId}/invites/{inviteId}', async (request) => {
   // checked: an id from another site simply matches nothing.
   await pgq(
     `DELETE FROM site_invites WHERE id = ? AND site_id = ?`,
-    [Number(request.params.inviteId), String(siteId)],
+    [inviteId, String(siteId)],
   )
   return json({ invites: await listSiteInvites(siteId) })
 })
-
-
 
 /**
  * Redeem an invitation.
@@ -1530,8 +1570,6 @@ function isValidTimeZone(tz: string): boolean {
     return false
   }
 }
-
-
 
 // Rename / edit a site (name, domains, timezone). Owner-scoped, partial update.
 handlers.patch('/api/sites/{siteId}', async (request) => {
@@ -1706,8 +1744,12 @@ handlers.patch('/api/sites/{siteId}', async (request) => {
   params.push(new Date().toISOString())
   params.push(String(siteId))
   await pgq(`UPDATE sites SET ${sets.join(', ')} WHERE id = ?`, params)
-  if (timelinesOff)
-    await pgq(`DELETE FROM visitor_salts WHERE site_id = ? AND salt_date < ?`, [String(siteId), new Date().toISOString().slice(0, 10)])
+  if (timelinesOff) {
+    // Delete <= today so a 30-day salt whose block started today is also destroyed,
+    // and evict the in-process salt cache immediately.
+    await pgq(`DELETE FROM visitor_salts WHERE site_id = ? AND salt_date <= ?`, [String(siteId), new Date().toISOString().slice(0, 10)])
+    evictSiteSalts(String(siteId))
+  }
   // The ingest caches this site's region opt-in for a minute. Dropping the entry
   // here makes turning it OFF take effect on the next beacon rather than at the
   // end of a TTL the owner cannot see.
@@ -1718,7 +1760,7 @@ handlers.patch('/api/sites/{siteId}', async (request) => {
   return json({ site: rows?.[0] ?? null })
 })
 
-// Delete a site and cascade-erase all of its data (events + goals + the row).
+// Delete a site and cascade-erase all of its data (events + goals + salts + the row).
 handlers.delete('/api/sites/{siteId}', async (request) => {
   const siteId = request.params.siteId
   const denied = await requireSiteOwner(request, siteId)
@@ -1727,6 +1769,8 @@ handlers.delete('/api/sites/{siteId}', async (request) => {
   const deleted = await eraseRows(siteId)
   const goals = await pgq(`DELETE FROM goals WHERE site_id = ? RETURNING 1`, [String(siteId)])
   deleted.goals = Array.isArray(goals) ? goals.length : 0
+  await pgq(`DELETE FROM visitor_salts WHERE site_id = ?`, [String(siteId)]).catch(() => {})
+  evictSiteSalts(String(siteId))
   // Its read keys before the row: a key for a site that no longer exists must
   // not stay live in the framework's token table.
   await revokeSiteTokens(String(siteId), SITE_SCOPES.read)
@@ -1741,8 +1785,6 @@ handlers.delete('/api/sites/{siteId}', async (request) => {
 
 const GOAL_TYPES = new Set(['pageview', 'event'])
 const GOAL_MATCH_TYPES = new Set(['exact', 'contains', 'starts_with'])
-
-
 
 handlers.get('/api/sites/{siteId}/goals', async (request) => {
   const siteId = request.params.siteId
@@ -1951,8 +1993,6 @@ function alertOut(row: Row): Record<string, unknown> {
   }
 }
 
-
-
 handlers.get('/api/sites/{siteId}/alerts', async (request) => {
   const siteId = request.params.siteId
   const denied = await requireSiteRole(request, siteId, 'admin')
@@ -2037,8 +2077,6 @@ handlers.post('/api/sites/{siteId}/alerts', async (request) => {
   return json({ alert: alertOut(row) }, 201)
 })
 
-
-
 handlers.patch('/api/sites/{siteId}/alerts/{alertId}', async (request) => {
   const siteId = request.params.siteId
   const alertId = request.params.alertId
@@ -2065,20 +2103,23 @@ handlers.patch('/api/sites/{siteId}/alerts/{alertId}', async (request) => {
   if (body.is_active !== undefined)
     updates.is_active = !!body.is_active
 
-  if (body.threshold !== undefined) {
-    const threshold = Number(body.threshold)
-    const condition = (body.condition ?? existing.condition) as string
-    if (!Number.isFinite(threshold))
-      return json({ error: 'threshold must be a finite number' }, 400)
-    if (isAlertCondition(condition) && isRelative(condition) && threshold <= 0)
-      return json({ error: 'a spike or drop threshold must be a positive percentage' }, 400)
-    updates.threshold = threshold
-  }
-
   if (body.condition !== undefined) {
     if (!isAlertCondition(body.condition))
       return json({ error: `condition must be one of ${ALERT_CONDITIONS.join(', ')}` }, 400)
     updates.condition = body.condition
+  }
+
+  if (body.threshold !== undefined || body.condition !== undefined) {
+    const nextCondition = String(updates.condition ?? existing.condition)
+    const nextThreshold = body.threshold !== undefined ? Number(body.threshold) : Number(existing.threshold)
+    if (!Number.isFinite(nextThreshold) || !Number.isInteger(nextThreshold) || nextThreshold > 2_147_483_647)
+      return json({ error: 'threshold must be a valid integer' }, 400)
+    if (isAlertCondition(nextCondition) && isRelative(nextCondition) && nextThreshold <= 0)
+      return json({ error: 'a spike or drop threshold must be a positive percentage' }, 400)
+    if (isAlertCondition(nextCondition) && !isRelative(nextCondition) && nextThreshold < 0)
+      return json({ error: 'threshold cannot be negative' }, 400)
+    if (body.threshold !== undefined)
+      updates.threshold = nextThreshold
   }
 
   if (body.metric !== undefined) {
@@ -2123,6 +2164,8 @@ handlers.patch('/api/sites/{siteId}/alerts/{alertId}', async (request) => {
   )
 
   const row = (await pgq(`SELECT * FROM site_alerts WHERE id = ?`, [String(alertId)]))?.[0]
+  if (!row)
+    return json({ error: 'Alert not found' }, 404)
   return json({ alert: alertOut(row) })
 })
 
@@ -2173,8 +2216,6 @@ function funnelOut(row: Row): Record<string, unknown> {
   }
 }
 
-
-
 handlers.get('/api/sites/{siteId}/funnels', async (request) => {
   const siteId = request.params.siteId
   const denied = await requireSiteRole(request, siteId, 'viewer')
@@ -2224,8 +2265,6 @@ handlers.post('/api/sites/{siteId}/funnels', async (request) => {
   const row = (await pgq(`SELECT * FROM funnels WHERE id = ?`, [id]))?.[0]
   return json({ funnel: funnelOut(row) }, 201)
 })
-
-
 
 handlers.patch('/api/sites/{siteId}/funnels/{funnelId}', async (request) => {
   const siteId = request.params.siteId
@@ -2290,8 +2329,6 @@ handlers.delete('/api/sites/{siteId}/funnels/{funnelId}', async (request) => {
   return json({ ok: true })
 })
 
-
-
 handlers.get('/api/sites/{siteId}/funnels/{funnelId}/results', async (request) => {
   const siteId = request.params.siteId
   const denied = await requireSiteRole(request, siteId, 'viewer')
@@ -2354,8 +2391,6 @@ function cnameTarget(): string {
   }
 }
 
-
-
 handlers.get('/api/sites/{siteId}/domain', async (request) => {
   const siteId = request.params.siteId
   const denied = await requireSiteRole(request, siteId, 'viewer')
@@ -2404,8 +2439,6 @@ handlers.post('/api/sites/{siteId}/domain', async (request) => {
     instructions: `Create a CNAME record for ${shape.domain} pointing to ${cnameTarget()}, then verify.`,
   }, 201)
 })
-
-
 
 handlers.post('/api/sites/{siteId}/domain/verify', async (request) => {
   const siteId = request.params.siteId
@@ -2507,8 +2540,6 @@ function widgetWindow(request: HandlerRequest): { from: string, to: string, days
   return { from: from.toISOString(), to: to.toISOString(), days }
 }
 
-
-
 handlers.post('/api/sites/{siteId}/widget', async (request) => {
   const siteId = request.params.siteId
   const denied = await requireSiteRole(request, siteId, 'admin')
@@ -2545,7 +2576,6 @@ handlers.delete('/api/sites/{siteId}/widget', async (request) => {
  *
  * Deliberately no dimensions and no filters — see the section header.
  */
-
 
 const WIDGET_CACHE_TTL_MS = 5 * 60_000
 const WIDGET_CACHE_MAX = 2_000
@@ -2620,20 +2650,26 @@ handlers.get('/public/{siteId}/badge.svg', async (request) => {
   const { from, to, days } = widgetWindow(request)
   const metric = request.query?.metric === 'views' ? 'views' : 'visitors'
   const label = sanitizeLabel(request.query?.label, metric)
-  const color = typeof request.query?.color === 'string' ? request.query.color : ''
+  const rawColor = typeof request.query?.color === 'string' ? request.query.color.trim() : ''
+  const color = /^#?[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(rawColor)
+    ? (rawColor.startsWith('#') ? rawColor.toLowerCase() : `#${rawColor.toLowerCase()}`)
+    : ''
 
-  const svg = await cachedWidgetBody(`badge:${site.siteId}:${days}:${metric}:${label}:${color}`, async () => {
+  // Cache raw counts per (site, days) so arbitrary label/color query params
+  // cannot evict or bust the widget cache for other tenants.
+  const countsJson = await cachedWidgetBody(`widget-counts:${site.siteId}:${days}`, async () => {
     const row = (await pgq(
       `SELECT COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors
        FROM page_views WHERE site_id = ? AND timestamp >= ? AND timestamp <= ?`,
       [site.siteId, from, to],
     ))?.[0]
-
-    return renderBadge({
-      label,
-      value: formatCount(Number(row?.[metric] ?? 0)),
-      color: color || undefined,
-    })
+    return JSON.stringify({ views: Number(row?.views ?? 0), visitors: Number(row?.visitors ?? 0) })
+  })
+  const counts = JSON.parse(countsJson) as { views: number, visitors: number }
+  const svg = renderBadge({
+    label,
+    value: formatCount(counts[metric] ?? 0),
+    color: color || undefined,
   })
 
   return new Response(svg, {
@@ -2680,8 +2716,6 @@ handlers.get('/public/{siteId}/sparkline.svg', async (request) => {
 // Amounts are whole minor units (cents, yen) throughout. `amount` is the decimal
 // rendering, as a STRING, because handing back 19.99 as a float reintroduces the
 // representation problem the integer storage exists to avoid.
-
-
 
 handlers.get('/api/sites/{siteId}/revenue', async (request) => {
   const siteId = request.params.siteId
@@ -2765,8 +2799,6 @@ handlers.get('/api/sites/{siteId}/revenue', async (request) => {
 
 // The floor is per site (app/Analytics/segment-floor.ts), so each route reads
 // it for the site it serves rather than sharing one install-wide constant.
-
-
 
 handlers.get('/api/sites/{siteId}/vitals', async (request) => {
   const siteId = request.params.siteId
@@ -2853,8 +2885,6 @@ handlers.get('/api/sites/{siteId}/vitals', async (request) => {
   })
 })
 
-
-
 handlers.get('/api/sites/{siteId}/vitals-trends', async (request) => {
   const siteId = request.params.siteId
   const denied = await requireSiteRole(request, siteId, 'viewer')
@@ -2887,10 +2917,10 @@ handlers.get('/api/sites/{siteId}/vitals-trends', async (request) => {
   const days = (rows ?? [])
     .filter((row: Row) => vitalsFloor <= 0 || Number(row.samples ?? 0) >= vitalsFloor)
     .map((row: Row) => ({
-      day: String(row.day),
-      value: Number(row.p75),
-      samples: Number(row.samples ?? 0),
-    }))
+    day: String(row.day),
+    value: Number(row.p75),
+    samples: Number(row.samples ?? 0),
+  }))
 
   return json({
     range: { from, to },
@@ -2932,8 +2962,6 @@ handlers.get('/api/sites/{siteId}/vitals-trends', async (request) => {
 
 /** Page views one request will synthesize before it stops and says so. */
 const GA4_MAX_ROWS_PER_REQUEST = 50_000
-
-
 
 handlers.post('/api/sites/{siteId}/import/ga4', async (request) => {
   const siteId = request.params.siteId
@@ -2984,14 +3012,20 @@ handlers.post('/api/sites/{siteId}/import/ga4', async (request) => {
   let sessBuf: Record<string, unknown>[] = []
   let pvBuf: Record<string, unknown>[] = []
 
+  const IMPORT_CHUNK = 1000
   const flush = async (): Promise<void> => {
-    // Sessions first: page_views.session_id has a foreign key to it.
-    const s = buildInsert('sessions', sessBuf)
-    if (s)
-      await db.unsafe(s.sql, s.params)
-    const p = buildInsert('page_views', pvBuf)
-    if (p)
-      await db.unsafe(p.sql, p.params)
+    // Chunk to <= 1000 rows so 21-column page_views inserts stay well below
+    // PostgreSQL's 65,535 bind-parameter ceiling. Sessions first for FK order.
+    for (let i = 0; i < sessBuf.length; i += IMPORT_CHUNK) {
+      const s = buildInsert('sessions', sessBuf.slice(i, i + IMPORT_CHUNK))
+      if (s)
+        await db.unsafe(s.sql, s.params)
+    }
+    for (let i = 0; i < pvBuf.length; i += IMPORT_CHUNK) {
+      const p = buildInsert('page_views', pvBuf.slice(i, i + IMPORT_CHUNK))
+      if (p)
+        await db.unsafe(p.sql, p.params)
+    }
     sessBuf = []
     pvBuf = []
   }
@@ -3002,11 +3036,13 @@ handlers.post('/api/sites/{siteId}/import/ga4', async (request) => {
       break
     }
     const rows = synthesizeRecord(String(siteId), record, now)
-    sessBuf.push(...rows.sessions)
-    pvBuf.push(...rows.pageViews)
+    for (const sRow of rows.sessions)
+      sessBuf.push(sRow)
+    for (const pRow of rows.pageViews)
+      pvBuf.push(pRow)
     sessions += rows.sessions.length
     pageViews += rows.pageViews.length
-    if (pvBuf.length >= 2000)
+    if (pvBuf.length >= IMPORT_CHUNK)
       await flush()
   }
   await flush()
@@ -3055,8 +3091,6 @@ handlers.post('/api/sites/{siteId}/import/ga4', async (request) => {
 // would stack on the first instead of colliding with it. `fromDay`/`toDay`
 // filter the SAME export instead, and because the synthesis is deterministic the
 // windows compose into exactly the import the whole file would have produced.
-
-
 
 handlers.post('/api/sites/{siteId}/import/fathom', async (request) => {
   const siteId = request.params.siteId
@@ -3154,16 +3188,15 @@ handlers.post('/api/sites/{siteId}/import/fathom', async (request) => {
 
   const all = fathomRecords(read.export)
   const records = all.filter(r =>
-    (!isDay(body.fromDay) || r.date >= body.fromDay)
+  (!isDay(body.fromDay) || r.date >= body.fromDay)
     && (!isDay(body.toDay) || r.date <= body.toDay))
 
-  // Counted from the whole export, never from the window, so the answer does not
-  // change depending on which slice is being asked about.
   const estimate = estimateRows(read.export)
-  const windowed = isDay(body.fromDay) || isDay(body.toDay)
-  if (!windowed && estimate.pageViews > FATHOM_MAX_ROWS_PER_REQUEST) {
+  const windowedPageViews = records.reduce((sum, r) => sum + Math.max(0, r.pageviews), 0)
+  const effectivePageViews = isDay(body.fromDay) || isDay(body.toDay) ? windowedPageViews : estimate.pageViews
+  if (effectivePageViews > FATHOM_MAX_ROWS_PER_REQUEST) {
     return json({
-      error: `This export would create about ${estimate.pageViews.toLocaleString()} page views, and one import can write ${FATHOM_MAX_ROWS_PER_REQUEST.toLocaleString()}. Nothing was imported. Import it a few days at a time instead.`,
+      error: `This export would create about ${effectivePageViews.toLocaleString()} page views, and one import can write ${FATHOM_MAX_ROWS_PER_REQUEST.toLocaleString()}. Nothing was imported. Import it a few days at a time instead.`,
       estimate,
       maxRows: FATHOM_MAX_ROWS_PER_REQUEST,
       range: { from: read.export.from, to: read.export.to },
@@ -3214,28 +3247,36 @@ handlers.post('/api/sites/{siteId}/import/fathom', async (request) => {
   let sessBuf: Record<string, unknown>[] = []
   let pvBuf: Record<string, unknown>[] = []
 
+  const FATHOM_CHUNK = 1000
   const flush = async (): Promise<void> => {
-    // Sessions first: page_views.session_id has a foreign key to it.
-    const s = buildInsert('sessions', sessBuf)
-    if (s)
-      await db.unsafe(s.sql, s.params)
-    const p = buildInsert('page_views', pvBuf)
-    if (p)
-      await db.unsafe(p.sql, p.params)
+    for (let i = 0; i < sessBuf.length; i += FATHOM_CHUNK) {
+      const s = buildInsert('sessions', sessBuf.slice(i, i + FATHOM_CHUNK))
+      if (s)
+        await db.unsafe(s.sql, s.params)
+    }
+    for (let i = 0; i < pvBuf.length; i += FATHOM_CHUNK) {
+      const p = buildInsert('page_views', pvBuf.slice(i, i + FATHOM_CHUNK))
+      if (p)
+        await db.unsafe(p.sql, p.params)
+    }
     sessBuf = []
     pvBuf = []
   }
 
   for (const record of records) {
+    if (pageViews >= FATHOM_MAX_ROWS_PER_REQUEST)
+      break
     const rows = synthesizeRecord(String(siteId), record, now, {
       pageView: FATHOM_PAGE_VIEW_PREFIX,
       session: FATHOM_SESSION_PREFIX,
     })
-    sessBuf.push(...rows.sessions)
-    pvBuf.push(...rows.pageViews)
+    for (const sRow of rows.sessions)
+      sessBuf.push(sRow)
+    for (const pRow of rows.pageViews)
+      pvBuf.push(pRow)
     sessions += rows.sessions.length
     pageViews += rows.pageViews.length
-    if (pvBuf.length >= 2000)
+    if (pvBuf.length >= FATHOM_CHUNK)
       await flush()
   }
   await flush()
@@ -3277,8 +3318,6 @@ handlers.post('/api/sites/{siteId}/import/fathom', async (request) => {
 
 /** One request writes at most this many rows, so a big property cannot hang it. */
 const SEARCH_MAX_ROWS_PER_REQUEST = 50_000
-
-
 
 handlers.get('/api/sites/{siteId}/search', async (request) => {
   const siteId = request.params.siteId
@@ -3357,8 +3396,6 @@ function searchTotals(row: Row): Record<string, unknown> {
     position: row?.position === null || row?.position === undefined ? null : Number(row.position),
   }
 }
-
-
 
 handlers.post('/api/sites/{siteId}/import/search-console', async (request) => {
   const siteId = request.params.siteId
@@ -3465,9 +3502,6 @@ handlers.post('/api/sites/{siteId}/import/search-console', async (request) => {
 // to hold a one-hour bearer token. The route validates it against the site's own
 // settings and can only read.
 
-
-
-
 /**
  * Resolve the share token on the request, or the Response to return instead.
  *
@@ -3479,8 +3513,8 @@ handlers.post('/api/sites/{siteId}/import/search-console', async (request) => {
 async function requireShareToken(request: HandlerRequest, siteId: string): Promise<Response | null> {
   const provided = String(
     request.query?.token
-    || String(request.headers?.get?.('authorization') ?? '').replace(/^Bearer\s+/i, '')
-    || '',
+      || String(request.headers?.get?.('authorization') ?? '').replace(/^Bearer\s+/i, '')
+      || '',
   )
   // The decision itself is `shareTokenVerdict`, a pure function, so every branch
   // is reachable from a test by calling it. When this logic was inline, the
@@ -3508,9 +3542,11 @@ handlers.get('/api/connect/{siteId}/report', async (request) => {
     return denied
   const { from, to } = window(request)
 
+  const floor = await minSegmentSizeFor(String(siteId))
   const plan = planQuery({
     dimensions: parseFieldList(request.query?.dimensions),
     metrics: parseFieldList(request.query?.metrics),
+    minSegmentSize: floor,
   })
   // 400, and the message names the field. A connector failure surfaces to the
   // user as an opaque "could not fetch data", so this text is the only
@@ -3518,7 +3554,7 @@ handlers.get('/api/connect/{siteId}/report', async (request) => {
   if ('error' in plan)
     return json({ error: plan.error }, 400)
 
-  const rows = await pgq(plan.sql, [String(siteId), from, to])
+  const rows = await pgq(plan.sql, [String(siteId), from, to, ...plan.havingParams])
   const shaped = (rows ?? []).map((row: Row) => shapeRow(row, plan.dimensions, plan.metrics))
 
   return json({
@@ -3581,8 +3617,6 @@ function segmentOut(row: Row): Record<string, unknown> {
   }
 }
 
-
-
 handlers.get('/api/sites/{siteId}/segments', async (request) => {
   const siteId = request.params.siteId
   const denied = await requireSiteRole(request, siteId, 'viewer')
@@ -3620,8 +3654,6 @@ handlers.post('/api/sites/{siteId}/segments', async (request) => {
   const row = (await pgq(`SELECT * FROM segments WHERE id = ?`, [id]))?.[0]
   return json({ segment: segmentOut(row) }, 201)
 })
-
-
 
 handlers.patch('/api/sites/{siteId}/segments/{segmentId}', async (request) => {
   const siteId = request.params.siteId
@@ -3677,7 +3709,6 @@ handlers.delete('/api/sites/{siteId}/segments/{segmentId}', async (request) => {
 
 /** The filter grammar itself, so a client can build a segment UI without hardcoding it. */
 
-
 handlers.get('/api/filters', async () => {
   return json({
     dimensions: Object.keys(FILTER_COLUMNS),
@@ -3707,8 +3738,6 @@ async function readSiteSettings(siteId: string): Promise<Record<string, unknown>
     return {}
   }
 }
-
-
 
 handlers.post('/api/sites/{siteId}/share', async (request) => {
   const siteId = request.params.siteId
@@ -3748,8 +3777,6 @@ handlers.delete('/api/sites/{siteId}/share', async (request) => {
 // authenticated endpoints and a share link carries no user.
 
 const TIMELINES_OFF = 'Visitor timelines are off for this site. The site owner can turn on "Remember returning visitors" in site settings.'
-
-
 
 handlers.get('/api/sites/{siteId}/visitors', async (request) => {
   const siteId = request.params.siteId
@@ -3796,22 +3823,23 @@ handlers.get('/api/sites/{siteId}/visitors/{visitorId}', async (request) => {
 // web_vitals carries a visitor_id for this reason alone — nothing reads it, and
 // no vitals report groups by one. It is there so that this list can stay the
 // complete answer to "delete everything you hold about this visitor" (#41).
-const EVENT_TABLES = ['page_views', 'sessions', 'custom_events', 'conversions', 'web_vitals'] as const
+// Delete children before sessions so `custom_events_session_id_fk` and
+// `conversions_session_id_fk` never fail with 23503 on PostgreSQL.
+const EVENT_TABLES = ['conversions', 'custom_events', 'page_views', 'web_vitals', 'sessions'] as const
 
 /** Delete rows from every event table for a site, optionally scoped to one
- * visitor. Returns per-table deleted counts (via RETURNING). */
+ * visitor. Uses COUNT(*)::int via CTE so large erasures never stream millions
+ * of rows into Bun heap. */
 async function eraseRows(siteId: string, visitorId?: string): Promise<Record<string, number>> {
   const deleted: Record<string, number> = {}
   for (const t of EVENT_TABLES) {
     const rows = visitorId
-      ? await pgq(`DELETE FROM "${t}" WHERE site_id = ? AND visitor_id = ? RETURNING 1`, [String(siteId), String(visitorId)])
-      : await pgq(`DELETE FROM "${t}" WHERE site_id = ? RETURNING 1`, [String(siteId)])
-    deleted[t] = Array.isArray(rows) ? rows.length : 0
+      ? await pgq(`WITH del AS (DELETE FROM "${t}" WHERE site_id = ? AND visitor_id = ? RETURNING 1) SELECT COUNT(*)::int AS n FROM del`, [String(siteId), String(visitorId)])
+      : await pgq(`WITH del AS (DELETE FROM "${t}" WHERE site_id = ? RETURNING 1) SELECT COUNT(*)::int AS n FROM del`, [String(siteId)])
+    deleted[t] = Number(rows?.[0]?.n ?? 0)
   }
   return deleted
 }
-
-
 
 // Wipe all analytics data for a site (keeps the site and its goals config).
 handlers.delete('/api/sites/{siteId}/data', async (request) => {
@@ -3822,8 +3850,6 @@ handlers.delete('/api/sites/{siteId}/data', async (request) => {
   const deleted = await eraseRows(siteId)
   return json({ ok: true, deleted })
 })
-
-
 
 // GDPR erasure for a single visitor id. The id is a 24h-rotating per-site hash,
 // so this covers the rows sharing it (in practice one UTC day) — there is no
@@ -3965,51 +3991,51 @@ handlers.get('/api/sites/{siteId}/referrers', async (request) => {
  * from.
  */
 export async function handleTopDimension(request: AnalyticsRequest, column: string, key: string, opts: { floorRows?: boolean } = {}): Promise<Response> {
-    const siteId = request.params.siteId
-    const denied = await requireSiteRole(request, siteId, 'viewer')
-    if (denied)
-      return denied
-    const { from, to } = window(request)
-    const flt = await readFiltersWithSegment(request, siteId)
-    if (flt.error)
-      return json({ error: flt.error }, flt.error === 'Segment not found' ? 404 : 400)
-    const withheld = await suppressedResponse(siteId, from, to, flt)
-    if (withheld)
-      return withheld
-    // Floored dimensions are grouped in full and cut below, because the rows
-    // that fall under the minimum have to be SUMMED, and a LIMIT applied first
-    // would compute "Other" from the top twenty instead of from everything.
-    // Bounded either way: there are about four thousand ISO subdivisions, and a
-    // site only has city rows for the towns it actually saw.
-    const result = await filteredQuery(
+  const siteId = request.params.siteId
+  const denied = await requireSiteRole(request, siteId, 'viewer')
+  if (denied)
+    return denied
+  const { from, to } = window(request)
+  const flt = await readFiltersWithSegment(request, siteId)
+  if (flt.error)
+    return json({ error: flt.error }, flt.error === 'Segment not found' ? 404 : 400)
+  const withheld = await suppressedResponse(siteId, from, to, flt)
+  if (withheld)
+    return withheld
+  // Floored dimensions are grouped in full and cut below, because the rows
+  // that fall under the minimum have to be SUMMED, and a LIMIT applied first
+  // would compute "Other" from the top twenty instead of from everything.
+  // Bounded either way: there are about four thousand ISO subdivisions, and a
+  // site only has city rows for the towns it actually saw.
+  const result = await filteredQuery(
       `SELECT ${column} AS name, COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors
       FROM page_views WHERE site_id = ? AND timestamp >= ? AND timestamp <= ? AND ${column} IS NOT NULL AND ${column} <> ''${flt.sql}
       GROUP BY ${column} ORDER BY views DESC${opts.floorRows ? '' : ' LIMIT 20'}`,
-      [siteId, from, to, ...flt.params],
-    )
-    if ('response' in result)
-      return result.response
-    if (!opts.floorRows)
-      return json({ [key]: result.rows })
+    [siteId, from, to, ...flt.params],
+  )
+  if ('response' in result)
+    return result.response
+  if (!opts.floorRows)
+    return json({ [key]: result.rows })
 
-    // The fold is shared with the dashboard panel rather than written twice —
-    // see app/Analytics/regions.ts. Two spellings of one threshold would show
-    // one figure in the panel and another through the API for the same day.
-    const folded = foldRegions(
-      (result.rows as Array<Record<string, unknown>>).map(r => ({
-        region: r.name == null ? null : String(r.name),
-        views: Number(r.views),
-        visitors: Number(r.visitors),
-      })),
-      await minSegmentSizeFor(String(siteId)),
-      20,
-    )
-    const rows: Array<Record<string, unknown>> = folded.rows.map(r => ({ name: r.region, views: r.views, visitors: r.visitors }))
-    // Cannot collide with a real value: regions are ISO codes like "US-CA" and
-    // cities carry one as a prefix, "US-CA:San Diego".
-    if (folded.other)
-      rows.push({ name: 'Other', views: folded.other.views, visitors: folded.other.visitors })
-    return json({ [key]: rows })
+  // The fold is shared with the dashboard panel rather than written twice —
+  // see app/Analytics/regions.ts. Two spellings of one threshold would show
+  // one figure in the panel and another through the API for the same day.
+  const folded = foldRegions(
+    (result.rows as Array<Record<string, unknown>>).map(r => ({
+      region: r.name == null ? null : String(r.name),
+      views: Number(r.views),
+      visitors: Number(r.visitors),
+    })),
+    await minSegmentSizeFor(String(siteId)),
+    20,
+  )
+  const rows: Array<Record<string, unknown>> = folded.rows.map(r => ({ name: r.region, views: r.views, visitors: r.visitors }))
+  // Cannot collide with a real value: regions are ISO codes like "US-CA" and
+  // cities carry one as a prefix, "US-CA:San Diego".
+  if (folded.other)
+    rows.push({ name: 'Other', views: folded.other.views, visitors: folded.other.visitors })
+  return json({ [key]: rows })
 }
 
 // Empty for every site that has not opted in, which is the honest answer rather
@@ -4169,7 +4195,6 @@ handlers.get('/api/health/capacity', async (request) => {
 // once and the answer rides in a cookie on every later render. No account and
 // no site involved: it says how to display times, not anything about a site, so
 // it needs no auth, and it is validated on every read as well as here.
-
 
 handlers.post('/api/prefs/timezone', async (request) => {
   const body = request.jsonBody ?? {}

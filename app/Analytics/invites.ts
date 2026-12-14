@@ -23,7 +23,6 @@
  * endpoint that turns an unauthenticated email address into an account is an
  * account-creation path wearing a different name.
  */
-
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 
 /**

@@ -1,9 +1,9 @@
 import type { AlertRow } from '../Analytics/alerts'
-import { log } from '@stacksjs/cli'
+import { log } from '@stacksjs/logging'
 import { db } from '@stacksjs/database'
 import { Job } from '@stacksjs/queue'
-import { evaluate, inCooldown, isRelative, observationWindow, observe } from '../Analytics/alerts'
 import { deliver } from '../Alerts/delivery'
+import { evaluate, inCooldown, isRelative, observationWindow, observe } from '../Analytics/alerts'
 
 /**
  * Check every live alert and notify whoever asked (#24).
@@ -56,11 +56,17 @@ export interface AlertRunResult {
  * site has nothing to report on and nobody to name.
  */
 export async function liveAlerts(): Promise<AlertWithSite[]> {
-  return await db.unsafe(
-    `SELECT a.*, s.name AS site_name
-     FROM site_alerts a JOIN sites s ON s.id = a.site_id
-     WHERE a.is_active = true`,
-  ).catch(() => []) as AlertWithSite[]
+  try {
+    return await db.unsafe(
+      `SELECT a.*, s.name AS site_name
+       FROM site_alerts a JOIN sites s ON s.id = a.site_id
+       WHERE a.is_active = true`,
+    ) as AlertWithSite[]
+  }
+  catch (error) {
+    log.error('[alerts] failed to load active alerts', error)
+    throw error
+  }
 }
 
 /** Stamp the quiet period. Written before delivery is attempted — see below. */

@@ -24,10 +24,10 @@
  * `provider_status` and the enforcement did not, so a canceled subscription
  * kept its paid limits while the page said "Free".
  */
-
+import type { PlanFeatures, PlanLimits } from '../../config/plans'
 import { db } from '@stacksjs/database'
+import { billingEnabled, DEFAULT_PLAN, PAID_PLAN, PLAN_FEATURES, PLAN_LIMITS, SELF_HOSTED_FEATURES, SELF_HOSTED_LIMITS, SELF_HOSTED_PLAN } from '../../config/plans'
 import { isPlatformAdmin } from './access'
-import { DEFAULT_PLAN, PAID_PLAN, PLAN_FEATURES, PLAN_LIMITS, SELF_HOSTED_FEATURES, SELF_HOSTED_LIMITS, SELF_HOSTED_PLAN, billingEnabled, type PlanFeatures, type PlanLimits } from '../../config/plans'
 
 export interface ResolvedPlan {
   /** `self-hosted` | `free` | `pro`. Carried alongside the limits so an error can name it. */

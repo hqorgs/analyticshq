@@ -23,7 +23,6 @@
  * lexical — correct for that format precisely because ISO-8601 sorts as text, and
  * the reason every caller passes `toISOString()` rather than a Date.
  */
-
 import { db } from '@stacksjs/database'
 
 export interface DigestKpis {
@@ -50,10 +49,11 @@ export interface SiteSummary {
   empty: boolean
 }
 
-async function kpis(siteId: string, from: string, to: string): Promise<DigestKpis> {
+async function kpis(siteId: string, from: string, to: string, inclusiveEnd = true): Promise<DigestKpis> {
+  const endOp = inclusiveEnd ? '<=' : '<'
   const rows = await db.unsafe(
     `SELECT COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors, COUNT(DISTINCT session_id) AS sessions
-     FROM page_views WHERE site_id = $1 AND timestamp >= $2 AND timestamp <= $3`,
+     FROM page_views WHERE site_id = $1 AND timestamp >= $2 AND timestamp ${endOp} $3`,
     [siteId, from, to],
   ) as Array<{ views: string, visitors: string, sessions: string }>
   const r = rows?.[0]
@@ -94,8 +94,8 @@ export async function siteSummary(siteId: string, from: Date, to: Date): Promise
   const toIso = to.toISOString()
 
   const [current, previous, topPages, topSources] = await Promise.all([
-    kpis(siteId, fromIso, toIso),
-    kpis(siteId, prevFrom.toISOString(), fromIso),
+    kpis(siteId, fromIso, toIso, true),
+    kpis(siteId, prevFrom.toISOString(), fromIso, false),
     topBy('path', siteId, fromIso, toIso, 5),
     topBy('referrer_source', siteId, fromIso, toIso, 5),
   ])

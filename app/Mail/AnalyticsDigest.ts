@@ -1,6 +1,7 @@
 import type { SiteSummary } from '../Analytics/summary'
 import { config } from '@stacksjs/config'
 import { mail, template } from '@stacksjs/email'
+import { normalizeOrigin } from '../Analytics/install'
 import { delta } from '../Analytics/summary'
 
 export interface AnalyticsDigestOptions {
@@ -25,12 +26,12 @@ function num(n: number): string {
   return n.toLocaleString('en-US')
 }
 
-/** "1–8 August 2026", from two ISO strings. */
+/** "1 August 2026 - 8 August 2026", from two ISO strings. */
 function rangeLabel(fromIso: string, toIso: string): string {
   const opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long', year: 'numeric' }
   const from = new Date(fromIso).toLocaleDateString('en-GB', opts)
   const to = new Date(toIso).toLocaleDateString('en-GB', opts)
-  return `${from} – ${to}`
+  return `${from} - ${to}`
 }
 
 /**
@@ -44,7 +45,7 @@ export async function sendAnalyticsDigest(options: AnalyticsDigestOptions): Prom
   const { to, siteId, siteName, summary, cadence } = options
 
   const appName = config.app?.name || 'analyticshq'
-  const appUrl = config.app?.url || 'https://analyticshq.org'
+  const appUrl = normalizeOrigin(String(config.app?.url || 'https://analyticshq.org'))
   const periodLabel = cadence === 'monthly' ? 'Last month' : 'Last week'
   const subject = `${periodLabel} on ${siteName}: ${num(summary.current.visitors)} visitors`
 

@@ -34,8 +34,8 @@
  * GOOGLE_TOKEN_URL and SEARCH_CONSOLE_API_BASE let a harness stand in for
  * Google, so signing, pagination and folding run without a network.
  */
-import { getAccessToken, SCOPE_SEARCH_CONSOLE_READONLY } from './google-auth'
 import type { FetchLike } from '../Support/fetch-like'
+import { getAccessToken, SCOPE_SEARCH_CONSOLE_READONLY } from './google-auth'
 
 const API_BASE = (): string => process.env.SEARCH_CONSOLE_API_BASE || 'https://searchconsole.googleapis.com'
 
@@ -154,7 +154,7 @@ export function toSearchRecords(rows: SearchConsoleApiRow[]): {
   skipped: number
   anonymized: number
 } {
-  const records: SearchQueryRecord[] = []
+  const merged = new Map<string, SearchQueryRecord>()
   let skipped = 0
   let anonymized = 0
   for (const row of rows) {
@@ -173,18 +173,35 @@ export function toSearchRecords(rows: SearchConsoleApiRow[]): {
       skipped++
       continue
     }
-    records.push({
-      date: String(date),
-      query: String(query ?? '').slice(0, 255),
-      path: toPath(String(page ?? '')),
-      // Clicks cannot exceed impressions: you cannot be clicked more often than
-      // you were shown, and an unclamped pair produces a CTR over 100%.
-      clicks: Math.min(impressions, Math.max(0, Math.round(Number(row.clicks ?? 0)))),
-      impressions,
-      position: Number.isFinite(Number(row.position)) ? Number(row.position) : 0,
-    })
+    const cleanDate = String(date)
+    const cleanQuery = String(query ?? '').slice(0, 255)
+    const cleanPath = toPath(String(page ?? ''))
+    const clicks = Math.min(impressions, Math.max(0, Math.round(Number(row.clicks ?? 0))))
+    const position = Number.isFinite(Number(row.position)) ? Number(row.position) : 0
+    const key = `${cleanDate}\0${cleanQuery}\0${cleanPath}`
+    const prev = merged.get(key)
+    if (prev) {
+      // Collapse query-string URLs sharing (date, query, path) so ON CONFLICT DO UPDATE
+      // never hits PostgreSQL SQLSTATE 21000 and totals stay impression-weighted.
+      const totalImpressions = prev.impressions + impressions
+      prev.position = totalImpressions > 0
+        ? ((prev.position * prev.impressions) + (position * impressions)) / totalImpressions
+        : prev.position
+      prev.impressions = totalImpressions
+      prev.clicks = Math.min(totalImpressions, prev.clicks + clicks)
+    }
+    else {
+      merged.set(key, {
+        date: cleanDate,
+        query: cleanQuery,
+        path: cleanPath,
+        clicks,
+        impressions,
+        position,
+      })
+    }
   }
-  return { records, skipped, anonymized }
+  return { records: [...merged.values()], skipped, anonymized }
 }
 
 export interface SearchConsoleReport {
@@ -216,6 +233,7 @@ export async function runSearchAnalytics(
       {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(30_000),
         body: JSON.stringify({
           startDate: range.startDate,
           endDate: range.endDate,
@@ -238,7 +256,8 @@ export async function runSearchAnalytics(
     }
     const data = await res.json() as { rows?: SearchConsoleApiRow[] }
     const batch = data.rows ?? []
-    rows.push(...batch)
+    for (const item of batch)
+      rows.push(item)
     if (batch.length < ROW_LIMIT)
       break
   }

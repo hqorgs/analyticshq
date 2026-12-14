@@ -45,6 +45,9 @@ export default function () {
     .hourly()
 }
 
-process.on('SIGINT', () => {
+function shutdown(): void {
   schedule.gracefulShutdown().then(() => process.exit(0))
-})
+}
+
+process.on('SIGINT', shutdown)
+process.on('SIGTERM', shutdown)

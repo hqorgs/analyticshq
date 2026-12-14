@@ -11,10 +11,9 @@
  * dots fall back to country centres, which is what the map did before, and
  * the load is retried now and then so a file that arrives later is picked up.
  */
-
+import process from 'node:process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import process from 'node:process'
 
 export type LatLon = [number, number]
 

@@ -51,16 +51,15 @@
  * (./live.ts), and per-country totals for the map's dots. Country is the
  * coarsest location the product records, and every report already shows it.
  */
-
+import type { Row } from '../Support/rows'
+import type { LiveLocations, LivePlaceRow, LivePoint } from './live'
 import process from 'node:process'
 import { db } from '@stacksjs/database'
 import privacy from '../../config/privacy'
-import type { LiveLocations, LivePlaceRow, LivePoint } from './live'
+import { num, text } from '../Support/rows'
 import { pointOf } from './city-points'
 import { liveLocations, livePoints } from './live'
 import { resolveMinSegmentSize } from './segment-floor'
-import type { Row } from '../Support/rows'
-import { num, text } from '../Support/rows'
 
 /** What "online now" means: a page view in the last five minutes. */
 export const LIVE_WINDOW_MS = 5 * 60 * 1000

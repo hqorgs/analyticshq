@@ -157,25 +157,27 @@ export function resolveConversionAmount(input: {
   goalCurrency?: unknown
   siteCurrency?: unknown
 }): { amountMinor: number | null, currency: string | null } {
-  const currency = normalizeCurrency(input.eventCurrency)
-    ?? normalizeCurrency(input.goalCurrency)
+  const eventCurrency = normalizeCurrency(input.eventCurrency)
+  const fallbackCurrency = normalizeCurrency(input.goalCurrency)
     ?? normalizeCurrency(input.siteCurrency)
 
-  let amountMinor: number | null = null
-
   const raw = input.eventAmount
-  if (raw != null && raw !== '' && currency)
-    amountMinor = toMinorUnits(raw, currency)
-
-  if (amountMinor == null && input.goalDefaultMinor != null) {
-    const fallback = Number(input.goalDefaultMinor)
-    // A goal default is already stored in minor units, so it is used as-is rather
-    // than re-parsed — converting it again would shift it by the exponent twice.
-    if (Number.isSafeInteger(fallback))
-      amountMinor = fallback
+  const eventCur = eventCurrency ?? fallbackCurrency
+  if (raw != null && raw !== '' && eventCur) {
+    const parsed = toMinorUnits(raw, eventCur)
+    if (parsed != null && parsed >= 0)
+      return { amountMinor: parsed, currency: eventCur }
   }
 
-  return { amountMinor, currency: amountMinor == null ? null : currency }
+  // When falling back to the goal's default minor amount, always pair it with
+  // the goal/site currency (never an unattached event currency in another unit).
+  if (input.goalDefaultMinor != null && fallbackCurrency) {
+    const fallback = Number(input.goalDefaultMinor)
+    if (Number.isSafeInteger(fallback))
+      return { amountMinor: fallback, currency: fallbackCurrency }
+  }
+
+  return { amountMinor: null, currency: null }
 }
 
 /**

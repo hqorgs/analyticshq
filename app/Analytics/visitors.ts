@@ -26,9 +26,8 @@
  * same reason the site list is one function in ./access.ts: two copies of a
  * query answer the same question two ways.
  */
-
-import { db } from '@stacksjs/database'
 import type { Row } from '../Support/rows'
+import { db } from '@stacksjs/database'
 import { num, text } from '../Support/rows'
 
 /** Visitors per list, newest activity first. */
@@ -85,24 +84,36 @@ export interface VisitorSummary {
  * the visitor list shows the visitors from that country.
  */
 export async function listVisitors(siteId: string, from: string, to: string, filterSql = '', filterParams: unknown[] = [], limit = VISITOR_LIST_LIMIT): Promise<VisitorSummary[]> {
+  const safeLimit = Math.max(1, Math.min(200, limit))
+  // Two-step CTE: identify the top N visitor_ids first, then compute the five
+  // ordered array_agg() columns only for those N visitors instead of sorting
+  // arrays for every visitor in the date range.
   const rows = await db.unsafe(toPg(
-    `SELECT visitor_id,
-            MIN(timestamp) AS first_seen,
-            MAX(timestamp) AS last_seen,
+    `WITH top_visitors AS (
+       SELECT visitor_id, MAX(timestamp) AS last_seen
+       FROM page_views
+       WHERE site_id = ? AND timestamp >= ? AND timestamp <= ? AND visitor_id ~ '^[a-f0-9]{16,64}$'${filterSql}
+       GROUP BY visitor_id
+       ORDER BY last_seen DESC
+       LIMIT ?
+     )
+     SELECT pv.visitor_id,
+            MIN(pv.timestamp) AS first_seen,
+            MAX(pv.timestamp) AS last_seen,
             COUNT(*) AS pageviews,
-            COUNT(DISTINCT session_id) AS visits,
-            COUNT(DISTINCT SUBSTRING(timestamp FROM 1 FOR 10)) AS days,
-            (array_agg(country ORDER BY timestamp DESC) FILTER (WHERE country IS NOT NULL))[1] AS country,
-            (array_agg(city ORDER BY timestamp DESC) FILTER (WHERE city IS NOT NULL))[1] AS city,
-            (array_agg(device_type ORDER BY timestamp DESC) FILTER (WHERE device_type IS NOT NULL))[1] AS device,
-            (array_agg(browser ORDER BY timestamp DESC) FILTER (WHERE browser IS NOT NULL))[1] AS browser,
-            (array_agg(referrer_source ORDER BY timestamp ASC))[1] AS first_source
-     FROM page_views
-     WHERE site_id = ? AND timestamp >= ? AND timestamp <= ? AND visitor_id ~ '^[a-f0-9]{16,64}$'${filterSql}
-     GROUP BY visitor_id
-     ORDER BY MAX(timestamp) DESC
-     LIMIT ?`,
-  ), [String(siteId), from, to, ...filterParams, Math.max(1, Math.min(200, limit))])
+            COUNT(DISTINCT pv.session_id) AS visits,
+            COUNT(DISTINCT SUBSTRING(pv.timestamp FROM 1 FOR 10)) AS days,
+            (array_agg(pv.country ORDER BY pv.timestamp DESC) FILTER (WHERE pv.country IS NOT NULL))[1] AS country,
+            (array_agg(pv.city ORDER BY pv.timestamp DESC) FILTER (WHERE pv.city IS NOT NULL))[1] AS city,
+            (array_agg(pv.device_type ORDER BY pv.timestamp DESC) FILTER (WHERE pv.device_type IS NOT NULL))[1] AS device,
+            (array_agg(pv.browser ORDER BY pv.timestamp DESC) FILTER (WHERE pv.browser IS NOT NULL))[1] AS browser,
+            (array_agg(pv.referrer_source ORDER BY pv.timestamp ASC))[1] AS first_source
+     FROM page_views pv
+     JOIN top_visitors tv ON tv.visitor_id = pv.visitor_id
+     WHERE pv.site_id = ? AND pv.timestamp >= ? AND pv.timestamp <= ?${filterSql}
+     GROUP BY pv.visitor_id
+     ORDER BY MAX(pv.timestamp) DESC`,
+  ), [String(siteId), from, to, ...filterParams, safeLimit, String(siteId), from, to, ...filterParams])
 
   return rows.map(r => ({
     visitor_id: String(r.visitor_id),
@@ -120,9 +131,9 @@ export async function listVisitors(siteId: string, from: string, to: string, fil
 }
 
 export type TimelineItem =
-  | { kind: 'pageview', at: string, path: string }
-  | { kind: 'event', at: string, name: string, path: string | null, properties: string | null }
-  | { kind: 'conversion', at: string, goal: string | null, path: string | null, amount_minor: number | null, currency: string | null }
+| { kind: 'pageview', at: string, path: string }
+| { kind: 'event', at: string, name: string, path: string | null, properties: string | null }
+| { kind: 'conversion', at: string, goal: string | null, path: string | null, amount_minor: number | null, currency: string | null }
 
 export interface TimelineVisit {
   session_id: string

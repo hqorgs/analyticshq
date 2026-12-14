@@ -87,11 +87,13 @@ export const CONNECT_FORBIDDEN_DIMENSIONS = ['visitor_id', 'session_id', 'id', '
 export interface ConnectRequest {
   dimensions: string[]
   metrics: string[]
+  /** When > 0 and dimensions are requested, drop groups with fewer distinct visitors. */
+  minSegmentSize?: number
 }
 
 export type ConnectPlan =
-  | { error: string }
-  | { dimensions: string[], metrics: string[], sql: string, groupBy: number[] }
+| { error: string }
+| { dimensions: string[], metrics: string[], sql: string, groupBy: number[], havingParams: number[] }
 
 /** Rows one request may return. A BI tool paginates by narrowing its range. */
 export const CONNECT_MAX_ROWS = 100_000
@@ -127,8 +129,8 @@ export function planQuery(req: ConnectRequest): ConnectPlan {
     if (!CONNECT_DIMENSIONS[d]) {
       return {
         error: (CONNECT_FORBIDDEN_DIMENSIONS as readonly string[]).includes(d)
-          // Named explicitly. "unknown dimension: visitor_id" invites someone to
-          // conclude it is a spelling problem and go looking for the right name.
+        // Named explicitly. "unknown dimension: visitor_id" invites someone to
+        // conclude it is a spelling problem and go looking for the right name.
           ? `${d} is not reportable: it identifies a visit rather than describing one, and this endpoint returns counts, not people.`
           : `unknown dimension: ${d}. Available: ${Object.keys(CONNECT_DIMENSIONS).join(', ')}`,
       }
@@ -147,14 +149,20 @@ export function planQuery(req: ConnectRequest): ConnectPlan {
   // is a SUBSTRING, and a copy of it in two places is a copy that can diverge.
   const groupBy = dimensions.map((_, i) => i + 1)
 
+  const floor = typeof req.minSegmentSize === 'number' && Number.isFinite(req.minSegmentSize) && req.minSegmentSize > 0
+    ? Math.floor(req.minSegmentSize)
+    : 0
+  const havingSql = dimensions.length && floor > 0 ? `\n     HAVING COUNT(DISTINCT visitor_id) >= ?` : ''
+  const havingParams = dimensions.length && floor > 0 ? [floor] : []
+
   const sql = `SELECT ${selects.join(', ')}
      FROM page_views
      WHERE site_id = ? AND timestamp >= ? AND timestamp <= ?${dimensions.length ? `
-     GROUP BY ${groupBy.join(', ')}` : ''}
+     GROUP BY ${groupBy.join(', ')}` : ''}${havingSql}
      ORDER BY ${metrics.length ? `${metrics.length + dimensions.length} DESC` : '1'}
      LIMIT ${CONNECT_MAX_ROWS}`
 
-  return { dimensions, metrics, sql, groupBy }
+  return { dimensions, metrics, sql, groupBy, havingParams }
 }
 
 /**

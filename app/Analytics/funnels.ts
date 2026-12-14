@@ -41,7 +41,6 @@
  * a plain timestamp comparison rather than a search for "the earliest occurrence
  * after the previous step": later occurrences were never recorded.
  */
-
 import { db } from '@stacksjs/database'
 
 export type FunnelScope = 'session' | 'day'
@@ -137,8 +136,8 @@ export function buildFunnelSql(stepCount: number, scope: FunnelScope): string {
   // The identity expression, and the reason each is safe to interpolate: both are
   // literals chosen by a union type, never a caller's string.
   const ident = scope === 'day'
-    // A visitor hash is only meaningful within its own UTC day — the salt behind
-    // it is rotated daily — so the day is part of the identity, not an accident.
+  // A visitor hash is only meaningful within its own UTC day — the salt behind
+  // it is rotated daily — so the day is part of the identity, not an accident.
     ? `visitor_id || '|' || SUBSTRING(timestamp FROM 1 FOR 10)`
     : `session_id`
 
@@ -146,15 +145,26 @@ export function buildFunnelSql(stepCount: number, scope: FunnelScope): string {
   const goalList = Array.from({ length: stepCount }, (_, i) => goalParam(i)).join(', ')
 
   const ctes: string[] = [
-    `ev AS (
-       SELECT ${ident} AS ident, goal_id, MIN(timestamp) AS at
-       FROM conversions
-       WHERE site_id = $1 AND timestamp >= $2 AND timestamp <= $3
-         AND goal_id IN (${goalList})
-         AND ${scope === 'day' ? 'visitor_id' : 'session_id'} IS NOT NULL
-       GROUP BY ident, goal_id
-     )`,
-    `s0 AS (SELECT ident, at FROM ev WHERE goal_id = ${goalParam(0)})`,
+    scope === 'day'
+      // Keep every conversion timestamp within the day so a visitor who triggers
+      // step 2 in session 1 and then completes step 1 -> step 2 in session 2 is
+      // not falsely dropped by an earlier MIN(timestamp).
+      ? `ev AS (
+         SELECT ${ident} AS ident, goal_id, timestamp AS at
+         FROM conversions
+         WHERE site_id = $1 AND timestamp >= $2 AND timestamp <= $3
+           AND goal_id IN (${goalList})
+           AND visitor_id IS NOT NULL
+       )`
+      : `ev AS (
+         SELECT ${ident} AS ident, goal_id, MIN(timestamp) AS at
+         FROM conversions
+         WHERE site_id = $1 AND timestamp >= $2 AND timestamp <= $3
+           AND goal_id IN (${goalList})
+           AND session_id IS NOT NULL
+         GROUP BY ident, goal_id
+       )`,
+    `s0 AS (SELECT ident, MIN(at) AS at FROM ev WHERE goal_id = ${goalParam(0)} GROUP BY ident)`,
   ]
 
   for (let i = 1; i < stepCount; i++) {

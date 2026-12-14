@@ -313,10 +313,10 @@ export function buildDemoDay(now: Date, ago: number): DemoDay {
       const utm = sourceKey === 'newsletter'
         ? { source: 'newsletter', medium: 'email', campaign: `changelog-${month}`, content: rng() < 0.7 ? 'header-link' : 'footer-link' }
         : sourceKey === 'paid'
-          ? { source: 'google', medium: 'cpc', campaign: 'brand-search', term: pick(rng, [['privacy analytics', 5], ['cookieless analytics', 3], ['analyticshq', 2]] as const) }
-          : sourceKey === 'producthunt'
-            ? { source: 'producthunt', medium: 'launch', campaign: 'launch-day' }
-            : undefined
+        ? { source: 'google', medium: 'cpc', campaign: 'brand-search', term: pick(rng, [['privacy analytics', 5], ['cookieless analytics', 3], ['analyticshq', 2]] as const) }
+        : sourceKey === 'producthunt'
+        ? { source: 'producthunt', medium: 'launch', campaign: 'launch-day' }
+        : undefined
       const rawReferrer = source.referrer
       const referrer = cleanReferrer(rawReferrer)
       const refSource = referrerSource(rawReferrer)

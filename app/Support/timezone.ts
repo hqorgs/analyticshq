@@ -33,6 +33,32 @@ export function validTimeZone(value: unknown): string | null {
   }
 }
 
+const keyFormatters = new Map<string, Intl.DateTimeFormat>()
+const MAX_FORMATTERS = 128
+
+function formatterFor(tz: string): Intl.DateTimeFormat {
+  let fmt = keyFormatters.get(tz)
+  if (!fmt) {
+    if (keyFormatters.size >= MAX_FORMATTERS) {
+      const oldest = keyFormatters.keys().next().value
+      if (oldest !== undefined)
+        keyFormatters.delete(oldest)
+    }
+    fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    })
+    keyFormatters.set(tz, fmt)
+  }
+  return fmt
+}
+
 /**
  * `YYYY-MM-DDTHH:MM:SS` for an instant, as the wall clock reads in `tz`. The
  * same shape Postgres gives for `to_char(timezone(tz, ts), 'YYYY-MM-DD"T"HH24:MI:SS')`,
@@ -42,16 +68,7 @@ export function zonedKey(date: Date, tz: string): string {
   if (tz === 'UTC')
     return date.toISOString().slice(0, 19)
   const parts = Object.fromEntries(
-    new Intl.DateTimeFormat('en-US', {
-      timeZone: tz,
-      hourCycle: 'h23',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    }).formatToParts(date).map(p => [p.type, p.value]),
+    formatterFor(tz).formatToParts(date).map(p => [p.type, p.value]),
   )
   return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}`
 }

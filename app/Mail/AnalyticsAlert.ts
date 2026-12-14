@@ -1,6 +1,7 @@
 import type { AlertRow, Evaluation } from '../Analytics/alerts'
 import { config } from '@stacksjs/config'
 import { mail, template } from '@stacksjs/email'
+import { normalizeOrigin } from '../Analytics/install'
 
 /**
  * The email an alert sends (#24).
@@ -74,11 +75,11 @@ export async function sendAnalyticsAlert(options: AnalyticsAlertOptions): Promis
   const { to, siteId, siteName, alert, evaluation, window } = options
 
   const appName = config.app?.name || 'analyticshq'
-  const appUrl = config.app?.url || 'https://analyticshq.org'
+  const appUrl = normalizeOrigin(String(config.app?.url || 'https://analyticshq.org'))
   const headline = headlineFor(alert, evaluation)
   const isDrop = alert.condition === 'drop' || alert.condition === 'below'
 
-  const subject = `${headline} — ${siteName}`
+  const subject = `${headline} - ${siteName}`
 
   const { html, text } = await template('analytics-alert', {
     variables: {

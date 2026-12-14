@@ -46,16 +46,16 @@
  * value rather than overwriting it — if both wrote, the same visitor would hash
  * two ways and be counted twice.
  */
-
 import { randomBytes } from 'node:crypto'
 import { db } from '@stacksjs/database'
 import privacy from '../../config/privacy'
 import { purgeSaltsQuery } from './salt-purge'
 
 const MAX_CACHED_SALTS = 10_000
-const cache = new Map<string, string>()
+const SALT_CACHE_TTL_MS = 30 * 60 * 1000
+const cache = new Map<string, { value: string, expiresAt: number }>()
 
-function cacheSalt(key: string, value: string): void {
+function cacheSalt(key: string, value: string, now: number = Date.now()): void {
   if (cache.has(key))
     cache.delete(key)
   else if (cache.size >= MAX_CACHED_SALTS) {
@@ -63,7 +63,7 @@ function cacheSalt(key: string, value: string): void {
     if (oldest !== undefined)
       cache.delete(oldest)
   }
-  cache.set(key, value)
+  cache.set(key, { value, expiresAt: now + SALT_CACHE_TTL_MS })
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -100,9 +100,18 @@ function cacheKey(siteId: string, saltDate: string): string {
   return `${siteId}:${saltDate}`
 }
 
-/** Test seam — the cache would otherwise leak state between cases. */
+/** Test seam - the cache would otherwise leak state between cases. */
 export function clearSaltCache(): void {
   cache.clear()
+}
+
+/** Evict all in-memory salts for a single site (e.g. when timelines turn off or site is deleted). */
+export function evictSiteSalts(siteId: string): void {
+  const prefix = `${siteId}:`
+  for (const key of [...cache.keys()]) {
+    if (key.startsWith(prefix))
+      cache.delete(key)
+  }
 }
 
 /**
@@ -128,8 +137,11 @@ export async function getVisitorSalt(siteId: string, windowDays: number, date: D
   const key = cacheKey(siteId, saltDate)
 
   const cached = cache.get(key)
-  if (cached)
-    return cached
+  if (cached) {
+    if (cached.expiresAt > Date.now())
+      return cached.value
+    cache.delete(key)
+  }
 
   const salt = randomBytes(32).toString('hex')
 
@@ -153,10 +165,11 @@ export async function getVisitorSalt(siteId: string, windowDays: number, date: D
     }
   }
   catch {
-    // Fall through to the in-memory value below.
+    // Return a throwaway salt WITHOUT caching it: caching on a transient DB
+    // blip would permanently diverge this worker's hashes from Postgres.
+    return salt
   }
 
-  cacheSalt(key, salt)
   return salt
 }
 

@@ -85,15 +85,38 @@ const COUNTRY_MAP: Record<string, string> = {
   'Bangladesh': 'BD',
 }
 
+const COUNTRY_MAP_LOWER: Record<string, string> = (() => {
+  const map: Record<string, string> = {}
+  // Populate all ISO-3166 alpha-2 country names from ICU DisplayNames so
+  // countries beyond the hand-curated aliases (Peru, Iceland, Croatia, etc.) resolve.
+  try {
+    const display = new Intl.DisplayNames(['en'], { type: 'region' })
+    for (let a = 65; a <= 90; a++) {
+      for (let b = 65; b <= 90; b++) {
+        const code = String.fromCharCode(a, b)
+        const name = display.of(code)
+        if (name && name !== code && !/unknown region/i.test(name))
+          map[name.toLowerCase()] = code
+      }
+    }
+  }
+  catch {
+    // Fallback to explicit aliases below.
+  }
+  for (const [name, code] of Object.entries(COUNTRY_MAP))
+    map[name.toLowerCase()] = code
+  return map
+})()
+
 /**
  * Coerce a country value to what the column can hold.
  *
  * A 2-letter input is taken as already-an-ISO-code and upper-cased; anything
- * else is looked up by name; an unmapped name is `null`.
+ * else is looked up case-insensitively by English name; an unmapped name is `null`.
  */
 export function normCountry(v: string): string | null {
   const s = (v || '').trim()
   if (/^[A-Za-z]{2}$/.test(s))
     return s.toUpperCase()
-  return COUNTRY_MAP[s] || null
+  return COUNTRY_MAP_LOWER[s.toLowerCase()] || null
 }

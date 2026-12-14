@@ -246,7 +246,11 @@ export function synthesizeRecord(
       updated_at: now,
     })
 
+    const dayEndMs = Date.parse(`${rec.date}T23:59:59.000Z`)
     for (let m = 0; m < views; m++) {
+      const viewTime = Number.isFinite(dayEndMs)
+        ? Math.min(dayEndMs, start.getTime() + m * VIEW_GAP_SECONDS * 1000)
+        : start.getTime() + m * VIEW_GAP_SECONDS * 1000
       out.pageViews.push({
         id: `${prefixes.pageView}${key}_${j}_${m}`,
         site_id: siteId,
@@ -268,7 +272,7 @@ export function synthesizeRecord(
         is_unique: m === 0 && j < rec.users,
         is_bounce: bounce,
         time_on_page: m < views - 1 ? VIEW_GAP_SECONDS : 0,
-        timestamp: isoStamp(new Date(start.getTime() + m * VIEW_GAP_SECONDS * 1000)),
+        timestamp: isoStamp(new Date(viewTime)),
         created_at: now,
         updated_at: now,
       })

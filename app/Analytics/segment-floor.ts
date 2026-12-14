@@ -21,7 +21,6 @@
  * as 0, so a malformed value keeps the install's floor instead of switching the
  * guard off.
  */
-
 import { db } from '@stacksjs/database'
 import privacy from '../../config/privacy'
 

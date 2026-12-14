@@ -7,7 +7,6 @@
  * the public `data-site` value in every snippet, so a guessable one would let
  * anybody pre-register a live site's traffic under their own account.
  */
-
 import { createHash, randomUUID } from 'node:crypto'
 
 const MAX_LENGTH = 255

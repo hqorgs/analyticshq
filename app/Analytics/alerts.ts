@@ -39,7 +39,6 @@
  * separate and returns numbers. That is deliberate: the decision logic is where
  * the subtle errors live, and it is testable exactly and without a database.
  */
-
 import { db } from '@stacksjs/database'
 
 export type AlertMetric = 'views' | 'visitors' | 'sessions' | 'conversions'
@@ -259,8 +258,8 @@ export async function metricCount(
     const expression = metric === 'views'
       ? 'COUNT(*)'
       : metric === 'visitors'
-        ? 'COUNT(DISTINCT visitor_id)'
-        : 'COUNT(DISTINCT session_id)'
+      ? 'COUNT(DISTINCT visitor_id)'
+      : 'COUNT(DISTINCT session_id)'
     sql = `SELECT ${expression} AS n FROM page_views WHERE site_id = $1 AND timestamp >= $2 AND timestamp <= $3`
   }
 

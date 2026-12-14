@@ -6,7 +6,6 @@ export default defineModel({
   table: 'goals',
   primaryKey: 'id',
 
-
   traits: {
     useTimestamps: true,
     // NO useApi. It generated `/api/goals`, a flat unscoped surface over every

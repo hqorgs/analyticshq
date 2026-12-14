@@ -33,7 +33,6 @@
  *
  * Readers are injected so the checks are tested without a Linux host.
  */
-
 import { readFileSync, statfsSync } from 'node:fs'
 import { cpus } from 'node:os'
 
@@ -90,7 +89,7 @@ function check(
 }
 
 const pct = (part: number, whole: number): number | null =>
-  whole > 0 ? Math.round((part / whole) * 1000) / 10 : null
+whole > 0 ? Math.round((part / whole) * 1000) / 10 : null
 
 // ---------------------------------------------------------------------------
 // The checks. Each takes the raw numbers, so tests need no host.
@@ -99,49 +98,49 @@ const pct = (part: number, whole: number): number | null =>
 export function liveStreamsCheck(streams: number, cap: number): CheckResult {
   const used = pct(streams, cap)
   return check('LiveStreams', 'Live dashboard streams', used, THRESHOLDS.liveStreams, `${used}%`,
-    `${streams} of ${cap} streams are open. One server tops out around 24000 whatever its size, so add a second server rather than a bigger one (see DEPLOY.md, "Live dashboards and the proxy pools").`,
-    { streams, cap })
+  `${streams} of ${cap} streams are open. One server tops out around 24000 whatever its size, so add a second server rather than a bigger one (see DEPLOY.md, "Live dashboards and the proxy pools").`,
+  { streams, cap })
 }
 
 export function loopbackPortsCheck(connections: number, rangeSize: number): CheckResult {
   const used = pct(connections, rangeSize)
   return check('LoopbackPorts', 'Loopback connection slots', used, THRESHOLDS.loopbackPorts, `${used}%`,
-    `${connections} loopback connections against ${rangeSize} ephemeral ports per hop. This is the per-server connection ceiling: add a second server.`,
-    { connections, port_range: rangeSize })
+  `${connections} loopback connections against ${rangeSize} ephemeral ports per hop. This is the per-server connection ceiling: add a second server.`,
+  { connections, port_range: rangeSize })
 }
 
 export function gatewayMemoryCheck(currentBytes: number | null, highBytes: number | null): CheckResult {
   const used = currentBytes !== null && highBytes ? pct(currentBytes, highBytes) : null
   return check('GatewayMemory', 'Gateway (rpx) memory', used, THRESHOLDS.gatewayMemory, `${used}%`,
-    `rpx uses ${Math.round((currentBytes ?? 0) / 1048576)}MB of its ${Math.round((highBytes ?? 0) / 1048576)}MB soft limit, and every site on the box goes through it. Raise MemoryHigh/MemoryMax in /etc/systemd/system/rpx-gateway.service.d/60-live-connections.conf, or move to a larger server.`,
-    { current_mb: currentBytes === null ? null : Math.round(currentBytes / 1048576), high_mb: highBytes === null ? null : Math.round(highBytes / 1048576) })
+  `rpx uses ${Math.round((currentBytes ?? 0) / 1048576)}MB of its ${Math.round((highBytes ?? 0) / 1048576)}MB soft limit, and every site on the box goes through it. Raise MemoryHigh/MemoryMax in /etc/systemd/system/rpx-gateway.service.d/60-live-connections.conf, or move to a larger server.`,
+  { current_mb: currentBytes === null ? null : Math.round(currentBytes / 1048576), high_mb: highBytes === null ? null : Math.round(highBytes / 1048576) })
 }
 
 export function hostMemoryCheck(totalKb: number | null, availableKb: number | null): CheckResult {
   const used = totalKb && availableKb !== null ? pct(totalKb - availableKb, totalKb) : null
   return check('HostMemory', 'Server memory', used, THRESHOLDS.hostMemory, `${used}%`,
-    'Move to a larger server (more RAM), or move a tenant off this one.',
-    { total_mb: totalKb ? Math.round(totalKb / 1024) : null, available_mb: availableKb === null ? null : Math.round(availableKb / 1024) })
+  'Move to a larger server (more RAM), or move a tenant off this one.',
+  { total_mb: totalKb ? Math.round(totalKb / 1024) : null, available_mb: availableKb === null ? null : Math.round(availableKb / 1024) })
 }
 
 export function cpuLoadCheck(load15: number | null, cores: number): CheckResult {
   const perCore = load15 !== null && cores > 0 ? Math.round((load15 / cores) * 100) / 100 : null
   return check('CpuLoad', 'CPU load (15 min, per core)', perCore, THRESHOLDS.cpuLoad, `${perCore}`,
-    `The 15-minute load is ${load15} across ${cores} cores, so the box has been busy for a while, not just spiking. Move to a larger server (more CPU).`,
-    { load15, cores })
+  `The 15-minute load is ${load15} across ${cores} cores, so the box has been busy for a while, not just spiking. Move to a larger server (more CPU).`,
+  { load15, cores })
 }
 
 export function diskCheck(usedPct: number | null, freeGb: number | null): CheckResult {
   return check('UsedDiskSpace', 'Used disk space', usedPct, THRESHOLDS.disk, `${usedPct}%`,
-    `${freeGb}GB left. Postgres shares this disk. Grow the volume, or shorten ANALYTICSHQ_RETENTION_DAYS so old page views are pruned.`,
-    { free_gb: freeGb })
+  `${freeGb}GB left. Postgres shares this disk. Grow the volume, or shorten ANALYTICSHQ_RETENTION_DAYS so old page views are pruned.`,
+  { free_gb: freeGb })
 }
 
 export function dbConnectionsCheck(used: number | null, max: number | null): CheckResult {
   const u = used !== null && max ? pct(used, max) : null
   return check('DatabaseConnections', 'Postgres connections', u, THRESHOLDS.dbConnections, `${u}%`,
-    `${used} of ${max} connections are open, across every app on the box. Raise max_connections or pool harder, and past that give Postgres its own server.`,
-    { used, max })
+  `${used} of ${max} connections are open, across every app on the box. Raise max_connections or pool harder, and past that give Postgres its own server.`,
+  { used, max })
 }
 
 // ---------------------------------------------------------------------------

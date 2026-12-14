@@ -8,7 +8,7 @@ export const MAX_EVENT_PROPERTIES_BYTES = 48 * 1024
 const URL_EVENTS = new Set(['Outbound Link', 'File Download'])
 
 function utf8Bytes(value: string): number {
-  return new TextEncoder().encode(value).byteLength
+  return Buffer.byteLength(value, 'utf8')
 }
 
 /**
@@ -26,9 +26,9 @@ export function serializeEventProperties(event: unknown, properties: unknown): s
   let normalized = properties
   if (
     URL_EVENTS.has(String(event))
-    && typeof properties === 'object'
-    && 'url' in properties
-    && properties.url
+      && typeof properties === 'object'
+      && 'url' in properties
+      && properties.url
   ) {
     normalized = { url: String(properties.url) }
   }

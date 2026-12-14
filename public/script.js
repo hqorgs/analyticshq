@@ -21,9 +21,7 @@
 (function () {
   const d = document
   const w = window
-  // `currentScript` is only non-null while this file is executing, so both the
-  // site id and the origin must be read here — not inside `send`, which runs
-  // later from event handlers and history hooks.
+  // `currentScript` is only non-null during initial execution, so read site/origin now.
   const s = d.currentScript
   const site = s && s.getAttribute('data-site')
   if (!site) return
@@ -265,7 +263,13 @@
   d.addEventListener('click', onLink, true)
   d.addEventListener('auxclick', onLink, true)
 
-  function pv() { send('pageview') }
+  let lp = ''
+  function pv() {
+    const p = location.pathname
+    if (p === lp) return
+    lp = p
+    send('pageview')
+  }
   pv()
   const push = history.pushState
   history.pushState = function () { push.apply(this, arguments); pv() }

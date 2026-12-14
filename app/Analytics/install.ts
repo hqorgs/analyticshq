@@ -69,7 +69,7 @@ export function normalizeOrigin(raw: string): string {
   if (!trimmed)
     return ''
   if (/^https?:\/\//i.test(trimmed))
-    return trimmed
+  return trimmed
   const host = trimmed.replace(/^\/+/, '')
   const local = /(?:^|\.)localhost(?::\d+)?$/i.test(host) || /^127\.0\.0\.1(?::\d+)?$/.test(host)
   return `${local ? 'http' : 'https'}://${host}`

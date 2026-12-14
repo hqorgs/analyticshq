@@ -66,14 +66,13 @@
  *
  * Attribution is required by the license and is rendered on /features/geography.
  */
-
 import type { Response as MmdbResponse } from 'mmdb-lib'
+import process from 'node:process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import process from 'node:process'
 import { Reader } from 'mmdb-lib'
-import { normCountry } from './country'
 import SUBDIVISIONS from './subdivisions.json'
+import { normCountry } from './country'
 
 /**
  * Shape we read out of whichever database is installed. Everything else is
@@ -474,9 +473,9 @@ export function cityOf(found: GeoRecord | null): string | null {
   if (typeof raw !== 'string')
     return null
   const name = raw
-    // The neighbourhood: "San Diego (La Jolla)" -> "San Diego".
+  // The neighbourhood: "San Diego (La Jolla)" -> "San Diego".
     .replace(/\s*\([^()]*\)\s*$/, '')
-    // eslint-disable-next-line no-control-regex
+  // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001F\u007F:]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()

@@ -38,7 +38,6 @@
  * access rather than on knowing an id. Nothing here may ever treat possession of
  * a site id as evidence of anything.
  */
-
 import { db } from '@stacksjs/database'
 
 export type SiteRole = 'viewer' | 'admin' | 'owner'
@@ -182,8 +181,8 @@ export async function listReachableSites(userId: string | number): Promise<{ pla
          FROM sites s
          LEFT JOIN users o ON o.id = s.owner_id
          ORDER BY (s.owner_id IS NULL), s.created_at DESC NULLS LAST, s.id`,
-        [uid],
-      )
+    [uid],
+  )
     : await db.unsafe(
         `SELECT ${columns},
                 CASE WHEN s.owner_id = $1 THEN 'owner' ELSE m.role END AS role
@@ -191,8 +190,8 @@ export async function listReachableSites(userId: string | number): Promise<{ pla
          LEFT JOIN site_members m ON m.site_id = s.id AND m.user_id = $1
          WHERE s.owner_id = $1 OR m.user_id IS NOT NULL
          ORDER BY s.created_at DESC NULLS LAST, s.id`,
-        [uid],
-      )
+    [uid],
+  )
 
   return { platformAdmin, sites: (rows ?? []).map(toReachableSite) }
 }

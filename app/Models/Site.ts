@@ -6,7 +6,6 @@ export default defineModel({
   table: 'sites',
   primaryKey: 'id',
 
-
   traits: {
     useTimestamps: true,
     // NO useApi. It generated the same five paths routes/analytics.ts serves by

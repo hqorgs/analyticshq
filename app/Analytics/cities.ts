@@ -26,7 +26,6 @@
  * nothing about regions beyond the field name, and two spellings of one
  * threshold is how the panel and the API end up disagreeing about the same day.
  */
-
 import type { RegionCount } from './regions'
 import { foldRegions } from './regions'
 

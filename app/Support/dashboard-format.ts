@@ -69,14 +69,14 @@ export function channelOf(src: string | null | undefined): ChannelName {
 export function channelPredicate(name: ChannelName): ChannelPredicate {
   if (name === 'Search' || name === 'Social') {
     const arr = [...(name === 'Search' ? CH_SEARCH : CH_SOCIAL)]
-    return { sql: ` AND TRIM(referrer_source) IN (${arr.map(() => '?').join(',')})`, params: arr }
+    return { sql: ` AND LOWER(TRIM(referrer_source)) IN (${arr.map(() => '?').join(',')})`, params: arr }
   }
   if (name === 'Direct')
-    return { sql: ` AND (TRIM(referrer_source) IN ('', 'Direct') OR referrer_source IS NULL)`, params: [] }
+    return { sql: ` AND (LOWER(TRIM(referrer_source)) IN ('', 'direct') OR referrer_source IS NULL)`, params: [] }
   // Referral: has a referrer that is neither Direct nor in the Search/Social sets.
   const other = [...CH_SEARCH, ...CH_SOCIAL]
   return {
-    sql: ` AND referrer_source IS NOT NULL AND TRIM(referrer_source) NOT IN ('', 'Direct'${other.length ? `, ${other.map(() => '?').join(', ')}` : ''})`,
+    sql: ` AND referrer_source IS NOT NULL AND LOWER(TRIM(referrer_source)) NOT IN ('', 'direct'${other.length ? `, ${other.map(() => '?').join(', ')}` : ''})`,
     params: other,
   }
 }

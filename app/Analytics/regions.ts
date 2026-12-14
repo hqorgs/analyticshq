@@ -25,7 +25,6 @@
  * would show one figure in the panel and another through the API for the same
  * site on the same day.
  */
-
 /** What a grouped region query hands back, before folding. */
 import SUBDIVISIONS from './subdivisions.json'
 

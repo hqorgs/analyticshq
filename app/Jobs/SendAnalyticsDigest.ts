@@ -1,4 +1,4 @@
-import { log } from '@stacksjs/cli'
+import { log } from '@stacksjs/logging'
 import { db } from '@stacksjs/database'
 import { Job } from '@stacksjs/queue'
 import { siteSummary } from '../Analytics/summary'
@@ -77,13 +77,18 @@ export async function runAnalyticsDigest(now: Date = new Date()): Promise<{ sent
   if (!due.length)
     return { sent: 0, skipped: 0, failed: 0 }
 
-  // Join to users because the digest goes to the site OWNER; a site whose owner
-  // was deleted has nobody to mail and is filtered out by the inner join.
-  const sites = await db.unsafe(
-    `SELECT s.id, s.name, s.settings, u.email
-     FROM sites s JOIN users u ON u.id = s.owner_id
-     WHERE s.settings IS NOT NULL AND s.settings <> ''`,
-  ).catch(() => []) as DueSite[]
+  let sites: DueSite[]
+  try {
+    sites = await db.unsafe(
+      `SELECT s.id, s.name, s.settings, u.email
+       FROM sites s JOIN users u ON u.id = s.owner_id
+       WHERE s.settings IS NOT NULL AND s.settings <> ''`,
+    ) as DueSite[]
+  }
+  catch (error) {
+    log.error('[digest] failed to load sites for digest run', error)
+    throw error
+  }
 
   let sent = 0
   let skipped = 0

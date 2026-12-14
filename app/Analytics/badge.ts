@@ -83,20 +83,20 @@ export function renderBadge(options: BadgeOptions): string {
   const valueCentre = (labelWidth + valueWidth / 2) * 10
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${total}" height="20" role="img" aria-label="${label}: ${value}">`
-    + `<title>${label}: ${value}</title>`
-    + `<linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#bbb" stop-opacity=".1"/><stop offset="1" stop-opacity=".1"/></linearGradient>`
-    + `<clipPath id="r"><rect width="${total}" height="20" rx="3" fill="#fff"/></clipPath>`
-    + `<g clip-path="url(#r)">`
-    + `<rect width="${labelWidth}" height="20" fill="#2b2b2b"/>`
-    + `<rect x="${labelWidth}" width="${valueWidth}" height="20" fill="${color}"/>`
-    + `<rect width="${total}" height="20" fill="url(#s)"/>`
-    + `</g>`
-    + `<g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="110" transform="scale(.1)">`
-    + `<text x="${labelCentre}" y="145" fill="#010101" fill-opacity=".3">${label}</text>`
-    + `<text x="${labelCentre}" y="140">${label}</text>`
-    + `<text x="${valueCentre}" y="145" fill="#010101" fill-opacity=".3">${value}</text>`
-    + `<text x="${valueCentre}" y="140" fill="#04201c">${value}</text>`
-    + `</g></svg>`
+  + `<title>${label}: ${value}</title>`
+  + `<linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#bbb" stop-opacity=".1"/><stop offset="1" stop-opacity=".1"/></linearGradient>`
+  + `<clipPath id="r"><rect width="${total}" height="20" rx="3" fill="#fff"/></clipPath>`
+  + `<g clip-path="url(#r)">`
+  + `<rect width="${labelWidth}" height="20" fill="#2b2b2b"/>`
+  + `<rect x="${labelWidth}" width="${valueWidth}" height="20" fill="${color}"/>`
+  + `<rect width="${total}" height="20" fill="url(#s)"/>`
+  + `</g>`
+  + `<g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="110" transform="scale(.1)">`
+  + `<text x="${labelCentre}" y="145" fill="#010101" fill-opacity=".3">${label}</text>`
+  + `<text x="${labelCentre}" y="140">${label}</text>`
+  + `<text x="${valueCentre}" y="145" fill="#010101" fill-opacity=".3">${value}</text>`
+  + `<text x="${valueCentre}" y="140" fill="#04201c">${value}</text>`
+  + `</g></svg>`
 }
 
 /**
@@ -123,6 +123,6 @@ export function renderSparkline(values: number[], width = 200, height = 40): str
   }).join(' ')
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Visitors over time">`
-    + `<polyline fill="none" stroke="#46d3c0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${points}"/>`
-    + `</svg>`
+  + `<polyline fill="none" stroke="#46d3c0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${points}"/>`
+  + `</svg>`
 }

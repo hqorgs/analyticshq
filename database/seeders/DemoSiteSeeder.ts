@@ -22,7 +22,6 @@
  * and a version mismatch rebuilds the whole year once.
  */
 import { Seeder } from '@stacksjs/database'
-import { buildDemoDay, DEMO_DAYS, DEMO_GOALS, DEMO_HOSTNAME, DEMO_SHARE_TOKEN, DEMO_SITE_ID, DEMO_VERSION, demoDayStart } from '../../app/Analytics/demo'
 import Conversion from '../../app/Models/Conversion'
 import CustomEvent from '../../app/Models/CustomEvent'
 import Goal from '../../app/Models/Goal'
@@ -31,6 +30,7 @@ import SearchQuery from '../../app/Models/SearchQuery'
 import Session from '../../app/Models/Session'
 import Site from '../../app/Models/Site'
 import WebVital from '../../app/Models/WebVital'
+import { buildDemoDay, DEMO_DAYS, DEMO_GOALS, DEMO_HOSTNAME, DEMO_SHARE_TOKEN, DEMO_SITE_ID, DEMO_VERSION, demoDayStart } from '../../app/Analytics/demo'
 
 function parseSettings(raw: unknown): Record<string, unknown> {
   try {

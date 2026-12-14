@@ -67,22 +67,42 @@ export function liveLocations(
     else places.set(key, { key, country, flag: flag(country), label, visitors })
   }
 
+  // Two-pass rollup: keep cities >= floor; fold under-floor cities into their
+  // parent region; keep regions whose combined total >= floor; fold the rest
+  // into their country so a cluster of small towns in one state still surfaces
+  // at the state level instead of dropping straight to the country.
   let placed = 0
+  const pendingRegions = new Map<string, { country: string, label: string, visitors: number }>()
   for (const row of rows) {
     const visitors = Number(row.visitors ?? 0)
     const country = String(row.country ?? '').toUpperCase()
     if (!visitors || !/^[A-Z]{2}$/.test(country))
       continue
     placed += visitors
-    const named = floor <= 0 || visitors >= floor
     const city = row.city ? splitCity(row.city) : null
     const region = row.region ? splitRegion(row.region) : null
-    if (named && city)
+    if (city && (floor <= 0 || visitors >= floor)) {
       add(`city:${row.city}`, country, cityLabel(row.city), visitors)
-    else if (named && region)
-      add(`region:${row.region}`, country, `${region.subdivision}, ${countryName(country)}`, visitors)
+      continue
+    }
+    const regionKey = row.region || city?.region || null
+    const parsedRegion = region || (regionKey ? splitRegion(regionKey) : null)
+    if (regionKey && parsedRegion) {
+      const hit = pendingRegions.get(regionKey)
+      if (hit)
+        hit.visitors += visitors
+      else
+        pendingRegions.set(regionKey, { country, label: `${parsedRegion.subdivision}, ${countryName(country)}`, visitors })
+      continue
+    }
+    add(`country:${country}`, country, countryName(country), visitors)
+  }
+
+  for (const [regionKey, entry] of pendingRegions) {
+    if (floor <= 0 || entry.visitors >= floor)
+      add(`region:${regionKey}`, entry.country, entry.label, entry.visitors)
     else
-      add(`country:${country}`, country, countryName(country), visitors)
+      add(`country:${entry.country}`, entry.country, countryName(entry.country), entry.visitors)
   }
 
   const sorted = [...places.values()].sort((a, b) => b.visitors - a.visitors || a.label.localeCompare(b.label))
@@ -127,27 +147,37 @@ export function livePoints(
     else points.set(key, { key, country, label, visitors, at })
   }
 
+  const pendingRegions = new Map<string, { country: string, label: string, visitors: number }>()
   for (const row of rows) {
     const visitors = Number(row.visitors ?? 0)
     const country = String(row.country ?? '').toUpperCase()
     if (!visitors || !/^[A-Z]{2}$/.test(country))
       continue
-    const named = floor <= 0 || visitors >= floor
     const city = row.city ? splitCity(row.city) : null
-    const region = row.region ? splitRegion(row.region) : null
-    const cityAt = named && city ? locate({ city: row.city }) : null
+    const cityAt = city && (floor <= 0 || visitors >= floor) ? locate({ city: row.city }) : null
     if (cityAt) {
       add(`city:${row.city}`, country, cityLabel(row.city), visitors, cityAt)
       continue
     }
-    const regionKey = named && region ? row.region : (named && city?.region ? city.region : null)
-    const regionAt = regionKey ? locate({ region: regionKey }) : null
-    if (regionKey && regionAt) {
+    const regionKey = row.region || city?.region || null
+    if (regionKey) {
       const sub = splitRegion(regionKey)
-      add(`region:${regionKey}`, country, `${sub?.subdivision ?? regionKey}, ${countryName(country)}`, visitors, regionAt)
+      const hit = pendingRegions.get(regionKey)
+      if (hit)
+        hit.visitors += visitors
+      else
+        pendingRegions.set(regionKey, { country, label: `${sub?.subdivision ?? regionKey}, ${countryName(country)}`, visitors })
       continue
     }
     add(`country:${country}`, country, countryName(country), visitors, null)
+  }
+
+  for (const [regionKey, entry] of pendingRegions) {
+    const regionAt = (floor <= 0 || entry.visitors >= floor) ? locate({ region: regionKey }) : null
+    if (regionAt)
+      add(`region:${regionKey}`, entry.country, entry.label, entry.visitors, regionAt)
+    else
+      add(`country:${entry.country}`, entry.country, countryName(entry.country), entry.visitors, null)
   }
 
   return [...points.values()]

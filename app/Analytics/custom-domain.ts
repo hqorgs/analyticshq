@@ -35,7 +35,6 @@
  * issue. This module decides whether a hostname is claimable and whether DNS
  * currently agrees; acting on that answer is the platform's job.
  */
-
 import { resolve4, resolveCname } from 'node:dns/promises'
 import { normalizeOrigin } from './install'
 

@@ -40,7 +40,6 @@
  *
  * Everything here is pure, so the rules can be tested without a database.
  */
-
 import { createHmac, randomBytes } from 'node:crypto'
 
 /** A canonical UUID, any version, lowercase. 36 characters exactly. */

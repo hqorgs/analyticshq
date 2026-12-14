@@ -178,28 +178,28 @@ export function buildFilterSql(specs: FilterSpec[]): { sql: string, params: unkn
 
     switch (spec.op) {
       case 'eq':
-        sql += ` AND ${column} = ?`
-        params.push(spec.value)
-        break
+      sql += ` AND ${column} = ?`
+      params.push(spec.value)
+      break
       case 'not':
-        // IS DISTINCT FROM rather than <>, so unknown values count as "not it".
-        sql += ` AND ${column} IS DISTINCT FROM ?`
-        params.push(spec.value)
-        break
+      // IS DISTINCT FROM rather than <>, so unknown values count as "not it".
+      sql += ` AND ${column} IS DISTINCT FROM ?`
+      params.push(spec.value)
+      break
       case 'contains':
-        sql += ` AND POSITION(? IN COALESCE(${column}, '')) > 0`
-        params.push(spec.value)
-        break
+      sql += ` AND POSITION(? IN COALESCE(${column}, '')) > 0`
+      params.push(spec.value)
+      break
       case 'matches':
-        sql += ` AND ${column} ~ ?`
-        params.push(spec.value)
-        break
+      sql += ` AND ${column} ~ ?`
+      params.push(spec.value)
+      break
       case 'not_matches':
-        // Same NULL reasoning as `not`: a row with no value does not match the
-        // pattern, so it belongs in the negation.
-        sql += ` AND (${column} IS NULL OR ${column} !~ ?)`
-        params.push(spec.value)
-        break
+      // Same NULL reasoning as `not`: a row with no value does not match the
+      // pattern, so it belongs in the negation.
+      sql += ` AND (${column} IS NULL OR ${column} !~ ?)`
+      params.push(spec.value)
+      break
     }
   }
 

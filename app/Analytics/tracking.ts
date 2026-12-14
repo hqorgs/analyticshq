@@ -7,7 +7,6 @@
  * Only the pieces specific to *this* app live here: cookieless daily-salt
  * visitor hashing, header IP extraction, and id generation.
  */
-
 import { createHash, randomBytes } from 'node:crypto'
 import { getCountryFromHeaders } from '@ts-analytics/tracking'
 import { normCountry } from './country'
@@ -126,9 +125,9 @@ export function cleanReferrer(v: unknown): string | null {
 export function clientIp(headers: Headers): string {
   return (
     headers.get('cf-connecting-ip')
-    || headers.get('x-real-ip')
-    || headers.get('x-forwarded-for')?.split(',')[0]?.trim()
-    || '0.0.0.0'
+      || headers.get('x-real-ip')
+      || headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+      || '0.0.0.0'
   )
 }
 

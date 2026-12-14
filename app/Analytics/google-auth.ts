@@ -75,7 +75,10 @@ export function parseServiceAccountKey(json: string): { key: ServiceAccountKey }
     key: {
       client_email: obj.client_email,
       private_key: obj.private_key,
-      token_uri: typeof obj.token_uri === 'string' ? obj.token_uri : undefined,
+      // Deliberately ignore user-supplied `token_uri` to prevent SSRF:
+      // service-account tokens are only ever exchanged against Google's
+      // fixed OAuth2 endpoint (or a server-controlled test env override).
+      token_uri: undefined,
     },
   }
 }
@@ -121,15 +124,19 @@ export function buildAssertion(key: ServiceAccountKey, scope: string, now: numbe
 
 /** Exchange the service-account key for a short-lived access token. */
 export async function getAccessToken(key: ServiceAccountKey, scope: string): Promise<string> {
-  const assertion = buildAssertion(key, scope)
-  const res = await fetch(key.token_uri || TOKEN_URL(), {
+  const tokenUrl = TOKEN_URL()
+  const assertion = buildAssertion({ ...key, token_uri: tokenUrl }, scope)
+  const res = await fetch(tokenUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: `grant_type=${encodeURIComponent('urn:ietf:params:oauth:grant-type:jwt-bearer')}&assertion=${encodeURIComponent(assertion)}`,
+    redirect: 'error',
+    signal: AbortSignal.timeout(15_000),
   })
   if (!res.ok) {
-    const body = await res.text()
-    throw new Error(`Google refused the service-account key (${res.status}): ${redactKey(body).slice(0, 300)}`)
+    // Do not echo raw upstream bodies back to callers.
+    await res.text().catch(() => '')
+    throw new Error(`Google refused the service-account key (HTTP ${res.status}). Check that the key is active and has read access.`)
   }
   const data = await res.json() as { access_token?: string }
   if (!data.access_token)

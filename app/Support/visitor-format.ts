@@ -5,7 +5,6 @@
  * A visitor has no name, and must not look like it has one. The label is the
  * start of its hash, the way a commit is named by the start of its sha.
  */
-
 import { cityLabel, splitCity } from '../Analytics/cities'
 import { countryName, flag } from './dashboard-format'
 import { zonedKey, zoneLabel } from './timezone'
