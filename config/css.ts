@@ -2268,7 +2268,7 @@ a.cell:hover .cell-more { color: var(--accent); gap: 0.55rem; }
   border-radius: 999px;
   background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 28%, var(--surface-2)), var(--accent));
 }
-.ahq-map-chip {
+.ahq-map-chip:not([hidden]) {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
