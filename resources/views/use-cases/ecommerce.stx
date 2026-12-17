@@ -1,8 +1,8 @@
 <script server>
 useSeoMeta({
   canonical: 'https://analyticshq.org/use-cases/ecommerce',
-  title: "Analytics for ecommerce - analyticshq",
-  description: "Cookieless analytics for ecommerce. Attribute orders to the campaigns and referrers that earned them, keep checkout free of a consent wall, and stay GDPR-safe for EU shoppers. Powered by analyticshq.",
+  title: "Analytics for ecommerce - AnalyticsHQ",
+  description: "Cookieless analytics for ecommerce. Attribute orders to the campaigns and referrers that earned them, keep checkout free of a consent wall, and stay GDPR-safe for EU shoppers. Powered by AnalyticsHQ.",
 })
 
 // Drives BOTH the JSON-LD below and the visible nav, so the two cannot drift.
@@ -165,4 +165,6 @@ analyticshq('add_to_cart', { product: 'tote', value: 34.00 })`, 'typescript')
           </div>
         </div>
       </section>
+
+@include('ProductPreview')
 @endsection
