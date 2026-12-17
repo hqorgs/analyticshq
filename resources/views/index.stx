@@ -251,7 +251,7 @@ function copyInstall(): void {
           </aside>
         </section>
 
-        <section class="reveal section shell" aria-labelledby="world-map-heading">
+        <section class="section shell" aria-labelledby="world-map-heading">
           <div class="section-head">
             <p class="eyebrow">Built-in vector maps</p>
             <h2 id="world-map-heading" class="section-title">Your global audience, without third-party tiles.</h2>
