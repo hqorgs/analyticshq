@@ -1,8 +1,8 @@
 <script server>
 useSeoMeta({
   canonical: 'https://analyticshq.org/use-cases',
-  title: "Use cases - analyticshq",
-  description: "How different teams put analyticshq to work: SaaS, ecommerce, agencies, publishers, and developers. The same cookieless script, from a solo blog to a funded product.",
+  title: "Use cases - AnalyticsHQ",
+  description: "How different teams put AnalyticsHQ to work: SaaS, ecommerce, agencies, publishers, and developers. The same cookieless script, from a solo blog to a funded product.",
 })
 
 // Drives BOTH the JSON-LD below and the visible nav, so the two cannot drift.
@@ -150,4 +150,6 @@ const crumbs = [
           </div>
         </div>
       </section>
+
+@include('ProductPreview')
 @endsection
