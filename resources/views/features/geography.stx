@@ -1,7 +1,7 @@
 <script server>
 useSeoMeta({
   canonical: 'https://analyticshq.org/features/geography',
-  title: 'Geography and devices - analyticshq',
+  title: 'Geography and devices - AnalyticsHQ',
   description: 'Country, opt-in region and city, device, browser, and operating system, resolved on your own server. Interactive vector maps with zero third-party tiles, no cookie, and no stored IP.',
 })
 
@@ -238,4 +238,6 @@ const maxGeoVisitors = geoCountries[0].visitors
           </div>
         </div>
       </section>
+
+@include('ProductPreview')
 @endsection
