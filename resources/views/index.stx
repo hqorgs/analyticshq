@@ -251,7 +251,51 @@ function copyInstall(): void {
           </aside>
         </section>
 
-        @include('ProductPreview')
+        <section class="reveal section shell" aria-labelledby="world-map-heading">
+          <div class="section-head">
+            <p class="eyebrow">Built-in vector maps</p>
+            <h2 id="world-map-heading" class="section-title">Your global audience, without third-party tiles.</h2>
+            <p class="section-intro">Every dashboard ships with interactive country choropleths and live visitor pulses powered by ts-maps. Geometry is served from your own host, so zero visitor data leaves your server.</p>
+          </div>
+          <div class="ahq-map-shell" data-ahq-showcase-root>
+            <div class="ahq-map-head">
+              <div class="ahq-map-pills" role="group" aria-label="Zoom world showcase">
+                <button type="button" class="ahq-map-on ahq-map-pill" data-map-region="world" aria-pressed="true">World</button>
+                <button type="button" class="ahq-map-pill" data-map-region="na" aria-pressed="false">North America</button>
+                <button type="button" class="ahq-map-pill" data-map-region="eu" aria-pressed="false">Europe</button>
+                <button type="button" class="ahq-map-pill" data-map-region="apac" aria-pressed="false">APAC</button>
+              </div>
+              <span class="ahq-map-chip" data-map-selection hidden>
+                <span data-map-selection-label></span>
+                <button type="button" data-map-reset aria-label="Reset map selection">Reset</button>
+              </span>
+            </div>
+            <div class="ahq-map-grid">
+              <div
+                class="ahq-map-canvas"
+                data-ahq-map-showcase
+                data-map-totals="{{ homeMapTotals }}"
+                data-map-names="{{ homeMapNames }}"
+                data-map-live="{{ homeMapLive }}"
+                data-map-metric="visitors"
+                role="region"
+                aria-label="Interactive global audience choropleth map"
+              ></div>
+              <div class="ahq-map-side">
+                @foreach (homeAudience as row)
+                  <button type="button" class="ahq-map-row" data-map-country="{{ row.code }}" data-map-country-name="{{ row.name }}" aria-pressed="false">
+                    <span><span class="ahq-cc">{{ row.code }}</span>{{ row.name }}</span>
+                    <span class="bar"><span style="width: {{ Math.round((row.visitors / maxHomeAudience) * 100) }}%"></span></span>
+                    <span class="ahq-map-row-val">{{ row.visitors.toLocaleString() }}</span>
+                  </button>
+                @endforeach
+                <div class="ahq-geo-floor">
+                  Click any country on the map or list to focus. <StxLink class="textlink" to="/features/geography">Explore geography</StxLink>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
 
         <section id="privacy" class="reveal section shell" aria-labelledby="privacy-heading">
           <div class="section-head">
@@ -310,51 +354,7 @@ function copyInstall(): void {
           </div>
         </section>
 
-        <section class="reveal section shell" aria-labelledby="world-map-heading">
-          <div class="section-head">
-            <p class="eyebrow">Built-in vector maps</p>
-            <h2 id="world-map-heading" class="section-title">Your global audience, without third-party tiles.</h2>
-            <p class="section-intro">Every dashboard ships with interactive country choropleths and live visitor pulses powered by ts-maps. Geometry is served from your own host, so zero visitor data leaves your server.</p>
-          </div>
-          <div class="ahq-map-shell" data-ahq-showcase-root>
-            <div class="ahq-map-head">
-              <div class="ahq-map-pills" role="group" aria-label="Zoom world showcase">
-                <button type="button" class="ahq-map-on ahq-map-pill" data-map-region="world" aria-pressed="true">World</button>
-                <button type="button" class="ahq-map-pill" data-map-region="na" aria-pressed="false">North America</button>
-                <button type="button" class="ahq-map-pill" data-map-region="eu" aria-pressed="false">Europe</button>
-                <button type="button" class="ahq-map-pill" data-map-region="apac" aria-pressed="false">APAC</button>
-              </div>
-              <span class="ahq-map-chip" data-map-selection hidden>
-                <span data-map-selection-label></span>
-                <button type="button" data-map-reset aria-label="Reset map selection">Reset</button>
-              </span>
-            </div>
-            <div class="ahq-map-grid">
-              <div
-                class="ahq-map-canvas"
-                data-ahq-map-showcase
-                data-map-totals="{{ homeMapTotals }}"
-                data-map-names="{{ homeMapNames }}"
-                data-map-live="{{ homeMapLive }}"
-                data-map-metric="visitors"
-                role="region"
-                aria-label="Interactive global audience choropleth map"
-              ></div>
-              <div class="ahq-map-side">
-                @foreach (homeAudience as row)
-                  <button type="button" class="ahq-map-row" data-map-country="{{ row.code }}" data-map-country-name="{{ row.name }}" aria-pressed="false">
-                    <span><span class="ahq-cc">{{ row.code }}</span>{{ row.name }}</span>
-                    <span class="bar"><span style="width: {{ Math.round((row.visitors / maxHomeAudience) * 100) }}%"></span></span>
-                    <span class="ahq-map-row-val">{{ row.visitors.toLocaleString() }}</span>
-                  </button>
-                @endforeach
-                <div class="ahq-geo-floor">
-                  Click any country on the map or list to focus. <StxLink class="textlink" to="/features/geography">Explore geography</StxLink>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
+        @include('ProductPreview')
 
         <section class="reveal section shell" aria-label="Migration and native apps">
           <div class="mkt-proof-grid">
