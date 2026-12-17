@@ -1481,6 +1481,8 @@ a.cell:hover {
 }
 .code-bar .chart-cap { margin-bottom: 0; }
 .code pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   margin: 0;
   padding: 1.15rem 1.25rem;
   overflow-x: auto;
@@ -1710,6 +1712,7 @@ a.cell:hover {
 .subnav .sep { color: var(--faint); }
 
 /* single-column feature/use-case hero (no live panel) */
+.feat-hero + .section[aria-label="Plans and pricing"] { padding-top: 1rem; }
 .feat-hero { padding: 2.5rem 0 1.5rem; max-width: 62ch; }
 .feat-hero .kicker {
   display: inline-flex; align-items: center; gap: 0.5rem;
