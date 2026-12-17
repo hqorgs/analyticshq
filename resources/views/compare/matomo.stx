@@ -11,4 +11,6 @@ useSeoMeta(c.meta)
 
 @section('content')
       <ComparePage :c="c" :crumbs="crumbs" />
+
+@include('ProductPreview')
 @endsection
