@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 330" role="img" aria-label="AnalyticsHQ example — Visitors">
+  <style>
+    text { font-family: system-ui, sans-serif; fill: #f7f8ff; font-size: 15px; }
+    .label { fill: #bcc5da; font-size: 14px; }
+    .mono { font-family: ui-monospace, monospace; font-size: 14px; fill: #c6cfe1; }
+    .accent { fill: #77adff; }
+    .title { font-weight: 650; font-size: 18px; }
+    .metric { font-weight: 650; font-size: 32px; }
+  </style>
+  <defs>
+    <linearGradient id="surface" x2="1" y2="1">
+      <stop stop-color="#121e32"/>
+      <stop offset="1" stop-color="#0b1221"/>
+    </linearGradient>
+    <linearGradient id="series" x2="0" y2="1">
+      <stop stop-color="#77adff"/>
+      <stop offset="1" stop-color="#77adff" stop-opacity=".25"/>
+    </linearGradient>
+  </defs>
+  <rect x=".5" y=".5" width="539" height="329" rx="18" fill="url(#surface)" stroke="#ffffff" stroke-opacity=".2"/>
+  <!-- Icon artwork: Hugeicons via Iconify (@iconify-json/hugeicons), MIT license. -->
+<svg x="22" y="17" width="28" height="28" viewBox="0 0 40 40"><rect width="40" height="40" rx="11" fill="#1d4ed8"/><g transform="translate(8 8)" color="white"><g fill="none" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" d="M7 17v-4m5 4V7m5 10v-6"/><path stroke-linejoin="round" d="M2.5 12c0-4.478 0-6.718 1.391-8.109S7.521 2.5 12 2.5c4.478 0 6.718 0 8.109 1.391S21.5 7.521 21.5 12c0 4.478 0 6.718-1.391 8.109S16.479 21.5 12 21.5c-4.478 0-6.718 0-8.109-1.391S2.5 16.479 2.5 12Z"/></g></g></svg>
+  <text x="60" y="37" class="title">Visitors</text>
+  <text x="514" y="36" text-anchor="end" class="label">Last 7 days</text>
+  <path d="M0 62H540" stroke="#ffffff" stroke-opacity=".14"/>
+  <text x="26" y="113" class="metric">1,850</text>
+  <text x="146" y="112" class="label">on Sunday</text>
+  <path d="M26 141H514M26 186H514M26 231H514M26 276H514" stroke="#fff" stroke-opacity=".13" stroke-dasharray="4 4"/>
+  <text x="61" y="304" text-anchor="middle" class="label">Mon</text>
+  <text x="131" y="304" text-anchor="middle" class="label">Tue</text>
+  <text x="200" y="304" text-anchor="middle" class="label">Wed</text>
+  <text x="270" y="304" text-anchor="middle" class="label">Thu</text>
+  <text x="340" y="304" text-anchor="middle" class="label">Fri</text>
+  <text x="409" y="304" text-anchor="middle" class="label">Sat</text>
+  <text x="479" y="304" text-anchor="middle" class="label">Sun</text>
+  <polygon points="61,276 61,230 131,204 200,212 270,180 340,196 409,168 479,141 479,276" fill="url(#series)" opacity=".35"/>
+  <polyline points="61,230 131,204 200,212 270,180 340,196 409,168 479,141" stroke="#77adff" stroke-width="4" stroke-linejoin="round" fill="none"/>
+  <circle cx="61" cy="230" r="5" stroke="#77adff" stroke-width="3" fill="#121e32"/>
+  <circle cx="131" cy="204" r="5" stroke="#77adff" stroke-width="3" fill="#121e32"/>
+  <circle cx="200" cy="212" r="5" stroke="#77adff" stroke-width="3" fill="#121e32"/>
+  <circle cx="270" cy="180" r="5" stroke="#77adff" stroke-width="3" fill="#121e32"/>
+  <circle cx="340" cy="196" r="5" stroke="#77adff" stroke-width="3" fill="#121e32"/>
+  <circle cx="409" cy="168" r="5" stroke="#77adff" stroke-width="3" fill="#121e32"/>
+  <circle cx="479" cy="141" r="5" stroke="#77adff" stroke-width="3" fill="#121e32"/>
+</svg>

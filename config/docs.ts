@@ -1,4 +1,5 @@
 import type { BunPressOptions } from '@stacksjs/bunpress'
+import { readFileSync } from 'node:fs'
 
 const config: BunPressOptions = {
   verbose: false,
@@ -14,8 +15,12 @@ const config: BunPressOptions = {
   ],
 
   markdown: {
-    title: 'AnalyticsHQ Documentation',
+    css: readFileSync('config/docs-theme.css', 'utf8'),
+    title: 'AnalyticsHQ Docs',
     meta: {
+      ogImage: 'https://analyticshq.org/og.png',
+      twitterImage: 'https://analyticshq.org/og.png',
+      twitterCard: 'summary_large_image',
       description: 'Privacy-first web analytics, goals, funnels, revenue, Web Vitals, imports, and self-hosting.',
       author: 'AnalyticsHQ',
     },
