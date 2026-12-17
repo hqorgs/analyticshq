@@ -1,7 +1,7 @@
 <script server>
 useSeoMeta({
   canonical: 'https://analyticshq.org/features/metrics',
-  title: "Pageviews and sessions - analyticshq",
+  title: "Pageviews and sessions - AnalyticsHQ",
   description: "Every hit counted once and exactly. Pageviews roll up into sessions with entry and exit paths, time on page, and bounce rate: no sampling, no estimates.",
 })
 
@@ -129,4 +129,6 @@ const crumbs = [
           </div>
         </div>
       </section>
+
+@include('ProductPreview')
 @endsection
