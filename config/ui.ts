@@ -259,9 +259,10 @@ export default {
         { rel: 'preload', href: '/assets/fonts/geist/geist-latin.woff2', as: 'font', type: 'font/woff2', crossorigin: '' },
       ],
       meta: [
-        { property: 'og:site_name', content: 'analyticshq' },
+        { property: 'og:site_name', content: 'AnalyticsHQ' },
         { property: 'og:type', content: 'website' },
         { property: 'og:image', content: 'https://analyticshq.org/og.png' },
+        { name: 'twitter:image', content: 'https://analyticshq.org/og.png' },
         { name: 'twitter:card', content: 'summary_large_image' },
       ],
 

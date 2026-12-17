@@ -3,8 +3,8 @@ const appName = 'analyticshq'
 
 const meta = {
   canonical: 'https://analyticshq.org/features/import',
-  title: 'Import from Google Analytics - analyticshq',
-  description: 'Move off Google Analytics without losing your history. Import your GA data into analyticshq and keep the charts you already track: no gaps, no lock-in.',
+  title: 'Import from Google Analytics - AnalyticsHQ',
+  description: 'Move off Google Analytics without losing your history. Import your GA data into AnalyticsHQ and keep the charts you already track: no gaps, no lock-in.',
 }
 
 const flow = [
@@ -52,7 +52,7 @@ const crumbs = [
 
       <section class="reveal section shell" aria-labelledby="how-heading">
         <div class="section-head">
-          <h2 id="how-heading" class="section-title">From GA to analyticshq in three steps.</h2>
+          <h2 id="how-heading" class="section-title">From GA to AnalyticsHQ in three steps.</h2>
         </div>
         <div class="flow">
           @foreach (flow as step)
@@ -106,4 +106,6 @@ const crumbs = [
           </div>
         </div>
       </section>
+
+@include('ProductPreview')
 @endsection

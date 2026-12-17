@@ -1,8 +1,8 @@
 <script server>
 useSeoMeta({
   canonical: 'https://analyticshq.org/use-cases/agencies',
-  title: "Analytics for agencies - analyticshq",
-  description: "Cookieless analytics for agencies and freelancers. Manage every client site from one clean dashboard, share reports in a link, and skip the per-client GA and consent setup. Powered by analyticshq.",
+  title: "Analytics for agencies - AnalyticsHQ",
+  description: "Cookieless analytics for agencies and freelancers. Manage every client site from one clean dashboard, share reports in a link, and skip the per-client GA and consent setup. Powered by AnalyticsHQ.",
 })
 
 // Drives BOTH the JSON-LD below and the visible nav, so the two cannot drift.
@@ -155,4 +155,6 @@ const crumbs = [
           </div>
         </div>
       </section>
+
+@include('ProductPreview')
 @endsection

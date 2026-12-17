@@ -1,8 +1,8 @@
 <script server>
 useSeoMeta({
   canonical: 'https://analyticshq.org/use-cases/publishers',
-  title: "Analytics for blogs and publishers - analyticshq",
-  description: "Cookieless analytics for blogs and publishers. See which posts hold attention, which referrers send readers who stay, and keep pages fast with a script under 2 KB. Powered by analyticshq.",
+  title: "Analytics for blogs and publishers - AnalyticsHQ",
+  description: "Cookieless analytics for blogs and publishers. See which posts hold attention, which referrers send readers who stay, and keep pages fast with a script under 2 KB. Powered by AnalyticsHQ.",
 })
 
 // Drives BOTH the JSON-LD below and the visible nav, so the two cannot drift.
@@ -160,4 +160,6 @@ const crumbs = [
           </div>
         </div>
       </section>
+
+@include('ProductPreview')
 @endsection

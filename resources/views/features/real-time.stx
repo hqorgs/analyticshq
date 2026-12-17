@@ -57,7 +57,7 @@ const related = [
 
 useSeoMeta({
   canonical: 'https://analyticshq.org/features/real-time',
-  title: 'Real-time visitors - analyticshq',
+  title: 'Real-time visitors - AnalyticsHQ',
   description: 'See who is on your site right now, which pages they are reading, and where they came from. Live visitor tracking with a first-party world pulse map, no cookies, and no reload.',
 })
 
@@ -189,4 +189,6 @@ const crumbs = [
           </div>
         </div>
       </section>
+
+@include('ProductPreview')
 @endsection

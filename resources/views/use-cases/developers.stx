@@ -1,8 +1,8 @@
 <script server>
 useSeoMeta({
   canonical: 'https://analyticshq.org/use-cases/developers',
-  title: "Analytics for developers - analyticshq",
-  description: "Cookieless analytics for developers and indie hackers. A one-line script, a one-function events API, self-hostable on PostgreSQL, and privacy-first by default. Powered by analyticshq.",
+  title: "Analytics for developers - AnalyticsHQ",
+  description: "Cookieless analytics for developers and indie hackers. A one-line script, a one-function events API, self-hostable on PostgreSQL, and privacy-first by default. Powered by AnalyticsHQ.",
 })
 
 // Drives BOTH the JSON-LD below and the visible nav, so the two cannot drift.
@@ -181,4 +181,6 @@ fetch('/api/sites/YOUR_SITE_ID/stats?from=2026-07-01&to=2026-07-31').then(r => r
           </div>
         </div>
       </section>
+
+@include('ProductPreview')
 @endsection

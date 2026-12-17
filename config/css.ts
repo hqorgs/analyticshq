@@ -1824,6 +1824,11 @@ a.cell:hover .cell-more { color: var(--accent); gap: 0.55rem; }
   .theme-toggle { margin: 0 0.9rem 0 auto; }
   .nav-menu { margin-left: 0.75rem; }
 }
+@media (max-width: 380px) {
+  .nav-inner { gap: 0.5rem; }
+  .nav-menu { margin-left: 0; }
+  .theme-toggle { margin-right: 0; }
+}
 .nav-login { color: var(--muted); font-size: 0.9rem; transition: color 0.16s ease; }
 .nav-login:hover { color: var(--ink); }
 .nav-cta { margin-left: 0.95rem; }

@@ -1,7 +1,7 @@
 <script server>
 useSeoMeta({
   canonical: 'https://analyticshq.org/features/sources',
-  title: "Traffic sources - analyticshq",
+  title: "Traffic sources - AnalyticsHQ",
   description: "Know exactly where your traffic comes from. Every referrer is classified on arrival, so search, social, direct, and campaign traffic separate automatically.",
 })
 
@@ -129,4 +129,6 @@ const crumbs = [
           </div>
         </div>
       </section>
+
+@include('ProductPreview')
 @endsection

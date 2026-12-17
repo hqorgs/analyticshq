@@ -8,8 +8,8 @@ export default {
   url: 'https://analyticshq.org',
   description,
   seo: {
-    siteName: 'analyticshq',
-    title: 'analyticshq - Privacy-first web analytics',
+    siteName: 'AnalyticsHQ',
+    title: 'AnalyticsHQ - Privacy-first web analytics',
     description,
     image: 'https://analyticshq.org/og.png',
     favicon: '/favicon.svg',

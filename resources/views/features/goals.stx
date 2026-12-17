@@ -1,8 +1,8 @@
 <script server>
 useSeoMeta({
   canonical: 'https://analyticshq.org/features/goals',
-  title: "Goals and conversions - analyticshq",
-  description: "Turn a visit into a tracked outcome. Fire a conversion with a single analyticshq() call, attach a value, and tie it back to the campaign that earned it.",
+  title: "Goals and conversions - AnalyticsHQ",
+  description: "Turn a visit into a tracked outcome. Fire a conversion with a single AnalyticsHQ() call, attach a value, and tie it back to the campaign that earned it.",
 })
 
 // Drives BOTH the JSON-LD below and the visible nav, so the two cannot drift.
@@ -121,4 +121,6 @@ analyticshq('signup', {
           </div>
         </div>
       </section>
+
+@include('ProductPreview')
 @endsection
