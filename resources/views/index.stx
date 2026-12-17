@@ -1,8 +1,8 @@
 <script server>
 useSeoMeta({
   canonical: 'https://analyticshq.org/',
-  title: 'analyticshq - Privacy-first web analytics',
-  description: 'analyticshq is privacy-first, cookieless web analytics. Real-time visitors, interactive vector maps, sources, Core Web Vitals, and conversions with no cookies, no consent banner, and no personal data. Powered by Stacks and PostgreSQL.',
+  title: 'AnalyticsHQ - Privacy-first web analytics',
+  description: 'AnalyticsHQ is privacy-first, cookieless web analytics. Real-time visitors, interactive vector maps, sources, Core Web Vitals, and conversions with no cookies, no consent banner, and no personal data. Powered by Stacks and PostgreSQL.',
 })
 
 // Feature bento cells link to their dedicated pages.
@@ -250,6 +250,8 @@ function copyInstall(): void {
             </div>
           </aside>
         </section>
+
+        @include('ProductPreview')
 
         <section id="privacy" class="reveal section shell" aria-labelledby="privacy-heading">
           <div class="section-head">

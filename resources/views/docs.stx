@@ -13,8 +13,8 @@
 <script server>
 useSeoMeta({
   canonical: 'https://analyticshq.org/docs',
-  title: 'Docs - analyticshq',
-  description: 'Ship analyticshq in one line: a first-party script under 2 KB, a one-function events API, and a read API for your numbers. No cookies, no consent banner, and no SDK to learn.',
+  title: 'Docs - AnalyticsHQ',
+  description: 'Ship AnalyticsHQ in one line: a first-party script under 2 KB, a one-function events API, and a read API for your numbers. No cookies, no consent banner, and no SDK to learn.',
 })
 
 // Drives BOTH the JSON-LD in the layout and the visible nav, so the two cannot
@@ -52,7 +52,7 @@ fetch('https://analyticshq.org/api/sites/demo/stats?from=2026-07-01&to=2026-07-1
 
       <section class="feat-hero shell">
         <span class="kicker">Docs</span>
-        <h1>Ship analyticshq in one line.</h1>
+        <h1>Ship AnalyticsHQ in one line.</h1>
         <p>One first-party script under 2 KB, a tiny client call for custom events, and a read API for your numbers. No cookies, no consent banner, and no SDK to learn.</p>
         <div class="hero-actions">
           <StxLink class="btn primary" to="/register">Get your site ID</StxLink>
@@ -113,4 +113,6 @@ fetch('https://analyticshq.org/api/sites/demo/stats?from=2026-07-01&to=2026-07-1
           </div>
         </div>
       </section>
+
+@include('ProductPreview')
 @endsection
