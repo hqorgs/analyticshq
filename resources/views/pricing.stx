@@ -81,6 +81,7 @@ async function upgrade(): Promise<void> {
         <span class="kicker">Pricing</span>
         <h1>Simple, honest pricing.</h1>
         <p>Start free and upgrade when you outgrow it. Every plan is cookieless and exact, and self-hosting is free forever.</p>
+        <p class="mt-4 text-sm">Using Stacks? <a class="underline underline-offset-4" href="https://hqorgs.com/?analyticshq=pro#bundle">Bundle two or more paid apps and save 20% on monthly base fees for 12 months.</a></p>
       </section>
 
       <section class="reveal section shell" aria-label="Plans and pricing">
