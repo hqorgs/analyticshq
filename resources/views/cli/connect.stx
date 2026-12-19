@@ -67,6 +67,8 @@ import { withConnectReturn } from '@stacksjs/hq/connect-return'
 // server script, so no server value crosses into client code.
 const error: StxSignal<string> = state('')
 const loading: StxSignal<boolean> = state(false)
+const bundle = state(useRoute().hash === '#bundle')
+const bundleMessage = state('')
 const connected: StxSignal<string> = state('')
 const confirm: StxSignal<string> = state('')
 
@@ -87,7 +89,7 @@ async function approve(e: Event): Promise<void> {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'accept': 'application/json' },
-      body: JSON.stringify({ confirm: typed }),
+      body: JSON.stringify({ ...(bundle() ? { bundle: true } : {}), confirm: typed }),
     })
     const data = await res.json().catch(() => ({}))
     if (res.status === 401) {
@@ -99,6 +101,8 @@ async function approve(e: Event): Promise<void> {
       loading.set(false)
       return
     }
+    if (bundle())
+      bundleMessage.set(data.bundleSent ? 'Check your inbox for a 15-minute confirmation link.' : 'Could not send the bundle link. Run Buddy again to retry.')
     connected.set(data.project?.name || 'your app')
   }
   catch {
@@ -140,6 +144,7 @@ async function approve(e: Event): Promise<void> {
   @if (signedIn && pending)
     <div :show="!!connected()" style="display:none" class="text-center" role="status">
       <h1 class="font-semibold text-xl tracking-tight">Connected</h1>
+      <p role="status" class="mt-2 text-sm">{{ bundleMessage() }}</p>
       <p class="mt-2 text-sm text-text-3"><span :text="connected()"></span> is connected to analyticshq. You can close this tab and return to your terminal.</p>
     </div>
     <form :show="!connected()" action="/api/cli/connect" method="POST" @submit="approve" class="flex flex-col gap-4">
@@ -149,6 +154,7 @@ async function approve(e: Event): Promise<void> {
       </div>
       <div id="connect-error" role="alert" :show="!!error()" style="display:none" :text="error()" class="py-2 err notice-box"></div>
       <div>
+        <label class="block mb-4 text-sm"><input type="checkbox" :model="bundle" /> Email me a private link to check all my HQ monthly subscriptions for the 20% Stacks bundle.</label>
         <label for="connect-confirm" class="block mb-1.5 font-medium text-text-2 text-xs">Confirmation code from your terminal</label>
         <input id="connect-confirm" name="confirm" type="text" required autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="ABC-DEF" :model="confirm" class="px-3.5 py-2.5 w-full font-mono text-center text-sm tracking-[0.2em] uppercase field" :aria-invalid="error() ? 'true' : 'false'" aria-describedby="connect-confirm-help">
       </div>

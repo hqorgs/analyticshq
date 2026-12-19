@@ -1,3 +1,4 @@
+import { inviteBundle } from '../../Hq/bundle'
 import type { RouterRequest } from './shared'
 import { Action } from '@stacksjs/actions/runtime'
 import { log } from '@stacksjs/logging'
@@ -53,7 +54,7 @@ export default new Action({
           reason: result.reason,
         }, result.reason === 'already_approved' ? 409 : 410)
       }
-      return json({ ok: true, project: result.project })
+      return json({ ok: true, project: result.project, bundleSent: await inviteBundle(req.jsonBody?.bundle, Number(id), String(result.project.id)) })
     }
     catch (error) {
       log.error(`[hq] could not approve connect: ${error instanceof Error ? error.message : String(error)}`)

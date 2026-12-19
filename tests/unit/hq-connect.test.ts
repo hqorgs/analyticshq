@@ -216,7 +216,7 @@ describe('the approve step', () => {
   test('the page asks for the code and never renders it', () => {
     const page = read('resources/views/cli/connect.stx')
     expect(page).toContain('name="confirm"')
-    expect(page).toContain('JSON.stringify({ confirm: typed })')
+    expect(page).toContain('JSON.stringify({ ...(bundle() ? { bundle: true } : {}), confirm: typed })')
     expect(page).not.toContain('confirmationCode')
     expect(page).not.toContain('confirmCode')
     // No em-dash or separator en-dash in what a person reads.
