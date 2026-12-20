@@ -184,6 +184,13 @@ function openPageInWeb(path: string): void {
   openExternalUrl(`${p.url}/dashboard?site=${encodeURIComponent(p.siteId)}&path=${encodeURIComponent(path)}`)
 }
 
+function openCountryInWeb(code: string): void {
+  const p = profile()
+  if (!p)
+    return
+  openExternalUrl(`${p.url}/dashboard?site=${encodeURIComponent(p.siteId)}&country=${encodeURIComponent(code.toUpperCase())}`)
+}
+
 async function copyPagePath(path: string): Promise<void> {
   await copyToClipboard(path)
 }
@@ -340,10 +347,16 @@ onMount(() => {
 
     <View class="flex-col gap-[5px]">
       <Text class="font-semibold text-[10px]" style="color: secondaryLabel" :text="'TOP COUNTRIES'" />
-      <View :for="c in summary().countries.slice(0, 3)" :key="c.code" class="flex-row gap-[8px] items-center justify-between">
+      <Pressable
+        :for="c in summary().countries.slice(0, 3)"
+        :key="c.code"
+        class="flex-row gap-[8px] items-center justify-between py-[1px]"
+        tooltip="Click to open country filtered in web dashboard"
+        @click="openCountryInWeb(c.code)"
+      >
         <Text class="flex-1 text-[12px]" style="color: label" :numberOfLines="1" :text="(c.flag + ' ' + friendlyCountryName(c.code, c.name)).trim()" />
-        <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="formatCount(c.count)" />
-      </View>
+        <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="formatCountWithUnit(c.count, 'view')" />
+      </Pressable>
       <Text :if="summary().countries.length === 0" class="text-[11px]" style="color: secondaryLabel" :text="'No country data in this window.'" />
     </View>
 

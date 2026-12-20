@@ -19,7 +19,9 @@ import {
 import { onMobileAppear } from '../desktop-sync'
 import {
   NATIVE_COUNTRY_CENTROIDS,
-  NATIVE_MAP_VIEWBOX,
+  NATIVE_MAP_GRATICULE_PATHS,
+  NATIVE_MAP_OCEAN_PATH,
+  NATIVE_MAP_REGIONS,
   NATIVE_MICRO_MARKERS,
   NATIVE_WORLD_COUNTRIES,
 } from '../world-paths'
@@ -34,8 +36,53 @@ const errorText = state('')
 const selectedCountry = state('')
 const selectedRegion = state('')
 const mapMode = state<'vector' | 'mapkit'>('vector')
+const mapRegion = state<'world' | 'na' | 'eu' | 'apac' | 'latam'>('world')
 const acqTab = state<0 | 1 | 2 | 3>(0)
 const summary = state<AnalyticsSummary>(emptyAnalyticsSummary())
+
+const activeMapRegion = derived(() => NATIVE_MAP_REGIONS.find(r => r.id === mapRegion()) ?? NATIVE_MAP_REGIONS[0])
+const mapZoomScale = derived(() => Math.round((activeMapRegion().vw / 800) * 1000) / 1000)
+
+const activeAppleMapCamera = derived(() => {
+  const sel = selectedCountry().toUpperCase()
+  if (sel) {
+    const coords = NATIVE_COUNTRY_CENTROIDS[sel]
+    if (coords)
+      return { latitude: coords[0], longitude: coords[1], latitudeDelta: 18, longitudeDelta: 26 }
+  }
+  const reg = activeMapRegion()
+  return { latitude: reg.lat, longitude: reg.lon, latitudeDelta: reg.latDelta, longitudeDelta: reg.lonDelta }
+})
+
+const activeCallouts = derived(() => {
+  const max = maxCountry()
+  const z = mapZoomScale()
+  const out: Array<{ id: string, cx: number, cy: number, r: number, haloR: number }> = []
+  for (const c of rankedCountries().slice(0, 8)) {
+    const upper = c.code.toUpperCase()
+    const w = NATIVE_WORLD_COUNTRIES.find(item => item.id === upper)
+    const m = !w ? NATIVE_MICRO_MARKERS.find(item => item.id === upper) : null
+    const cx = w?.cx ?? m?.cx
+    const cy = w?.cy ?? m?.cy
+    if (cx === undefined || cy === undefined)
+      continue
+    const ratio = Math.sqrt(c.count / max)
+    out.push({
+      id: upper,
+      cx,
+      cy,
+      r: Math.round((2.6 + ratio * 3.2) * z * 10) / 10,
+      haloR: Math.round((6.5 + ratio * 6) * z * 10) / 10,
+    })
+  }
+  return out
+})
+
+function selectMapRegion(id: 'world' | 'na' | 'eu' | 'apac' | 'latam'): void {
+  triggerHaptic('selection')
+  mapRegion.set(id)
+  selectedCountry.set('')
+}
 
 const countryCounts = derived(() => {
   const m: Record<string, number> = {}
@@ -262,9 +309,39 @@ onMount(() => {
           @change="handleMapModeChange($event)"
         />
 
-        <View :if="mapMode() === 'vector'" class="overflow-hidden h-[200px] w-full bg-stone-100 dark:bg-neutral-950 rounded-xl">
-          <svg :viewBox="NATIVE_MAP_VIEWBOX" class="h-[200px] w-full">
-            <line x1="0" y1="190" x2="800" y2="190" stroke="#94a3b8" stroke-opacity="0.18" stroke-width="0.8" stroke-dasharray="4 4" />
+        <!-- Region Zoom Presets -->
+        <View class="flex-row gap-1.5">
+          <Pressable
+            :for="reg in NATIVE_MAP_REGIONS"
+            :key="'mreg-' + reg.id"
+            class="flex-1 items-center py-1.5 rounded-lg"
+            :style="mapRegion() === reg.id ? 'background-color: #4f46e522' : 'background-color: #94a3b818'"
+            @click="selectMapRegion(reg.id)"
+          >
+            <Text class="font-semibold text-[11px]" :style="mapRegion() === reg.id ? 'color: #4f46e5' : 'color: #64748b'" :text="reg.shortLabel" />
+          </Pressable>
+        </View>
+
+        <View :if="mapMode() === 'vector'" class="overflow-hidden h-[205px] w-full bg-stone-100 dark:bg-neutral-950 rounded-xl">
+          <svg :viewBox="activeMapRegion().viewBox" class="h-[205px] w-full">
+            <path
+              :d="NATIVE_MAP_OCEAN_PATH"
+              fill="#0f172a"
+              fill-opacity="0.14"
+              stroke="#64748b"
+              stroke-opacity="0.26"
+              :stroke-width="Math.round(0.9 * mapZoomScale() * 100) / 100"
+            />
+            <path
+              :for="(g, gi) in NATIVE_MAP_GRATICULE_PATHS"
+              :key="'mgrat-' + gi"
+              :d="g.d"
+              fill="none"
+              stroke="#94a3b8"
+              :stroke-opacity="g.isEquator ? 0.22 : 0.1"
+              :stroke-width="Math.round((g.isEquator ? 0.8 : 0.55) * mapZoomScale() * 100) / 100"
+              :stroke-dasharray="g.isEquator ? '4 4' : '2 5'"
+            />
             <path
               :for="c in NATIVE_WORLD_COUNTRIES"
               :key="c.id"
@@ -273,8 +350,27 @@ onMount(() => {
               :fill="countryFill(c.id)"
               :fill-opacity="countryOpacity(c.id)"
               stroke="#0f172a"
-              stroke-opacity="0.16"
-              stroke-width="0.6"
+              stroke-opacity="0.34"
+              :stroke-width="Math.round(0.6 * mapZoomScale() * 100) / 100"
+            />
+            <circle
+              :for="pt in activeCallouts()"
+              :key="'mhalo-' + pt.id"
+              :cx="pt.cx"
+              :cy="pt.cy"
+              :r="pt.haloR"
+              fill="#6366f1"
+              fill-opacity="0.2"
+            />
+            <circle
+              :for="pt in activeCallouts()"
+              :key="'mdot-' + pt.id"
+              :cx="pt.cx"
+              :cy="pt.cy"
+              :r="pt.r"
+              fill="#818cf8"
+              stroke="#ffffff"
+              :stroke-width="Math.round(1 * mapZoomScale() * 100) / 100"
             />
             <circle
               :for="m in NATIVE_MICRO_MARKERS"
@@ -282,21 +378,21 @@ onMount(() => {
               :id="m.id"
               :cx="m.cx"
               :cy="m.cy"
-              :r="(countryCounts()[m.id] || 0) > 0 ? 4.5 : 0"
+              :r="(countryCounts()[m.id] || 0) > 0 ? Math.round(4.5 * mapZoomScale() * 10) / 10 : 0"
               fill="#4f46e5"
               stroke="#ffffff"
-              stroke-width="1"
+              :stroke-width="Math.round(1 * mapZoomScale() * 100) / 100"
             />
           </svg>
         </View>
 
         <Map
           :if="mapMode() === 'mapkit'"
-          class="overflow-hidden h-[200px] w-full rounded-xl"
-          :latitude="24"
-          :longitude="10"
-          :latitudeDelta="110"
-          :longitudeDelta="180"
+          class="overflow-hidden h-[205px] w-full rounded-xl"
+          :latitude="activeAppleMapCamera().latitude"
+          :longitude="activeAppleMapCamera().longitude"
+          :latitudeDelta="activeAppleMapCamera().latitudeDelta"
+          :longitudeDelta="activeAppleMapCamera().longitudeDelta"
         >
           <MapMarker
             :for="m in mapMarkers()"

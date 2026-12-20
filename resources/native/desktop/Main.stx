@@ -74,7 +74,9 @@ import {
 import {
   countryFlagEmoji,
   NATIVE_COUNTRY_CENTROIDS,
-  NATIVE_MAP_VIEWBOX,
+  NATIVE_MAP_GRATICULE_PATHS,
+  NATIVE_MAP_OCEAN_PATH,
+  NATIVE_MAP_REGIONS,
   NATIVE_MICRO_MARKERS,
   NATIVE_WORLD_COUNTRIES,
 } from '../world-paths'
@@ -175,6 +177,7 @@ const AUDIENCE_MAP_ITEMS = [
   { label: 'World Map', value: 'vector' },
   { label: 'Apple Maps', value: 'mapkit' },
 ]
+const MAP_REGION_ITEMS = NATIVE_MAP_REGIONS.map(r => ({ label: r.label, value: r.id }))
 const ACQUISITION_ITEMS = [
   { label: 'Referrers', value: 'referrers' },
   { label: 'UTM Sources', value: 'utm-sources' },
@@ -240,6 +243,7 @@ const selectedRegion = state('')
 const geoTab = state<GeoViewTab>('countries')
 const countrySearch = state('')
 const audienceMapMode = state<'vector' | 'mapkit'>('vector')
+const mapRegion = state<'world' | 'na' | 'eu' | 'apac' | 'latam'>('world')
 const acquisitionTab = state<AcquisitionTab>('referrers')
 const realtimeMapMode = state<'mapkit' | 'vector'>('vector')
 const liveConnected = state(false)
@@ -591,6 +595,109 @@ function countryDetailFor(code: string): {
 const selectedCountryDetail = derived(() => countryDetailFor(selectedCountry()))
 const hoveredCountryDetail = derived(() => countryDetailFor(hoveredCountry()))
 
+const activeMapRegion = derived(() => NATIVE_MAP_REGIONS.find(r => r.id === mapRegion()) ?? NATIVE_MAP_REGIONS[0])
+const mapZoomScale = derived(() => Math.round((activeMapRegion().vw / 800) * 1000) / 1000)
+
+const activeAppleMapCamera = derived(() => {
+  const sel = selectedCountry().toUpperCase()
+  if (sel && activeSection() === 'audience') {
+    const coords = NATIVE_COUNTRY_CENTROIDS[sel]
+    if (coords)
+      return { latitude: coords[0], longitude: coords[1], latitudeDelta: 18, longitudeDelta: 26 }
+  }
+  const reg = activeMapRegion()
+  return {
+    latitude: reg.lat,
+    longitude: reg.lon,
+    latitudeDelta: reg.latDelta,
+    longitudeDelta: reg.lonDelta,
+  }
+})
+
+function countrySvgPoint(code: string): { cx: number, cy: number } | null {
+  const upper = code.toUpperCase()
+  const w = NATIVE_WORLD_COUNTRIES.find(c => c.id === upper)
+  if (w)
+    return { cx: w.cx, cy: w.cy }
+  const m = NATIVE_MICRO_MARKERS.find(c => c.id === upper)
+  if (m)
+    return { cx: m.cx, cy: m.cy }
+  return null
+}
+
+const activeAudienceCallouts = derived(() => {
+  const out: Array<{ id: string, cx: number, cy: number, r: number, haloR: number, selected: boolean }> = []
+  const max = maxCountryCount()
+  for (const c of rankedCountries().slice(0, 12)) {
+    const pt = countrySvgPoint(c.code)
+    if (!pt)
+      continue
+    const ratio = Math.sqrt(c.count / max)
+    const z = mapZoomScale()
+    out.push({
+      id: c.code,
+      cx: pt.cx,
+      cy: pt.cy,
+      r: Math.round((2.6 + ratio * 3.4) * z * 10) / 10,
+      haloR: Math.round((6.5 + ratio * 6.5) * z * 10) / 10,
+      selected: selectedCountry() === c.code.toUpperCase(),
+    })
+  }
+  return out
+})
+
+const hoveredMapTooltip = derived(() => {
+  const detail = hoveredCountryDetail()
+  if (!detail)
+    return null
+  const pt = countrySvgPoint(detail.code)
+  if (!pt)
+    return null
+  const reg = activeMapRegion()
+  const z = mapZoomScale()
+  const title = `${detail.flag} ${detail.displayName}`.trim()
+  const subtitle = activeSection() === 'realtime'
+    ? (() => {
+        const liveVisitors = summary().live.points
+          .filter(p => p.country.toUpperCase() === detail.code.toUpperCase())
+          .reduce((acc, p) => acc + p.visitors, 0)
+        return liveVisitors > 0
+          ? `${formatCount(liveVisitors)} online now`
+          : (detail.count > 0 ? `${formatCountWithUnit(detail.count, 'pageview')} (${range()})` : 'No active visitors')
+      })()
+    : (detail.count > 0
+        ? `${formatCountWithUnit(detail.count, 'pageview')} · ${detail.sharePct}%`
+        : `No traffic in ${range()}`)
+  const charW = 5.4 * z
+  const boxW = Math.max(122 * z, Math.min(230 * z, Math.max(title.length, subtitle.length) * charW + 22 * z))
+  const boxH = 38 * z
+  const pad = 8 * z
+  let bx = pt.cx - boxW / 2
+  let by = pt.cy - boxH - 12 * z
+  if (by < reg.vy + pad)
+    by = pt.cy + 12 * z
+  bx = Math.max(reg.vx + pad, Math.min(reg.vx + reg.vw - boxW - pad, bx))
+  by = Math.max(reg.vy + pad, Math.min(reg.vy + reg.vh - boxH - pad, by))
+  return {
+    cx: pt.cx,
+    cy: pt.cy,
+    boxX: Math.round(bx * 10) / 10,
+    boxY: Math.round(by * 10) / 10,
+    boxW: Math.round(boxW * 10) / 10,
+    boxH: Math.round(boxH * 10) / 10,
+    rx: Math.round(7 * z * 10) / 10,
+    titleX: Math.round((bx + 9 * z) * 10) / 10,
+    titleY: Math.round((by + 15 * z) * 10) / 10,
+    subY: Math.round((by + 29 * z) * 10) / 10,
+    titleSize: Math.round(10.5 * z * 10) / 10,
+    subSize: Math.round(9.2 * z * 10) / 10,
+    ringR: Math.round(5.5 * z * 10) / 10,
+    strokeW: Math.round(1.1 * z * 10) / 10,
+    title,
+    subtitle,
+  }
+})
+
 const audienceMapMarkers = derived(() => {
   const out: Array<{ id: string, title: string, subtitle: string, latitude: number, longitude: number }> = []
   for (const c of rankedCountries().slice(0, 40)) {
@@ -753,11 +860,11 @@ function countryFillColor(code: string): string {
   const upper = code.toUpperCase()
   const count = countryCountMap()[upper] || 0
   if (selectedCountry() === upper)
-    return '#312e81'
+    return '#4338ca'
   if (hoveredCountry() === upper)
-    return count > 0 ? '#6366f1' : '#64748b'
+    return count > 0 ? (activeSection() === 'realtime' ? '#14b8a6' : '#6366f1') : '#64748b'
   if (count <= 0)
-    return '#94a3b8'
+    return '#64748b'
   return activeSection() === 'realtime' ? '#0d9488' : '#4f46e5'
 }
 
@@ -767,11 +874,11 @@ function countryFillOpacity(code: string): number {
   if (selectedCountry() === upper)
     return 1
   if (hoveredCountry() === upper)
-    return count > 0 ? 0.96 : 0.45
+    return count > 0 ? 0.96 : 0.54
   if (count <= 0)
-    return 0.2
+    return 0.3
   const ratio = Math.sqrt(count / maxCountryCount())
-  return Math.round((0.36 + ratio * 0.64) * 100) / 100
+  return Math.round((0.4 + ratio * 0.6) * 100) / 100
 }
 
 function countryStrokeColor(code: string): string {
@@ -785,11 +892,12 @@ function countryStrokeColor(code: string): string {
 
 function countryStrokeWidth(code: string): number {
   const upper = code.toUpperCase()
+  const z = mapZoomScale()
   if (selectedCountry() === upper)
-    return 1.5
+    return Math.round(1.6 * z * 100) / 100
   if (hoveredCountry() === upper)
-    return 1.1
-  return 0.55
+    return Math.round(1.15 * z * 100) / 100
+  return Math.round(0.6 * z * 100) / 100
 }
 
 function vitalColor(rating: string): string {
@@ -898,6 +1006,26 @@ function handleAudienceMapChange(ev: unknown): void {
   const val = readEventText(ev)
   if (val === 'vector' || val === 'mapkit')
     audienceMapMode.set(val)
+}
+
+function handleMapRegionChange(ev: unknown): void {
+  const val = readEventText(ev)
+  if (val === 'world' || val === 'na' || val === 'eu' || val === 'apac' || val === 'latam') {
+    mapRegion.set(val)
+    selectedCountry.set('')
+  }
+}
+
+function selectRegionFilter(regionLabel: string): void {
+  const next = selectedRegion() === regionLabel ? '' : regionLabel
+  selectedRegion.set(next)
+  const regionMap: Record<string, 'world' | 'na' | 'eu' | 'apac' | 'latam'> = {
+    'North America': 'na',
+    'Europe': 'eu',
+    'Asia-Pacific': 'apac',
+    'Latin America': 'latam',
+  }
+  mapRegion.set(next ? (regionMap[next] ?? 'world') : 'world')
 }
 
 function handleAcquisitionChange(ev: unknown): void {
@@ -1469,6 +1597,7 @@ function chooseProfile(id: string): void {
   selectedCountry.set('')
   hoveredCountry.set('')
   selectedRegion.set('')
+  mapRegion.set('world')
   countrySearch.set('')
   pageSearch.set('')
   switchingSite.set(true)
@@ -1532,6 +1661,10 @@ onMount(() => {
       }
       else if (selectedRegion()) {
         selectedRegion.set('')
+        mapRegion.set('world')
+      }
+      else if (mapRegion() !== 'world') {
+        mapRegion.set('world')
       }
     }
     else if (id === 'settings') openSettings(hasPendingUpdate() ? 'general' : 'workspaces')
@@ -2434,6 +2567,13 @@ onMount(() => {
                 </View>
               </View>
               <View class="flex-row gap-[8px] items-center">
+                <NativeSegmentedControl
+                  :items="MAP_REGION_ITEMS"
+                  :value="mapRegion()"
+                  controlSize="mini"
+                  accessibilityLabel="Realtime map region"
+                  @change="handleMapRegionChange($event)"
+                />
                 <View class="flex-row gap-[5px] items-center px-[8px] h-[20px] rounded-full" :style="liveConnected() ? 'background-color: #10b9811c' : 'background-color: #94a3b81c'">
                   <View class="h-[6px] w-[6px] rounded-full" :style="liveConnected() ? 'background-color: #10b981' : 'background-color: #94a3b8'" />
                   <Text class="font-semibold text-[10px]" :style="liveConnected() ? 'color: #059669' : 'color: secondaryLabel'" :text="liveConnected() ? 'Live SSE' : 'Polling'" />
@@ -2441,18 +2581,34 @@ onMount(() => {
                 <Text class="text-[11px]" style="color: secondaryLabel" :text="formatCountWithUnit(summary().live.points.length, 'active region')" />
               </View>
             </View>
-            <View :if="realtimeMapMode() === 'vector'" class="overflow-hidden h-[290px] w-full border rounded-[8px]" style="background-color: windowBackground; border-color: separator">
+            <View :if="realtimeMapMode() === 'vector'" class="overflow-hidden h-[296px] w-full border rounded-[10px]" style="background-color: windowBackground; border-color: separator">
               <svg
-                :viewBox="NATIVE_MAP_VIEWBOX"
-                class="h-[290px] w-full"
+                :viewBox="activeMapRegion().viewBox"
+                class="h-[296px] w-full"
                 @pointermove="handleMapMove($event)"
                 @hover-change="handleMapHover($event)"
                 @click="handleRealtimeMapClick($event)"
               >
-                <line x1="0" y1="95" x2="800" y2="95" stroke="#94a3b8" stroke-opacity="0.1" stroke-width="0.7" stroke-dasharray="2 5" />
-                <line x1="0" y1="190" x2="800" y2="190" stroke="#94a3b8" stroke-opacity="0.16" stroke-width="0.8" stroke-dasharray="3 4" />
-                <line x1="0" y1="285" x2="800" y2="285" stroke="#94a3b8" stroke-opacity="0.1" stroke-width="0.7" stroke-dasharray="2 5" />
-                <line x1="400" y1="0" x2="400" y2="380" stroke="#94a3b8" stroke-opacity="0.14" stroke-width="0.8" stroke-dasharray="3 4" />
+                <!-- Curved Natural Earth I Ocean Silhouette -->
+                <path
+                  :d="NATIVE_MAP_OCEAN_PATH"
+                  fill="#0f172a"
+                  fill-opacity="0.16"
+                  stroke="#64748b"
+                  stroke-opacity="0.26"
+                  :stroke-width="Math.round(0.9 * mapZoomScale() * 100) / 100"
+                />
+                <!-- Curved Cartographic Graticule Arcs -->
+                <path
+                  :for="(g, gi) in NATIVE_MAP_GRATICULE_PATHS"
+                  :key="'rt-grat-' + gi"
+                  :d="g.d"
+                  fill="none"
+                  stroke="#94a3b8"
+                  :stroke-opacity="g.isEquator ? 0.22 : 0.1"
+                  :stroke-width="Math.round((g.isEquator ? 0.8 : 0.55) * mapZoomScale() * 100) / 100"
+                  :stroke-dasharray="g.isEquator ? '4 4' : '2 5'"
+                />
                 <path
                   :for="c in NATIVE_WORLD_COUNTRIES"
                   :key="c.id"
@@ -2461,7 +2617,7 @@ onMount(() => {
                   :fill="countryFillColor(c.id)"
                   :fill-opacity="countryFillOpacity(c.id)"
                   :stroke="countryStrokeColor(c.id)"
-                  stroke-opacity="0.24"
+                  stroke-opacity="0.4"
                   :stroke-width="countryStrokeWidth(c.id)"
                 />
                 <!-- Outer Live Pulse Halo -->
@@ -2470,9 +2626,9 @@ onMount(() => {
                   :key="'halo-' + pt.country + '-' + pt.label"
                   :cx="(NATIVE_WORLD_COUNTRIES.find(w => w.id === pt.country)?.cx ?? NATIVE_MICRO_MARKERS.find(m => m.id === pt.country)?.cx ?? 400)"
                   :cy="(NATIVE_WORLD_COUNTRIES.find(w => w.id === pt.country)?.cy ?? NATIVE_MICRO_MARKERS.find(m => m.id === pt.country)?.cy ?? 190)"
-                  :r="Math.min(20, Math.max(10, 9 + Math.sqrt(pt.visitors) * 2.5))"
-                  fill="#0d9488"
-                  fill-opacity="0.22"
+                  :r="Math.round(Math.min(20, Math.max(10, 9 + Math.sqrt(pt.visitors) * 2.5)) * mapZoomScale() * 10) / 10"
+                  fill="#14b8a6"
+                  fill-opacity="0.24"
                 />
                 <!-- Core Live Marker -->
                 <circle
@@ -2481,21 +2637,61 @@ onMount(() => {
                   :id="pt.country"
                   :cx="(NATIVE_WORLD_COUNTRIES.find(w => w.id === pt.country)?.cx ?? NATIVE_MICRO_MARKERS.find(m => m.id === pt.country)?.cx ?? 400)"
                   :cy="(NATIVE_WORLD_COUNTRIES.find(w => w.id === pt.country)?.cy ?? NATIVE_MICRO_MARKERS.find(m => m.id === pt.country)?.cy ?? 190)"
-                  :r="Math.min(12, Math.max(5, 4 + Math.sqrt(pt.visitors) * 2))"
+                  :r="Math.round(Math.min(11, Math.max(4.5, 4 + Math.sqrt(pt.visitors) * 1.8)) * mapZoomScale() * 10) / 10"
                   fill="#0d9488"
-                  fill-opacity="0.92"
+                  fill-opacity="0.95"
                   stroke="#ffffff"
-                  stroke-width="1.5"
+                  :stroke-width="Math.round(1.4 * mapZoomScale() * 100) / 100"
+                />
+                <!-- Floating SVG Country Hover Tooltip -->
+                <circle
+                  :if="hoveredMapTooltip()"
+                  :cx="hoveredMapTooltip()!.cx"
+                  :cy="hoveredMapTooltip()!.cy"
+                  :r="hoveredMapTooltip()!.ringR"
+                  fill="none"
+                  stroke="#14b8a6"
+                  :stroke-width="hoveredMapTooltip()!.strokeW"
+                />
+                <rect
+                  :if="hoveredMapTooltip()"
+                  :x="hoveredMapTooltip()!.boxX"
+                  :y="hoveredMapTooltip()!.boxY"
+                  :width="hoveredMapTooltip()!.boxW"
+                  :height="hoveredMapTooltip()!.boxH"
+                  :rx="hoveredMapTooltip()!.rx"
+                  :ry="hoveredMapTooltip()!.rx"
+                  fill="#0f172a"
+                  fill-opacity="0.92"
+                  stroke="#334155"
+                  :stroke-width="hoveredMapTooltip()!.strokeW"
+                />
+                <text
+                  :if="hoveredMapTooltip()"
+                  :x="hoveredMapTooltip()!.titleX"
+                  :y="hoveredMapTooltip()!.titleY"
+                  fill="#f8fafc"
+                  :font-size="hoveredMapTooltip()!.titleSize"
+                  font-weight="600"
+                  :text="hoveredMapTooltip()!.title"
+                />
+                <text
+                  :if="hoveredMapTooltip()"
+                  :x="hoveredMapTooltip()!.titleX"
+                  :y="hoveredMapTooltip()!.subY"
+                  fill="#5eead4"
+                  :font-size="hoveredMapTooltip()!.subSize"
+                  :text="hoveredMapTooltip()!.subtitle"
                 />
               </svg>
             </View>
             <Map
               :if="realtimeMapMode() === 'mapkit'"
-              class="overflow-hidden h-[290px] w-full rounded-[8px]"
-              :latitude="24"
-              :longitude="10"
-              :latitudeDelta="110"
-              :longitudeDelta="180"
+              class="overflow-hidden h-[296px] w-full rounded-[10px]"
+              :latitude="activeAppleMapCamera().latitude"
+              :longitude="activeAppleMapCamera().longitude"
+              :latitudeDelta="activeAppleMapCamera().latitudeDelta"
+              :longitudeDelta="activeAppleMapCamera().longitudeDelta"
             >
               <MapMarker
                 :for="m in liveMapMarkers()"
@@ -2779,32 +2975,54 @@ onMount(() => {
                 </View>
                 <Text :if="!hoveredCountryDetail()" class="text-[11px]" style="color: secondaryLabel" :text="formatCountWithUnit(rankedCountries().length, 'country', 'countries') + ' · Hover or click any country to inspect'" />
               </View>
-              <NativeSegmentedControl
-                :items="AUDIENCE_MAP_ITEMS"
-                :value="audienceMapMode()"
-                controlSize="small"
-                accessibilityLabel="Audience map mode"
-                @change="handleAudienceMapChange($event)"
-              />
+              <View class="flex-row gap-[8px] items-center">
+                <NativeSegmentedControl
+                  :items="MAP_REGION_ITEMS"
+                  :value="mapRegion()"
+                  controlSize="small"
+                  accessibilityLabel="Audience map region"
+                  @change="handleMapRegionChange($event)"
+                />
+                <NativeSegmentedControl
+                  :items="AUDIENCE_MAP_ITEMS"
+                  :value="audienceMapMode()"
+                  controlSize="small"
+                  accessibilityLabel="Audience map mode"
+                  @change="handleAudienceMapChange($event)"
+                />
+              </View>
             </View>
 
-            <!-- Interactive CoreGraphics World Choropleth -->
-            <View :if="audienceMapMode() === 'vector'" class="overflow-hidden h-[310px] w-full border rounded-[10px]" style="background-color: windowBackground; border-color: separator">
+            <!-- Interactive CoreGraphics Natural Earth I World Choropleth -->
+            <View :if="audienceMapMode() === 'vector'" class="overflow-hidden h-[320px] w-full border rounded-[10px]" style="background-color: windowBackground; border-color: separator">
               <svg
                 testID="audience-world-map"
-                :viewBox="NATIVE_MAP_VIEWBOX"
-                class="h-[310px] w-full"
+                :viewBox="activeMapRegion().viewBox"
+                class="h-[320px] w-full"
                 @pointermove="handleMapMove($event)"
                 @hover-change="handleMapHover($event)"
                 @click="handleMapClick($event)"
               >
-                <!-- Subtle Cartographic Graticule Lines -->
-                <line x1="0" y1="95" x2="800" y2="95" stroke="#94a3b8" stroke-opacity="0.12" stroke-width="0.7" stroke-dasharray="2 5" />
-                <line x1="0" y1="190" x2="800" y2="190" stroke="#94a3b8" stroke-opacity="0.18" stroke-width="0.8" stroke-dasharray="4 4" />
-                <line x1="0" y1="285" x2="800" y2="285" stroke="#94a3b8" stroke-opacity="0.12" stroke-width="0.7" stroke-dasharray="2 5" />
-                <line x1="200" y1="0" x2="200" y2="380" stroke="#94a3b8" stroke-opacity="0.1" stroke-width="0.7" stroke-dasharray="2 5" />
-                <line x1="400" y1="0" x2="400" y2="380" stroke="#94a3b8" stroke-opacity="0.14" stroke-width="0.8" stroke-dasharray="4 4" />
-                <line x1="600" y1="0" x2="600" y2="380" stroke="#94a3b8" stroke-opacity="0.1" stroke-width="0.7" stroke-dasharray="2 5" />
+                <!-- Curved Natural Earth I Ocean Silhouette -->
+                <path
+                  :d="NATIVE_MAP_OCEAN_PATH"
+                  fill="#0f172a"
+                  fill-opacity="0.16"
+                  stroke="#64748b"
+                  stroke-opacity="0.28"
+                  :stroke-width="Math.round(0.95 * mapZoomScale() * 100) / 100"
+                />
+                <!-- Curved Cartographic Graticule Arcs -->
+                <path
+                  :for="(g, gi) in NATIVE_MAP_GRATICULE_PATHS"
+                  :key="'aud-grat-' + gi"
+                  :d="g.d"
+                  fill="none"
+                  stroke="#94a3b8"
+                  :stroke-opacity="g.isEquator ? 0.22 : 0.1"
+                  :stroke-width="Math.round((g.isEquator ? 0.8 : 0.55) * mapZoomScale() * 100) / 100"
+                  :stroke-dasharray="g.isEquator ? '4 4' : '2 5'"
+                />
 
                 <!-- Hit-Testable World Country Polygons -->
                 <path
@@ -2815,8 +3033,30 @@ onMount(() => {
                   :fill="countryFillColor(c.id)"
                   :fill-opacity="countryFillOpacity(c.id)"
                   :stroke="countryStrokeColor(c.id)"
-                  stroke-opacity="0.28"
+                  stroke-opacity="0.42"
                   :stroke-width="countryStrokeWidth(c.id)"
+                />
+                <!-- Proportional Glow Rings on Top Active Countries (highlights even single-country sites) -->
+                <circle
+                  :for="pt in activeAudienceCallouts()"
+                  :key="'aud-halo-' + pt.id"
+                  :cx="pt.cx"
+                  :cy="pt.cy"
+                  :r="pt.haloR"
+                  :fill="pt.selected ? '#818cf8' : '#6366f1'"
+                  :fill-opacity="pt.selected ? 0.34 : 0.18"
+                />
+                <circle
+                  :for="pt in activeAudienceCallouts()"
+                  :key="'aud-dot-' + pt.id"
+                  :id="pt.id"
+                  :cx="pt.cx"
+                  :cy="pt.cy"
+                  :r="pt.r"
+                  :fill="pt.selected ? '#ffffff' : '#818cf8'"
+                  fill-opacity="0.92"
+                  :stroke="pt.selected ? '#4338ca' : '#ffffff'"
+                  :stroke-width="Math.round(1.1 * mapZoomScale() * 100) / 100"
                 />
                 <!-- Hit-Testable Micro-State Markers -->
                 <circle
@@ -2825,10 +3065,50 @@ onMount(() => {
                   :id="m.id"
                   :cx="m.cx"
                   :cy="m.cy"
-                  :r="(countryCountMap()[m.id] || 0) > 0 ? 5 : 0"
-                  :fill="selectedCountry() === m.id ? '#312e81' : '#4f46e5'"
+                  :r="(countryCountMap()[m.id] || 0) > 0 ? Math.round(5 * mapZoomScale() * 10) / 10 : 0"
+                  :fill="selectedCountry() === m.id ? '#312e81' : '#6366f1'"
                   stroke="#ffffff"
-                  stroke-width="1.2"
+                  :stroke-width="Math.round(1.2 * mapZoomScale() * 100) / 100"
+                />
+                <!-- Floating SVG Country Hover Tooltip -->
+                <circle
+                  :if="hoveredMapTooltip()"
+                  :cx="hoveredMapTooltip()!.cx"
+                  :cy="hoveredMapTooltip()!.cy"
+                  :r="hoveredMapTooltip()!.ringR"
+                  fill="none"
+                  stroke="#a5b4fc"
+                  :stroke-width="hoveredMapTooltip()!.strokeW"
+                />
+                <rect
+                  :if="hoveredMapTooltip()"
+                  :x="hoveredMapTooltip()!.boxX"
+                  :y="hoveredMapTooltip()!.boxY"
+                  :width="hoveredMapTooltip()!.boxW"
+                  :height="hoveredMapTooltip()!.boxH"
+                  :rx="hoveredMapTooltip()!.rx"
+                  :ry="hoveredMapTooltip()!.rx"
+                  fill="#0f172a"
+                  fill-opacity="0.92"
+                  stroke="#475569"
+                  :stroke-width="hoveredMapTooltip()!.strokeW"
+                />
+                <text
+                  :if="hoveredMapTooltip()"
+                  :x="hoveredMapTooltip()!.titleX"
+                  :y="hoveredMapTooltip()!.titleY"
+                  fill="#f8fafc"
+                  :font-size="hoveredMapTooltip()!.titleSize"
+                  font-weight="600"
+                  :text="hoveredMapTooltip()!.title"
+                />
+                <text
+                  :if="hoveredMapTooltip()"
+                  :x="hoveredMapTooltip()!.titleX"
+                  :y="hoveredMapTooltip()!.subY"
+                  fill="#a5b4fc"
+                  :font-size="hoveredMapTooltip()!.subSize"
+                  :text="hoveredMapTooltip()!.subtitle"
                 />
               </svg>
             </View>
@@ -2836,11 +3116,11 @@ onMount(() => {
             <!-- Native Apple Maps View for Audience Geography -->
             <Map
               :if="audienceMapMode() === 'mapkit'"
-              class="overflow-hidden h-[310px] w-full rounded-[10px]"
-              :latitude="24"
-              :longitude="10"
-              :latitudeDelta="110"
-              :longitudeDelta="180"
+              class="overflow-hidden h-[320px] w-full rounded-[10px]"
+              :latitude="activeAppleMapCamera().latitude"
+              :longitude="activeAppleMapCamera().longitude"
+              :latitudeDelta="activeAppleMapCamera().latitudeDelta"
+              :longitudeDelta="activeAppleMapCamera().longitudeDelta"
             >
               <MapMarker
                 :for="m in audienceMapMarkers()"
@@ -2868,7 +3148,7 @@ onMount(() => {
                   <Text class="ml-[2px] text-[10px]" style="color: secondaryLabel" :text="'Low to high'" />
                 </View>
               </View>
-              <Text class="text-[10px]" style="color: secondaryLabel" :text="'100% offline Natural Earth vectors'" />
+              <Text class="text-[10px]" style="color: secondaryLabel" :text="'Natural Earth I · 100% offline vectors'" />
             </View>
 
             <!-- Selected Country Inspector Card -->
@@ -2884,6 +3164,7 @@ onMount(() => {
                 </View>
               </View>
               <View class="flex-row gap-[8px] items-center">
+                <Button :if="audienceMapMode() === 'vector'" symbol="map" title="Focus in Apple Maps" controlSize="small" @click="audienceMapMode.set('mapkit')" />
                 <Button symbol="safari" title="Open Filtered in Web" controlSize="small" @click="openCountryInWeb(selectedCountryDetail()!.code)" />
                 <Button title="Clear" controlSize="small" @click="selectedCountry.set('')" />
               </View>
@@ -2894,9 +3175,9 @@ onMount(() => {
               <View class="flex-row items-center justify-between">
                 <View class="flex-row gap-[8px] items-center">
                   <Text class="font-semibold text-[11px]" style="color: label" :text="'Regional Share'" />
-                  <Text class="text-[10px]" style="color: secondaryLabel" :text="'Click any region to filter countries'" />
+                  <Text class="text-[10px]" style="color: secondaryLabel" :text="'Click any region to zoom and filter'" />
                 </View>
-                <Button :if="selectedRegion()" title="All Regions" controlSize="mini" @click="selectedRegion.set('')" />
+                <Button :if="selectedRegion()" title="All Regions" controlSize="mini" @click="selectedRegion.set(''); mapRegion.set('world')" />
                 <Text :if="!selectedRegion()" class="text-[10px]" style="color: secondaryLabel" :text="formatCountWithUnit(regionSummaries().length, 'active region')" />
               </View>
               <View class="overflow-hidden flex-row gap-[2px] h-[8px] w-full rounded-full" style="background-color: separator">
@@ -2913,7 +3194,7 @@ onMount(() => {
                   :key="'chip-' + reg.region"
                   class="flex-row gap-[5px] items-center px-[8px] py-[4px] border rounded-full"
                   :style="selectedRegion() === reg.region ? ('background-color: ' + reg.color + '24; border-color: ' + reg.color) : 'background-color: windowBackground; border-color: separator'"
-                  @click="selectedRegion.set(selectedRegion() === reg.region ? '' : reg.region)"
+                  @click="selectRegionFilter(reg.region)"
                 >
                   <View class="h-[7px] w-[7px] rounded-full" :style="'background-color: ' + reg.color" />
                   <Text class="font-medium text-[11px]" style="color: label" :text="reg.region" />

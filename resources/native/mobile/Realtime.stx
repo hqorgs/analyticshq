@@ -13,7 +13,9 @@ import { onMobileAppear } from '../desktop-sync'
 import {
   countryFlagEmoji,
   NATIVE_COUNTRY_CENTROIDS,
-  NATIVE_MAP_VIEWBOX,
+  NATIVE_MAP_GRATICULE_PATHS,
+  NATIVE_MAP_OCEAN_PATH,
+  NATIVE_MAP_REGIONS,
   NATIVE_MICRO_MARKERS,
   NATIVE_WORLD_COUNTRIES,
 } from '../world-paths'
@@ -23,6 +25,7 @@ const loading = state(false)
 const streaming = state(false)
 const errorText = state('')
 const mapMode = state<'vector' | 'mapkit'>('vector')
+const mapRegion = state<'world' | 'na' | 'eu' | 'apac' | 'latam'>('world')
 const live = state<AnalyticsLiveSnapshot>({
   activeVisitors: 0,
   topPages: [],
@@ -31,10 +34,17 @@ const live = state<AnalyticsLiveSnapshot>({
 })
 
 const MAP_SEGMENTS = ['Vector', 'Apple Maps'] as const
+const activeMapRegion = derived(() => NATIVE_MAP_REGIONS.find(r => r.id === mapRegion()) ?? NATIVE_MAP_REGIONS[0])
+const mapZoomScale = derived(() => Math.round((activeMapRegion().vw / 800) * 1000) / 1000)
 
 function handleMapSegment(ev: unknown): void {
   const raw = readEventText(ev)
   mapMode.set(raw === '1' || raw === 'Apple Maps' || raw === 'mapkit' ? 'mapkit' : 'vector')
+}
+
+function selectMapRegion(id: 'world' | 'na' | 'eu' | 'apac' | 'latam'): void {
+  triggerHaptic('selection')
+  mapRegion.set(id)
 }
 
 let stopStream: (() => void) | null = null
@@ -160,50 +170,79 @@ onMount(() => {
           </View>
         </View>
 
-        <View :if="mapMode() === 'vector'" class="overflow-hidden h-[200px] w-full bg-stone-100 dark:bg-neutral-950 rounded-xl">
-          <svg :viewBox="NATIVE_MAP_VIEWBOX" class="h-[200px] w-full">
-            <line x1="0" y1="190" x2="800" y2="190" stroke="#94a3b8" stroke-opacity="0.16" stroke-width="0.8" stroke-dasharray="3 4" />
-            <line x1="400" y1="0" x2="400" y2="380" stroke="#94a3b8" stroke-opacity="0.14" stroke-width="0.8" stroke-dasharray="3 4" />
+        <!-- Region Zoom Presets -->
+        <View class="flex-row gap-1.5">
+          <Pressable
+            :for="reg in NATIVE_MAP_REGIONS"
+            :key="'rtreg-' + reg.id"
+            class="flex-1 items-center py-1.5 rounded-lg"
+            :style="mapRegion() === reg.id ? 'background-color: #10b98122' : 'background-color: #94a3b818'"
+            @click="selectMapRegion(reg.id)"
+          >
+            <Text class="font-semibold text-[11px]" :style="mapRegion() === reg.id ? 'color: #059669' : 'color: #64748b'" :text="reg.shortLabel" />
+          </Pressable>
+        </View>
+
+        <View :if="mapMode() === 'vector'" class="overflow-hidden h-[205px] w-full bg-stone-100 dark:bg-neutral-950 rounded-xl">
+          <svg :viewBox="activeMapRegion().viewBox" class="h-[205px] w-full">
+            <path
+              :d="NATIVE_MAP_OCEAN_PATH"
+              fill="#0f172a"
+              fill-opacity="0.14"
+              stroke="#64748b"
+              stroke-opacity="0.26"
+              :stroke-width="Math.round(0.9 * mapZoomScale() * 100) / 100"
+            />
+            <path
+              :for="(g, gi) in NATIVE_MAP_GRATICULE_PATHS"
+              :key="'mrt-grat-' + gi"
+              :d="g.d"
+              fill="none"
+              stroke="#94a3b8"
+              :stroke-opacity="g.isEquator ? 0.22 : 0.1"
+              :stroke-width="Math.round((g.isEquator ? 0.8 : 0.55) * mapZoomScale() * 100) / 100"
+              :stroke-dasharray="g.isEquator ? '4 4' : '2 5'"
+            />
             <path
               :for="c in NATIVE_WORLD_COUNTRIES"
               :key="c.id"
               :d="c.d"
               fill="#64748b"
-              fill-opacity="0.28"
+              fill-opacity="0.32"
               stroke="#0f172a"
-              stroke-opacity="0.16"
-              stroke-width="0.6"
+              stroke-opacity="0.34"
+              :stroke-width="Math.round(0.6 * mapZoomScale() * 100) / 100"
             />
             <circle
               :for="pt in live().points"
               :key="'mhalo-' + pt.country + '-' + pt.label"
               :cx="(NATIVE_WORLD_COUNTRIES.find(w => w.id === pt.country)?.cx ?? NATIVE_MICRO_MARKERS.find(m => m.id === pt.country)?.cx ?? 400)"
               :cy="(NATIVE_WORLD_COUNTRIES.find(w => w.id === pt.country)?.cy ?? NATIVE_MICRO_MARKERS.find(m => m.id === pt.country)?.cy ?? 190)"
-              :r="Math.min(20, Math.max(10, 9 + Math.sqrt(pt.visitors) * 2.5))"
+              :r="Math.round(Math.min(20, Math.max(10, 9 + Math.sqrt(pt.visitors) * 2.5)) * mapZoomScale() * 10) / 10"
               fill="#10b981"
-              fill-opacity="0.22"
+              fill-opacity="0.24"
             />
             <circle
               :for="pt in live().points"
               :key="pt.country + '-' + pt.label"
               :cx="(NATIVE_WORLD_COUNTRIES.find(w => w.id === pt.country)?.cx ?? NATIVE_MICRO_MARKERS.find(m => m.id === pt.country)?.cx ?? 400)"
               :cy="(NATIVE_WORLD_COUNTRIES.find(w => w.id === pt.country)?.cy ?? NATIVE_MICRO_MARKERS.find(m => m.id === pt.country)?.cy ?? 190)"
-              :r="Math.min(12, Math.max(5, 4 + Math.sqrt(pt.visitors) * 2))"
+              :r="Math.round(Math.min(11, Math.max(4.5, 4 + Math.sqrt(pt.visitors) * 1.8)) * mapZoomScale() * 10) / 10"
               fill="#10b981"
-              fill-opacity="0.92"
+              fill-opacity="0.95"
               stroke="#ffffff"
-              stroke-width="1.5"
+              :stroke-width="Math.round(1.4 * mapZoomScale() * 100) / 100"
             />
           </svg>
         </View>
 
         <Map
           :if="mapMode() === 'mapkit'"
-          class="overflow-hidden h-[200px] w-full rounded-xl"
-          :latitude="24"
-          :longitude="10"
-          :latitudeDelta="110"
-          :longitudeDelta="180"
+          class="overflow-hidden h-[205px] w-full rounded-xl"
+          :latitude="activeMapRegion().lat"
+          :longitude="activeMapRegion().lon"
+          :latitudeDelta="activeMapRegion().latDelta"
+          :longitudeDelta="activeMapRegion().lonDelta"
         >
           <MapMarker
             :for="m in markers()"
