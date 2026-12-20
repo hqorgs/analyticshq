@@ -1206,6 +1206,154 @@ export function formatVitalValue(metric: string, value: number | null): string {
   return `${Math.round(value)}ms`
 }
 
+export interface VitalMetadata {
+  metric: string
+  fullName: string
+  description: string
+  goodLabel: string
+  poorLabel: string
+  goodZonePct: number
+  warnZonePct: number
+  poorZonePct: number
+  markerPct: number | null
+}
+
+const VITAL_SPECS: Record<string, { fullName: string, description: string, good: number, poor: number, cap: number, goodLabel: string, poorLabel: string }> = {
+  LCP: {
+    fullName: 'Largest Contentful Paint',
+    description: 'Loading speed of the primary viewport element',
+    good: 2500,
+    poor: 4000,
+    cap: 5500,
+    goodLabel: '<= 2.5s',
+    poorLabel: '> 4.0s',
+  },
+  INP: {
+    fullName: 'Interaction to Next Paint',
+    description: 'Responsiveness to user clicks, taps, and keys',
+    good: 200,
+    poor: 500,
+    cap: 750,
+    goodLabel: '<= 200ms',
+    poorLabel: '> 500ms',
+  },
+  CLS: {
+    fullName: 'Cumulative Layout Shift',
+    description: 'Visual stability while the page renders',
+    good: 0.1,
+    poor: 0.25,
+    cap: 0.4,
+    goodLabel: '<= 0.10',
+    poorLabel: '> 0.25',
+  },
+  FCP: {
+    fullName: 'First Contentful Paint',
+    description: 'Time until the first text or image paints',
+    good: 1800,
+    poor: 3000,
+    cap: 4500,
+    goodLabel: '<= 1.8s',
+    poorLabel: '> 3.0s',
+  },
+  TTFB: {
+    fullName: 'Time to First Byte',
+    description: 'Server and network latency to the first byte',
+    good: 800,
+    poor: 1800,
+    cap: 2800,
+    goodLabel: '<= 800ms',
+    poorLabel: '> 1.8s',
+  },
+}
+
+export function vitalMeta(metric: string, value: number | null): VitalMetadata {
+  const key = String(metric || '').toUpperCase()
+  const spec = VITAL_SPECS[key]
+  if (!spec) {
+    return {
+      metric: key || metric,
+      fullName: key || metric,
+      description: 'Real-user 75th percentile performance sample',
+      goodLabel: 'Good',
+      poorLabel: 'Poor',
+      goodZonePct: 45,
+      warnZonePct: 30,
+      poorZonePct: 25,
+      markerPct: value == null ? null : 50,
+    }
+  }
+  const goodZonePct = Math.round((spec.good / spec.cap) * 100)
+  const warnZonePct = Math.round(((spec.poor - spec.good) / spec.cap) * 100)
+  const poorZonePct = Math.max(10, 100 - goodZonePct - warnZonePct)
+  const markerPct = value == null
+    ? null
+    : Math.max(2, Math.min(98, Math.round((Math.max(0, value) / spec.cap) * 100)))
+  return {
+    metric: key,
+    fullName: spec.fullName,
+    description: spec.description,
+    goodLabel: spec.goodLabel,
+    poorLabel: spec.poorLabel,
+    goodZonePct,
+    warnZonePct,
+    poorZonePct,
+    markerPct,
+  }
+}
+
+export function browserSymbol(browser: string): string {
+  const b = String(browser || '').toLowerCase()
+  if (b.includes('safari')) return 'safari.fill'
+  if (b.includes('chrome') || b.includes('chromium') || b.includes('brave') || b.includes('arc') || b.includes('edge')) return 'globe'
+  if (b.includes('firefox')) return 'flame.fill'
+  return 'network'
+}
+
+export function osSymbol(os: string): string {
+  const o = String(os || '').toLowerCase()
+  if (o.includes('mac') || o.includes('os x')) return 'laptopcomputer'
+  if (o.includes('ios') || o.includes('iphone')) return 'iphone'
+  if (o.includes('ipad')) return 'ipad'
+  if (o.includes('android')) return 'smartphone'
+  if (o.includes('win')) return 'pc'
+  if (o.includes('linux') || o.includes('ubuntu')) return 'terminal.fill'
+  return 'cpu'
+}
+
+export function formatQuotaLabel(label: string): string {
+  const raw = String(label || '').trim()
+  if (!raw)
+    return 'Usage'
+  return `${raw.charAt(0).toUpperCase()}${raw.slice(1)}`
+}
+
+export function buildPairingDeepLink(p: AnalyticsProfile): string {
+  const params = new URLSearchParams()
+  params.set('url', p.url)
+  params.set('site', p.siteId)
+  if (p.readKey)
+    params.set('key', p.readKey)
+  if (p.name)
+    params.set('name', p.name)
+  return `analyticshq://connect?${params.toString()}`
+}
+
+export function buildShareSummaryText(p: AnalyticsProfile, range: AnalyticsRange, summary: AnalyticsSummary): string {
+  const topPage = summary.topPages[0]
+  const topCountry = summary.countries[0]
+  const lines = [
+    `${p.name} (${range}) - AnalyticsHQ`,
+    `${formatCountWithUnit(summary.pageviews, 'pageview')} · ${formatCountWithUnit(summary.visitors, 'visitor')} · ${formatCountWithUnit(summary.sessions, 'session')}`,
+    `Bounce rate: ${Math.round(summary.bounceRate)}% · Avg duration: ${formatDuration(summary.avgDurationSeconds)} · ${formatCount(summary.realtimeVisitors)} online`,
+  ]
+  if (topPage)
+    lines.push(`Top page: ${topPage.path} (${formatCountWithUnit(topPage.pageviews, 'view')})`)
+  if (topCountry)
+    lines.push(`Top country: ${friendlyCountryName(topCountry.code, topCountry.name)} (${formatCountWithUnit(topCountry.count, 'pageview')})`)
+  lines.push(`${p.url}/dashboard?site=${encodeURIComponent(p.siteId)}`)
+  return lines.join('\n')
+}
+
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
 const SHORT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
 
@@ -1348,6 +1496,7 @@ export interface ChartDataPoint {
   fullLabel: string
   pageviews: number
   visitors: number
+  sharePct: number
   x: number
   yViews: number
   yVisitors: number
@@ -1355,9 +1504,13 @@ export interface ChartDataPoint {
 
 export interface TimeseriesChartModel {
   areaPath: string
+  visitorsAreaPath: string
   viewsLine: string
   visitorsLine: string
   maxValue: number
+  totalPageviews: number
+  avgPageviews: number
+  avgY: number
   plotLeft: number
   plotRight: number
   plotTop: number
@@ -1385,9 +1538,13 @@ export function buildTimeseriesChart(
   if (series.length === 0) {
     return {
       areaPath: '',
+      visitorsAreaPath: '',
       viewsLine: '',
       visitorsLine: '',
       maxValue: 0,
+      totalPageviews: 0,
+      avgPageviews: 0,
+      avgY: plotBottom,
       plotLeft,
       plotRight,
       plotTop,
@@ -1401,6 +1558,8 @@ export function buildTimeseriesChart(
 
   const rawMax = Math.max(1, ...series.map(p => Math.max(p.pageviews, p.visitors)))
   const { max: maxVal, ticks: yValues } = niceAxisCeiling(rawMax)
+  const totalPageviews = series.reduce((sum, p) => sum + p.pageviews, 0)
+  const avgPageviews = series.length > 0 ? Math.round((totalPageviews / series.length) * 10) / 10 : 0
   const stepX = series.length > 1 ? plotW / (series.length - 1) : 0
   const xFor = (i: number): number => series.length === 1 ? +(plotLeft + plotW / 2).toFixed(1) : +(plotLeft + i * stepX).toFixed(1)
   const yFor = (v: number): number => +(plotTop + (1 - Math.max(0, v) / maxVal) * plotH).toFixed(1)
@@ -1412,6 +1571,7 @@ export function buildTimeseriesChart(
     fullLabel: formatBucketLabel(p.bucket, range, true),
     pageviews: p.pageviews,
     visitors: p.visitors,
+    sharePct: totalPageviews > 0 ? Math.round((p.pageviews / totalPageviews) * 1000) / 10 : 0,
     x: xFor(i),
     yViews: yFor(p.pageviews),
     yVisitors: yFor(p.visitors),
@@ -1424,6 +1584,9 @@ export function buildTimeseriesChart(
   const areaPath = points.length === 1
     ? `M${plotLeft} ${plotBottom} L${points[0].x} ${points[0].yViews} L${plotRight} ${plotBottom} Z`
     : `${viewsLine} L${points[points.length - 1].x} ${plotBottom} L${points[0].x} ${plotBottom} Z`
+  const visitorsAreaPath = points.length === 1
+    ? `M${plotLeft} ${plotBottom} L${points[0].x} ${points[0].yVisitors} L${plotRight} ${plotBottom} Z`
+    : `${visitorsLine} L${points[points.length - 1].x} ${plotBottom} L${points[0].x} ${plotBottom} Z`
 
   const yTicks = yValues.map(val => ({
     value: val,
@@ -1459,9 +1622,13 @@ export function buildTimeseriesChart(
 
   return {
     areaPath,
+    visitorsAreaPath,
     viewsLine,
     visitorsLine,
     maxValue: maxVal,
+    totalPageviews,
+    avgPageviews,
+    avgY: yFor(avgPageviews),
     plotLeft,
     plotRight,
     plotTop,

@@ -115,6 +115,8 @@ export interface CraftBridgeHandle {
     }
     exportFile?: (options: { filename: string, content: string, mimeType?: string }) => Promise<boolean | void>
     contextMenu?: (items: NativeMenuItem[]) => Promise<string | null> | void
+    qrCode?: (text: string) => Promise<string | null>
+    setBadge?: (count: number) => Promise<boolean | void>
   }
   navigation?: {
     onAppear?: (handler: () => void) => (() => void) | void
@@ -792,4 +794,28 @@ export async function relaunchDesktopForUpdate(): Promise<void> {
       await updater.relaunch()
   }
   catch {}
+}
+
+export function setNativeDockBadge(count: number): void {
+  try {
+    const setBadge = craftHandle()?.desktop?.setBadge
+    if (typeof setBadge === 'function')
+      void setBadge(Math.max(0, Math.round(count || 0)))
+  }
+  catch {}
+}
+
+export async function generateNativeQrCode(text: string): Promise<string | null> {
+  const payload = String(text ?? '').trim()
+  if (!payload)
+    return null
+  try {
+    const qr = craftHandle()?.desktop?.qrCode
+    if (typeof qr === 'function') {
+      const dataUrl = await qr(payload)
+      return typeof dataUrl === 'string' && dataUrl.startsWith('data:image/') ? dataUrl : null
+    }
+  }
+  catch {}
+  return null
 }

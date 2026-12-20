@@ -1,20 +1,28 @@
 import { describe, expect, it } from 'bun:test'
 import {
   abbreviateLocalPath,
+  browserSymbol,
+  buildPairingDeepLink,
+  buildShareSummaryText,
   buildTimeseriesChart,
   deviceSymbol,
+  emptyAnalyticsSummary,
   fetchAnalyticsDashboard,
   formatCount,
   formatCountWithUnit,
+  formatQuotaLabel,
   friendlyCountryName,
   groupCountriesByRegion,
   maskAnalyticsKey,
   nearestBucketIndex,
   normalizeAnalyticsHost,
+  osSymbol,
+  parseDeepLinkOrQr,
   pluralize,
   rateVital,
   siteIdentityColor,
   verifyAndSaveKey,
+  vitalMeta,
 } from '../../resources/native/analytics-client'
 
 describe('AnalyticsHQ native client', () => {
@@ -60,7 +68,46 @@ describe('AnalyticsHQ native client', () => {
     expect(chart.peakPoint?.index).toBe(1)
     expect(chart.viewsLine.startsWith('M')).toBe(true)
     expect(chart.areaPath.endsWith('Z')).toBe(true)
+    expect(chart.visitorsAreaPath.endsWith('Z')).toBe(true)
+    expect(chart.totalPageviews).toBe(2)
+    expect(chart.avgPageviews).toBe(0.5)
+    expect(chart.points[1]?.sharePct).toBe(50)
     expect(nearestBucketIndex(chart.points, chart.points[2].x)).toBe(2)
+  })
+
+  it('builds Core Web Vitals metadata, browser/OS symbols, pairing links, and share summaries', () => {
+    const lcp = vitalMeta('LCP', 2200)
+    expect(lcp.fullName).toBe('Largest Contentful Paint')
+    expect(lcp.goodLabel).toBe('<= 2.5s')
+    expect(lcp.markerPct).toBeGreaterThan(0)
+    expect(lcp.markerPct).toBeLessThan(lcp.goodZonePct)
+    expect(browserSymbol('Safari')).toBe('safari.fill')
+    expect(osSymbol('macOS')).toBe('laptopcomputer')
+    expect(formatQuotaLabel('pageviews')).toBe('Pageviews')
+
+    const profile = {
+      id: 'test-site',
+      name: 'Soulence Law',
+      url: 'https://analyticshq.org',
+      siteId: 'soulence',
+      readKey: 'ahq_read_abc123456',
+      createdAt: '2026-12-20T00:00:00.000Z',
+    }
+    const link = buildPairingDeepLink(profile)
+    const parsed = parseDeepLinkOrQr(link)
+    expect(parsed?.kind).toBe('connect')
+    if (parsed?.kind === 'connect') {
+      expect(parsed.siteId).toBe('soulence')
+      expect(parsed.readKey).toBe('ahq_read_abc123456')
+      expect(parsed.name).toBe('Soulence Law')
+    }
+    const shareText = buildShareSummaryText(profile, '24h', {
+      ...emptyAnalyticsSummary(),
+      pageviews: 1,
+      visitors: 1,
+      sessions: 1,
+    })
+    expect(shareText).toContain('1 pageview · 1 visitor · 1 session')
   })
 
   it('groups countries into regional audience summaries', () => {
