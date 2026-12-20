@@ -117,6 +117,8 @@ const keyHint = state<string>('')
 const profiles = state<ProfileSummary[]>([])
 const activeProfileId = state<string>('')
 const switcherOpen = state<boolean>(false)
+const cmdPressed = state<boolean>(false)
+const switchingSite = state<boolean>(false)
 const hoveredPoint = state<ChartPoint | null>(null)
 const toastText = state<string>('')
 const updateStatus = state<UpdateState>({ state: 'idle', currentVersion: '1.0.0', selfUpdating: true })
@@ -260,13 +262,19 @@ async function copyWithToast(value: string, label: string): Promise<void> {
 
 async function switchProfile(id: string): Promise<void> {
   switcherOpen.set(false)
+  const target = profiles().find(p => p.id === id)
+  switchingSite.set(true)
   const res = await fetch('/__desktop/profiles/select', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ id }),
   })
-  if (res.ok)
+  if (res.ok) {
     await fetchOverview()
+    if (target?.name)
+      showToast(`Switched to ${target.name}`)
+  }
+  switchingSite.set(false)
 }
 
 async function consumeIntent(): Promise<void> {
@@ -566,7 +574,16 @@ useEventListener('keydown', (event: KeyboardEvent) => {
   }
 })
 
-useEventListener('focus', () => { void consumeIntent() })
+useEventListener('keydown', (event: KeyboardEvent) => {
+  if (event.key === 'Meta' || event.metaKey)
+    cmdPressed.set(true)
+})
+useEventListener('keyup', (event: KeyboardEvent) => {
+  if (event.key === 'Meta' || !event.metaKey)
+    cmdPressed.set(false)
+})
+useEventListener('blur', () => { cmdPressed.set(false) })
+useEventListener('focus', () => { cmdPressed.set(false); void consumeIntent() })
 
 let refreshTick = 0
 useInterval(() => {
@@ -714,7 +731,7 @@ onDestroy(() => {
                 <span class="inline-block h-3.5 w-3.5 i-hugeicons-settings-01" aria-hidden="true"></span>
                 <span>Settings...</span>
               </span>
-              <span class="text-[10px] hq-fg-3 mono-num">{{ MOD }},</span>
+              <span class="text-[10px] duration-150 transition-opacity hq-fg-3 mono-num" :class="cmdPressed() ? 'opacity-100' : 'opacity-0'">{{ MOD }},</span>
             </button>
             <div class="relative">
               <button type="button" class="p-2.5 space-y-1 w-full text-[11px] text-left rounded-lg hover:border-[var(--line-strong)] transition-colors hq-surface" @click="switcherOpen.set(!switcherOpen())">
@@ -746,7 +763,7 @@ onDestroy(() => {
           </div>
         </aside>
 
-        <main class="overflow-y-auto flex-1 p-6 space-y-6 min-w-0">
+        <main class="overflow-y-auto flex-1 p-6 space-y-6 min-w-0 duration-200 transition-opacity" :class="switchingSite() ? 'opacity-30' : 'opacity-100'">
           @if(errorMessage())
             <div class="flex gap-3 items-center justify-between p-3.5 text-xs rounded-xl ahq-pill-danger" role="alert">
               <span>{{ errorMessage() }}</span>
@@ -835,7 +852,7 @@ onDestroy(() => {
                 <div>
                   <h2 class="font-semibold text-sm">Traffic Trend</h2>
                   @if(hoveredPoint())
-                    <p class="mt-0.5 text-[11px] hq-accent-text mono-num">{{ hoveredPoint()!.bucket }} · {{ formatNum(hoveredPoint()!.pageviews) }} pageviews · {{ formatNum(hoveredPoint()!.visitors) }} visitors</p>
+                    <p class="mt-0.5 text-[11px] hq-accent-text mono-num">{{ hoveredPoint()!.bucket }} · {{ formatNum(hoveredPoint()!.pageviews) }} {{ hoveredPoint()!.pageviews === 1 ? 'pageview' : 'pageviews' }} · {{ formatNum(hoveredPoint()!.visitors) }} {{ hoveredPoint()!.visitors === 1 ? 'visitor' : 'visitors' }}</p>
                   @else
                     <p class="text-[11px] hq-fg-3">Pageviews & visitors over {{ rangeKey() }} (peak {{ formatNum(peakSeries()) }} per bucket).</p>
                   @endif
@@ -981,7 +998,7 @@ onDestroy(() => {
               <div class="flex gap-3 items-center justify-between">
                 <div>
                   <h2 class="font-semibold text-sm">Global Audience Choropleth</h2>
-                  <p class="text-[11px] hq-fg-3">{{ (summary().countries || []).length }} countries in {{ rangeKey() }} · Powered by offline ts-maps</p>
+                  <p class="text-[11px] hq-fg-3">{{ (summary().countries || []).length }} {{ (summary().countries || []).length === 1 ? 'country' : 'countries' }} in {{ rangeKey() }} · Powered by offline ts-maps</p>
                 </div>
                 <div class="flex gap-1 items-center">
                   <button type="button" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" data-map-region="world">World</button>
@@ -1089,7 +1106,7 @@ onDestroy(() => {
                         </span>
                       </div>
                       <div class="font-semibold text-3xl tracking-tight mono-num">{{ formatVitalValue(vital.metric, vital.value) }}</div>
-                      <div class="text-[11px] hq-fg-3 mono-num">{{ formatNum(vital.samples) }} field samples</div>
+                      <div class="text-[11px] hq-fg-3 mono-num">{{ formatNum(vital.samples) }} field {{ vital.samples === 1 ? 'sample' : 'samples' }}</div>
                     </article>
                   @endforeach
                 </div>

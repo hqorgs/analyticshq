@@ -1877,11 +1877,11 @@ async function importFromGa() {
   gaProgress.set('')
   gaWarnings.set(warnings)
   if (failure) {
-    gaResult.set(`${failure}${pageViews ? ` ${pageViews.toLocaleString()} page views were imported before it stopped.` : ''}`)
+    gaResult.set(`${failure}${pageViews ? ` ${pageViews.toLocaleString()} ${pageViews === 1 ? 'page view was' : 'page views were'} imported before it stopped.` : ''}`)
     return
   }
   gaResult.set(pageViews
-    ? `Imported ${pageViews.toLocaleString()} page views and ${sessions.toLocaleString()} sessions. Reload to see them.`
+    ? `Imported ${pageViews.toLocaleString()} ${pageViews === 1 ? 'page view' : 'page views'} and ${sessions.toLocaleString()} ${sessions === 1 ? 'session' : 'sessions'}. Reload to see them.`
     : 'Google returned no data for that property and period.')
 }
 
@@ -2306,10 +2306,13 @@ async function checkFathomExport(): Promise<void> {
       // sent it: they chose one file, and this is where they find out that the
       // country and browser breakdowns were inside it.
       const read = (p.read ?? []).join(', ')
+      const pathCount = Number(p.paths ?? 0)
+      const visitorCount = Number(p.visitors ?? 0)
+      const viewCount = Number(p.pageViews ?? 0)
       fathomPreview.set(
         `${read ? `Read ${read}. ` : ''}`
-        + `Found ${Number(p.paths ?? 0).toLocaleString()} pages, ${Number(p.visitors ?? 0).toLocaleString()} visitors and `
-        + `${Number(p.pageViews ?? 0).toLocaleString()} page views, covering ${data.range?.from} to ${data.range?.to}. `
+        + `Found ${pathCount.toLocaleString()} ${pathCount === 1 ? 'page' : 'pages'}, ${visitorCount.toLocaleString()} ${visitorCount === 1 ? 'visitor' : 'visitors'} and `
+        + `${viewCount.toLocaleString()} ${viewCount === 1 ? 'page view' : 'page views'}, covering ${data.range?.from} to ${data.range?.to}. `
         + `Nothing has been imported yet.${prior}`,
       )
       fathomWarnings.set(data.warnings ?? [])
@@ -2396,7 +2399,7 @@ async function importFromFathom(): Promise<void> {
   fathomWarnings.set(warnings)
 
   if (failure) {
-    fathomResult.set(`${failure}${pageViews ? ` ${pageViews.toLocaleString()} page views were imported before it stopped.` : ''}`)
+    fathomResult.set(`${failure}${pageViews ? ` ${pageViews.toLocaleString()} ${pageViews === 1 ? 'page view was' : 'page views were'} imported before it stopped.` : ''}`)
     return
   }
 
@@ -2407,7 +2410,7 @@ async function importFromFathom(): Promise<void> {
   if (input)
     input.value = ''
   fathomResult.set(pageViews
-    ? `Imported ${pageViews.toLocaleString()} page views and ${sessions.toLocaleString()} visits. Reload to see them.`
+    ? `Imported ${pageViews.toLocaleString()} ${pageViews === 1 ? 'page view' : 'page views'} and ${sessions.toLocaleString()} ${sessions === 1 ? 'visit' : 'visits'}. Reload to see them.`
     : 'That export held no traffic to import.')
 }
 
@@ -2990,9 +2993,9 @@ onMount(() => {
         <div>
           <h2 class="font-semibold text-text-3 text-xs tracking-wider uppercase">Traffic over time</h2>
           <p class="chart-sum">
-            <b class="mono">{{ kpis.views.toLocaleString() }}</b> views
+            <b class="mono">{{ kpis.views.toLocaleString() }}</b> {{ kpis.views === 1 ? 'view' : 'views' }}
             <span class="chart-dot" aria-hidden="true">·</span>
-            <b class="mono">{{ kpis.visitors.toLocaleString() }}</b> visitors
+            <b class="mono">{{ kpis.visitors.toLocaleString() }}</b> {{ kpis.visitors === 1 ? 'visitor' : 'visitors' }}
             @if (hourly)
               <span class="chart-dot" aria-hidden="true">·</span>
               <span class="text-text-3">{{ tzLabel }}</span>
@@ -3012,7 +3015,7 @@ onMount(() => {
           @foreach (chart.yAxis as t)
             <div class="ga-grid" style="top: {{ t.topPct }}%" aria-hidden="true"><span class="ga-ylab mono">{{ t.label }}</span></div>
           @endforeach
-          <svg class="block overflow-visible h-full w-full" role="img" aria-label="Traffic over time from {{ chart.firstLabel }} to {{ chart.lastLabel }}: {{ kpis.views.toLocaleString() }} page views, {{ kpis.visitors.toLocaleString() }} unique visitors. Per-bucket figures are in the CSV export." viewBox="0 0 {{ chart.w }} {{ chart.h }}" preserveAspectRatio="none">
+          <svg class="block overflow-visible h-full w-full" role="img" aria-label="Traffic over time from {{ chart.firstLabel }} to {{ chart.lastLabel }}: {{ kpis.views.toLocaleString() }} {{ kpis.views === 1 ? 'page view' : 'page views' }}, {{ kpis.visitors.toLocaleString() }} {{ kpis.visitors === 1 ? 'unique visitor' : 'unique visitors' }}. Per-bucket figures are in the CSV export." viewBox="0 0 {{ chart.w }} {{ chart.h }}" preserveAspectRatio="none">
             <defs>
               <linearGradient id="ga-fill" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.22"/>
@@ -3110,7 +3113,7 @@ onMount(() => {
             </div>
             @if (vital.value !== null)
               <div class="mt-1 font-semibold tabular-nums text-lg mono">{{ formatVital(vital.metric, vital.value) }}</div>
-              <div class="text-text-3 text-xs mono">{{ Number(vital.samples).toLocaleString() }} samples</div>
+              <div class="text-text-3 text-xs mono">{{ Number(vital.samples).toLocaleString() }} {{ Number(vital.samples) === 1 ? 'sample' : 'samples' }}</div>
             @elseif (vital.suppressed)
               {{-- Withheld, not missing. A p75 over fewer than k visitors is that
                   visitor's phone rather than a statistic (#40's reasoning). --}}
