@@ -17,7 +17,7 @@ import {
   updateAnalyticsDiscoverySettings,
   verifyAndSaveKey,
 } from '../analytics-client'
-import type { DesktopUpdateStatus } from '../desktop-sync'
+import type { DesktopUpdateStatus, NativeAppearanceMode } from '../desktop-sync'
 import {
   checkDesktopUpdate,
   copyToClipboard,
@@ -27,6 +27,7 @@ import {
   getInitialWindowParam,
   getLaunchAtLogin,
   getMenuBarEnabled,
+  getNativeAppearance,
   getRefreshIntervalSec,
   hasSecureStorage,
   installDesktopUpdate,
@@ -36,9 +37,16 @@ import {
   relaunchDesktopForUpdate,
   setLaunchAtLogin,
   setMenuBarEnabled,
+  setNativeAppearance,
   setRefreshIntervalSec,
   sourceLabel,
 } from '../desktop-sync'
+
+const APPEARANCE_ITEMS = [
+  { label: 'System', value: 'system' },
+  { label: 'Light', value: 'light' },
+  { label: 'Dark', value: 'dark' },
+]
 
 const REFRESH_INTERVAL_ITEMS = [
   { label: 'Off', value: '0' },
@@ -66,6 +74,7 @@ const statusNotice = state('')
 const confirmRemoveId = state('')
 
 const newRootInput = state('')
+const appearanceMode = state<NativeAppearanceMode>('system')
 const refreshIntervalSec = state(getRefreshIntervalSec())
 const launchAtLogin = state(false)
 const menuBarEnabled = state(getMenuBarEnabled())
@@ -299,6 +308,15 @@ function toggleMenuBar(nextVal: boolean): void {
   setMenuBarEnabled(nextVal)
 }
 
+async function handleAppearanceChange(ev: unknown): Promise<void> {
+  const next = readEventText(ev)
+  if (next === 'system' || next === 'light' || next === 'dark') {
+    appearanceMode.set(next)
+    const applied = await setNativeAppearance(next)
+    appearanceMode.set(applied)
+  }
+}
+
 async function checkForUpdates(): Promise<void> {
   const next = await checkDesktopUpdate()
   updateStatus.set(next)
@@ -350,6 +368,7 @@ async function beginBrowserSignIn(): Promise<void> {
 
 onMount(() => {
   void refreshDiscovery(false)
+  void getNativeAppearance().then(val => appearanceMode.set(val))
   void getLaunchAtLogin().then(val => launchAtLogin.set(val))
   void getDesktopUpdateStatus().then(val => updateStatus.set(val))
   const stopUpdates = onDesktopUpdateChange(next => updateStatus.set(next))
@@ -589,8 +608,17 @@ onMount(() => {
     </SettingsGroup>
   </SettingsPane>
 
-  <SettingsPane id="general" title="General" keywords="refresh interval login startup menubar version">
-    <SettingsGroup header="Menu Bar & Startup">
+  <SettingsPane id="general" title="General" keywords="appearance theme dark light refresh interval login startup menubar version">
+    <SettingsGroup header="Appearance & Menu Bar">
+      <SettingsRow label="Appearance" description="Follow macOS appearance or force Light or Dark Mode across AnalyticsHQ." setting="appearance-mode" keywords="appearance theme dark light system">
+        <NativeSegmentedControl
+          :items="APPEARANCE_ITEMS"
+          :value="appearanceMode()"
+          controlSize="small"
+          accessibilityLabel="App appearance"
+          @change="handleAppearanceChange($event)"
+        />
+      </SettingsRow>
       <SettingsRow label="Show live visitors in Menu Bar" description="Display the live visitor count and quick-glance popover in your macOS menu bar." setting="menubar-item" keywords="menubar status item live">
         <Switch variant="mac" :checked="menuBarEnabled()" @change="toggleMenuBar($event)" />
       </SettingsRow>
@@ -632,6 +660,15 @@ onMount(() => {
       </SettingsRow>
       <SettingsRow label="Peek shortcut badges" description="Hold the Command key to reveal sidebar and toolbar keyboard shortcuts." setting="shortcut-peek" keywords="keyboard shortcut command hold peek">
         <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'Hold ⌘'" />
+      </SettingsRow>
+      <SettingsRow label="Find / filter current view" description="Focus the search box in Pages, Audience & Geo, or open the site switcher." setting="shortcut-find" keywords="keyboard shortcut find filter search">
+        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘F'" />
+      </SettingsRow>
+      <SettingsRow label="Switch time range" description="Jump directly to 24h, 7d, 30d, or 90d telemetry windows." setting="shortcut-range" keywords="keyboard shortcut time range 24h 7d 30d 90d">
+        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⇧⌘1 - ⇧⌘4'" />
+      </SettingsRow>
+      <SettingsRow label="Copy Markdown report" description="Copy a formatted Markdown traffic report for Slack, Linear, or Notion." setting="shortcut-markdown" keywords="keyboard shortcut markdown report copy">
+        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⇧⌘M'" />
       </SettingsRow>
       <SettingsRow label="Refresh live telemetry" description="Fetch the latest pageviews, referrers, and live visitor metrics." setting="shortcut-refresh" keywords="keyboard shortcut reload refresh">
         <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘R'" />

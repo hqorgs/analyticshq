@@ -2,6 +2,7 @@
 import type { AnalyticsProfile, AnalyticsRange, AnalyticsSummary } from '../analytics-client'
 import {
   activeProfile,
+  buildMarkdownReport,
   buildTimeseriesChart,
   DEFAULT_ANALYTICS_URL,
   emptyAnalyticsSummary,
@@ -9,6 +10,8 @@ import {
   formatCount,
   formatCountWithUnit,
   formatDelta,
+  formatDuration,
+  formatPagesPerSession,
   friendlyCountryName,
   hydrateSecureProfiles,
   loadCachedSnapshot,
@@ -146,10 +149,17 @@ async function openSiteMenu(): Promise<void> {
       checked: item.id === activeId,
     })),
     { separator: true },
+    ...(activeId ? [{ id: 'copy-md', label: 'Copy Markdown Summary', icon: 'doc.text' }] : []),
     { id: 'manage', label: 'Manage Sites...', icon: 'gearshape' },
   ])
   if (!chosen)
     return
+  if (chosen === 'copy-md') {
+    const p = profile()
+    if (p)
+      await copyToClipboard(buildMarkdownReport(p, popoverRange(), summary()))
+    return
+  }
   if (chosen === 'manage') {
     openSettings()
     return
@@ -266,6 +276,12 @@ onMount(() => {
         </View>
         <Text class="font-bold text-[19px]" style="color: label" :text="formatCount(summary().visitors)" />
       </View>
+    </View>
+
+    <View class="flex-row items-center justify-between px-[8px] py-[5px] border rounded-[8px]" style="background-color: controlBackground; border-color: separator">
+      <Text class="text-[10px]" style="color: secondaryLabel" :text="Math.round(summary().bounceRate) + '% bounce'" />
+      <Text class="text-[10px]" style="color: secondaryLabel" :text="formatPagesPerSession(summary().pageviews, summary().sessions) + ' pg/sess'" />
+      <Text class="text-[10px]" style="color: secondaryLabel" :text="formatDuration(summary().avgDurationSeconds) + ' avg'" />
     </View>
 
     <!-- Interactive Hover Sparkline -->
