@@ -10,18 +10,21 @@ import {
   abbreviateLocalPath,
   activeProfile,
   browserSymbol,
+  buildMarkdownReport,
   buildPairingDeepLink,
   buildTimeseriesChart,
   DEFAULT_ANALYTICS_URL,
   deviceSymbol,
   emptyAnalyticsSummary,
   exportSummaryCsv,
+  exportSummaryJson,
   fetchAnalyticsDashboard,
   formatCount,
   formatCountWithUnit,
   formatCurrencyMinor,
   formatDelta,
   formatDuration,
+  formatPagesPerSession,
   formatQuotaLabel,
   formatVitalValue,
   friendlyCountryName,
@@ -51,6 +54,7 @@ import {
 } from '../analytics-client'
 import {
   copyToClipboard,
+  focusNativeControl,
   focusNativeMainWindow,
   generateNativeQrCode,
   getDesktopUpdateStatus,
@@ -227,6 +231,7 @@ const switchToast = state('')
 const contentOpacity = state(1)
 
 const hoveredBucketIndex = state(-1)
+const pinnedBucketIndex = state(-1)
 const chartMetricMode = state<ChartMetricMode>('both')
 const comparePrevious = state(true)
 const selectedCountry = state('')
@@ -288,11 +293,19 @@ const profileDashboardUrl = derived(() => {
 const filteredProfiles = derived(() => {
   const q = projectSearch().trim().toLowerCase()
   const list = profiles()
-  if (!q)
-    return list
-  return list.filter((item) => {
-    const hay = `${item.name} ${item.siteId} ${item.url} ${sourceLabel(item.source)}`.toLowerCase()
-    return hay.includes(q)
+  const activeRange = range()
+  const filtered = !q
+    ? list
+    : list.filter((item) => {
+        const hay = `${item.name} ${item.siteId} ${item.url} ${sourceLabel(item.source)}`.toLowerCase()
+        return hay.includes(q)
+      })
+  return filtered.map((item) => {
+    const cached = loadCachedSnapshot(item.id, activeRange)
+    return {
+      ...item,
+      cachedViews: cached ? formatCount(cached.summary.pageviews) : '',
+    }
   })
 })
 
@@ -305,8 +318,15 @@ const chartModel = derived(() => buildTimeseriesChart(
   comparePrevious() ? summary().previousSeries : undefined,
 ))
 
+const activeChartBucketIndex = derived(() => {
+  const hovered = hoveredBucketIndex()
+  if (hovered >= 0)
+    return hovered
+  return pinnedBucketIndex()
+})
+
 const hoveredChartPoint = derived(() => {
-  const idx = hoveredBucketIndex()
+  const idx = activeChartBucketIndex()
   const pts = chartModel().points
   if (idx < 0 || idx >= pts.length)
     return null
@@ -825,6 +845,20 @@ function handleChartHover(ev: unknown): void {
     handleChartMove(ev)
 }
 
+function handleChartClick(ev: unknown): void {
+  const p = readPointerPayload(ev)
+  const pts = chartModel().points
+  if (pts.length === 0)
+    return
+  const vx = typeof p.viewBoxX === 'number'
+    ? p.viewBoxX
+    : (typeof p.ratioX === 'number' ? p.ratioX * 880 : -1)
+  if (vx < 0)
+    return
+  const idx = nearestBucketIndex(pts, vx)
+  pinnedBucketIndex.set(pinnedBucketIndex() === idx ? -1 : idx)
+}
+
 function handleMapMove(ev: unknown): void {
   const p = readPointerPayload(ev)
   const next = typeof p.shapeId === 'string' ? p.shapeId.toUpperCase() : ''
@@ -988,6 +1022,43 @@ async function copyEventSnippetAction(): Promise<void> {
   }
 }
 
+async function copyMarkdownReportAction(): Promise<void> {
+  const current = profile()
+  if (!current)
+    return
+  const md = buildMarkdownReport(current, range(), summary())
+  if (await copyToClipboard(md)) {
+    noticeBanner.set(`Copied ${current.name} (${range()}) Markdown report.`)
+    noticeReset.start()
+  }
+}
+
+async function exportJsonAction(): Promise<void> {
+  const current = profile()
+  if (!current)
+    return
+  const ok = await exportSummaryJson(current, range(), summary())
+  if (ok) {
+    noticeBanner.set(`Exported ${current.siteId} (${range()}) JSON.`)
+    noticeReset.start()
+  }
+}
+
+function focusActiveSearch(): void {
+  const sec = activeSection()
+  if (sec === 'pages') {
+    focusNativeControl('pages-search-field')
+    return
+  }
+  if (sec === 'audience') {
+    focusNativeControl('country-search-field')
+    return
+  }
+  if (!switcherOpen())
+    toggleSwitcher()
+  focusNativeControl('project-switcher-input')
+}
+
 async function openPageContextMenu(path: string): Promise<void> {
   const current = profile()
   const chosen = await showNativeContextMenu([
@@ -1072,9 +1143,12 @@ function syncNativeMenus(): void {
         { id: 'nav-audience', label: 'Audience & Geo', shortcut: 'cmd+4', icon: 'globe.americas.fill', checked: activeSection() === 'audience' },
         { id: 'nav-vitals', label: 'Web Vitals', shortcut: 'cmd+5', icon: 'gauge.with.dots.needle.67percent', checked: activeSection() === 'vitals' },
         { separator: true },
+        { id: 'find', label: 'Find / Filter...', shortcut: 'cmd+f', icon: 'magnifyingglass' },
         { id: 'refresh', label: 'Refresh Data', shortcut: 'cmd+r', icon: 'arrow.clockwise' },
+        { id: 'copy-markdown', label: 'Copy Markdown Report', shortcut: 'cmd+shift+m', icon: 'doc.text' },
         { id: 'copy-script', label: 'Copy Tracking Snippet', shortcut: 'cmd+shift+c', icon: 'doc.on.clipboard' },
         { id: 'export-csv', label: 'Export CSV...', shortcut: 'cmd+e', icon: 'square.and.arrow.up' },
+        { id: 'export-json', label: 'Export JSON...', shortcut: 'cmd+shift+e', icon: 'curlybraces' },
         { id: 'open-web', label: 'Open Web Dashboard', shortcut: 'cmd+shift+o', icon: 'safari' },
       ],
     },
@@ -1098,10 +1172,10 @@ function syncNativeMenus(): void {
     {
       label: 'Range',
       items: [
-        { id: 'range:24h', label: 'Last 24 Hours', checked: activeRange === '24h' },
-        { id: 'range:7d', label: 'Last 7 Days', checked: activeRange === '7d' },
-        { id: 'range:30d', label: 'Last 30 Days', checked: activeRange === '30d' },
-        { id: 'range:90d', label: 'Last 90 Days', checked: activeRange === '90d' },
+        { id: 'range:24h', label: 'Last 24 Hours', shortcut: 'cmd+shift+1', checked: activeRange === '24h' },
+        { id: 'range:7d', label: 'Last 7 Days', shortcut: 'cmd+shift+2', checked: activeRange === '7d' },
+        { id: 'range:30d', label: 'Last 30 Days', shortcut: 'cmd+shift+3', checked: activeRange === '30d' },
+        { id: 'range:90d', label: 'Last 90 Days', shortcut: 'cmd+shift+4', checked: activeRange === '90d' },
       ],
     },
   ])
@@ -1216,6 +1290,7 @@ function switchRange(next: AnalyticsRange): void {
   if (range() === next)
     return
   hoveredBucketIndex.set(-1)
+  pinnedBucketIndex.set(-1)
   range.set(next)
   setStoredRange(next)
   syncNativeMenus()
@@ -1390,6 +1465,7 @@ function chooseProfile(id: string): void {
   if (picked.id === prevId)
     return
   hoveredBucketIndex.set(-1)
+  pinnedBucketIndex.set(-1)
   selectedCountry.set('')
   hoveredCountry.set('')
   selectedRegion.set('')
@@ -1448,6 +1524,9 @@ onMount(() => {
         switcherOpen.set(false)
         projectSearch.set('')
       }
+      else if (pinnedBucketIndex() >= 0) {
+        pinnedBucketIndex.set(-1)
+      }
       else if (selectedCountry()) {
         selectedCountry.set('')
       }
@@ -1456,13 +1535,16 @@ onMount(() => {
       }
     }
     else if (id === 'settings') openSettings(hasPendingUpdate() ? 'general' : 'workspaces')
+    else if (id === 'find') focusActiveSearch()
     else if (id === 'refresh') void refresh()
     else if (id === 'switcher') toggleSwitcher()
     else if (id === 'site-prev') cycleProfile(-1)
     else if (id === 'site-next') cycleProfile(1)
     else if (id === 'pair-mobile') void openMobileQrModal()
+    else if (id === 'copy-markdown') void copyMarkdownReportAction()
     else if (id === 'copy-script') void copyEmbedScriptAction()
     else if (id === 'export-csv') void exportCsvAction()
+    else if (id === 'export-json') void exportJsonAction()
     else if (id === 'open-web') openExternalUrl(profileDashboardUrl())
     else if (id === 'nav-overview') { switcherOpen.set(false); activeSection.set('overview'); syncNativeMenus() }
     else if (id === 'nav-realtime') { switcherOpen.set(false); activeSection.set('realtime'); syncNativeMenus() }
@@ -1561,8 +1643,9 @@ onMount(() => {
               >
                 <View class="h-[7px] w-[7px] rounded-full" :style="'background-color: ' + siteIdentityColor(item.id || item.name)" />
                 <Text class="flex-1 font-medium text-[12px]" :style="profile()?.id === item.id || idx === switcherFocusIdx() ? 'color: #ffffff' : 'color: #ffffffd6'" :numberOfLines="1" :text="item.name" />
+                <Text :if="item.cachedViews" class="font-semibold text-[10px]" style="color: #7dd3fc" :text="item.cachedViews" />
                 <Icon :if="profile()?.id === item.id" symbol="checkmark" class="h-[10px] w-[10px]" style="color: #5eead4" />
-                <Text :if="profile()?.id !== item.id" class="font-semibold text-[9px]" style="color: #ffffff80" :text="sourceLabel(item.source)" />
+                <Text :if="profile()?.id !== item.id && !item.cachedViews" class="font-semibold text-[9px]" style="color: #ffffff80" :text="sourceLabel(item.source)" />
               </Pressable>
               <View :if="filteredProfiles().length === 0" class="items-center justify-center h-[34px]">
                 <Text class="text-[11px]" style="color: #ffffff99" :text="'No matching sites'" />
@@ -1884,7 +1967,7 @@ onMount(() => {
                 <View class="flex-row items-end justify-between pt-[14px]">
                   <View class="flex-col gap-[2px]">
                     <Text class="font-bold text-[26px]" style="color: #ffffff" :text="formatCount(summary().visitors)" />
-                    <Text class="text-[12px]" style="color: #ffffffb8" :text="formatCountWithUnit(summary().sessions, 'session') + ' · ' + formatCountWithUnit(rankedCountries().length, 'country', 'countries')" />
+                    <Text class="text-[12px]" style="color: #ffffffb8" :text="formatCountWithUnit(summary().sessions, 'session') + ' · ' + formatPagesPerSession(summary().pageviews, summary().sessions) + ' pg/sess'" />
                   </View>
                   <View class="items-center justify-center px-[12px] h-[24px] rounded-full" style="background-color: #ffffff22">
                     <Text class="font-semibold text-[11px] text-center" style="color: #ffffff" :text="'Audience'" />
@@ -1971,13 +2054,17 @@ onMount(() => {
               <View class="flex-row gap-[10px] items-center">
                 <Text class="font-semibold text-[13px]" style="color: #ffffff" :text="'Traffic Trend (' + range() + ')'" />
                 <View :if="hoveredChartPoint()" testID="chart-hover-readout" class="flex-row gap-[8px] items-center px-[10px] h-[22px] border rounded-full" style="background-color: #0b1324b8; border-color: #7dd3fc55">
+                  <Icon :if="pinnedBucketIndex() >= 0 && hoveredBucketIndex() < 0" symbol="pin.fill" class="h-[9px] w-[9px]" style="color: #fbbf24" />
                   <Text class="font-semibold text-[11px]" style="color: #ffffff" :text="hoveredChartPoint()!.fullLabel" />
                   <View class="h-[6px] w-[6px] rounded-full" style="background-color: #7dd3fc" />
                   <Text class="font-semibold text-[11px]" style="color: #7dd3fc" :text="formatCountWithUnit(hoveredChartPoint()!.pageviews, 'pageview')" />
                   <View class="h-[6px] w-[6px] rounded-full" style="background-color: #5eead4" />
                   <Text class="font-semibold text-[11px]" style="color: #5eead4" :text="formatCountWithUnit(hoveredChartPoint()!.visitors, 'visitor')" />
+                  <Pressable :if="pinnedBucketIndex() >= 0" @click="pinnedBucketIndex.set(-1)">
+                    <Icon symbol="xmark.circle.fill" class="h-[11px] w-[11px]" style="color: #ffffff99" />
+                  </Pressable>
                 </View>
-                <Text :if="!hoveredChartPoint() && chartModel().peakPoint" class="text-[11px]" style="color: #ffffff88" :text="'Peak: ' + formatCountWithUnit(chartModel().peakPoint!.pageviews, 'pageview') + ' at ' + chartModel().peakPoint!.fullLabel + ' · Avg ' + chartModel().avgPageviews + '/bucket'" />
+                <Text :if="!hoveredChartPoint() && chartModel().peakPoint" class="text-[11px]" style="color: #ffffff88" :text="'Peak: ' + formatCountWithUnit(chartModel().peakPoint!.pageviews, 'pageview') + ' at ' + chartModel().peakPoint!.fullLabel + ' · Click to pin'" />
               </View>
               <View class="flex-row gap-[8px] items-center">
                 <Pressable
@@ -2007,6 +2094,7 @@ onMount(() => {
                 class="h-[214px] w-full"
                 @pointermove="handleChartMove($event)"
                 @hover-change="handleChartHover($event)"
+                @click="handleChartClick($event)"
               >
                 <!-- Horizontal Gridlines & Y-Axis Labels -->
                 <line
