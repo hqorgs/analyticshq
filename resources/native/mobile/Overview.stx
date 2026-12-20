@@ -11,6 +11,7 @@ import {
   formatCountWithUnit,
   formatDelta,
   formatDuration,
+  formatPagesPerSession,
   formatVitalValue,
   getStoredRange,
   hydrateSecureProfiles,
@@ -59,6 +60,26 @@ const rankedPages = derived(() => {
   const list = summary().topPages
   const max = Math.max(1, list[0]?.pageviews ?? 1)
   return list.slice(0, 8).map(p => ({ ...p, pct: Math.max(6, Math.round((p.pageviews / max) * 100)) }))
+})
+
+const topReferrersPreview = derived(() => {
+  const list = summary().referrers
+  const max = Math.max(1, list[0]?.visitors ?? list[0]?.pageviews ?? 1)
+  return list.slice(0, 4).map((r) => {
+    const metric = r.visitors || r.pageviews
+    return { ...r, metric, pct: Math.max(6, Math.round((metric / max) * 100)) }
+  })
+})
+
+const switcherProfiles = derived(() => {
+  const r = range()
+  return profiles().map((item) => {
+    const cached = loadCachedSnapshot(item.id, r)
+    return {
+      ...item,
+      cachedViews: cached ? formatCountWithUnit(cached.summary.pageviews, 'view') : '',
+    }
+  })
 })
 
 const switchNoticeClear = useTimeout(() => switchNotice.set(''), 2200)
@@ -257,7 +278,7 @@ onMount(() => {
       <View class="flex-col gap-2 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
         <View class="flex-row items-center justify-between">
           <Text class="font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Traffic Trend (' + range() + ')'" />
-          <Text class="text-neutral-400 text-xs" :text="formatCountWithUnit(summary().sessions, 'session')" />
+          <Text class="text-neutral-400 text-xs" :text="formatCountWithUnit(summary().sessions, 'session') + ' · ' + formatPagesPerSession(summary().pageviews, summary().sessions) + ' pg/sess'" />
         </View>
         <View :if="summary().timeseries.length > 0" class="h-[174px] w-full">
           <svg viewBox="0 0 340 174" class="h-[174px] w-full">
@@ -354,16 +375,32 @@ onMount(() => {
           </View>
         </View>
       </View>
+
+      <!-- Top Referrers Preview -->
+      <View :if="topReferrersPreview().length > 0" class="flex-col gap-2">
+        <Text class="px-1 font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Top Sources'" />
+        <View class="overflow-hidden bg-white dark:bg-neutral-900 rounded-2xl">
+          <View :for="ref in topReferrersPreview()" :key="ref.source" class="flex-col gap-1.5 px-4 py-3 border-b border-neutral-100 dark:border-neutral-800">
+            <View class="flex-row gap-2 items-center justify-between">
+              <Text class="flex-1 font-medium text-neutral-900 text-sm dark:text-white" :numberOfLines="1" :text="ref.source" />
+              <Text class="font-bold text-emerald-600 text-xs dark:text-emerald-400" :text="formatCountWithUnit(ref.metric, 'visitor')" />
+            </View>
+            <View class="overflow-hidden h-1.5 bg-stone-100 dark:bg-neutral-800 rounded-full">
+              <View class="h-1.5 bg-emerald-500 rounded-full" :style="'width: ' + ref.pct + '%'" />
+            </View>
+          </View>
+        </View>
+      </View>
     </View>
   </View>
 
-  <!-- Native iOS Sheet Site Switcher -->
+  <!-- Native iOS Sheet Site Switcher with Cached Portfolio Counts -->
   <Modal :visible="switcherOpen()" presentationStyle="pageSheet" :sheetDetents="['medium', 'large']" :grabberVisible="true" @close="switcherOpen.set(false)">
     <View class="flex-1 flex-col gap-3 p-4 bg-stone-100 dark:bg-neutral-950">
-      <Text class="font-bold text-lg text-neutral-900 dark:text-white" :text="'Switch Site'" />
+      <Text class="font-bold text-lg text-neutral-900 dark:text-white" :text="'Switch Site (' + range() + ')'" />
       <View class="overflow-hidden bg-white dark:bg-neutral-900 rounded-2xl">
         <Pressable
-          :for="item in profiles()"
+          :for="item in switcherProfiles()"
           :key="item.id"
           class="flex-row gap-3 items-center justify-between px-4 py-3.5 border-b border-neutral-100 dark:border-neutral-800"
           @click="pickSite(item.id)"
@@ -371,7 +408,7 @@ onMount(() => {
           <View class="h-2.5 w-2.5 rounded-full" :style="'background-color: ' + siteIdentityColor(item.id || item.name)" />
           <View class="flex-1 flex-col pr-3">
             <Text class="font-semibold text-neutral-900 text-sm dark:text-white" :text="item.name" />
-            <Text class="text-neutral-500 text-xs dark:text-neutral-400" :text="item.siteId" />
+            <Text class="text-neutral-500 text-xs dark:text-neutral-400" :text="item.cachedViews ? (item.siteId + ' · ' + item.cachedViews) : item.siteId" />
           </View>
           <Icon :if="profile()?.id === item.id" symbol="checkmark.circle.fill" class="h-5 w-5" style="color: #2563eb" />
         </Pressable>

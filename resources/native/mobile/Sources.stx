@@ -68,6 +68,18 @@ const visibleCountries = derived(() => {
   return rankedCountries().filter(c => c.region === reg)
 })
 
+const rankedSubRegions = derived(() => {
+  const list = summary().regions
+  const max = Math.max(1, list[0]?.count ?? 1)
+  return list.slice(0, 8).map(r => ({ ...r, pct: Math.max(6, Math.round((r.count / max) * 100)) }))
+})
+
+const rankedSubCities = derived(() => {
+  const list = summary().cities
+  const max = Math.max(1, list[0]?.count ?? 1)
+  return list.slice(0, 8).map(c => ({ ...c, pct: Math.max(6, Math.round((c.count / max) * 100)) }))
+})
+
 const selectedDetail = derived(() => {
   const code = selectedCountry()
   if (!code)
@@ -343,6 +355,34 @@ onMount(() => {
           </Pressable>
         </View>
         <Text :if="visibleCountries().length === 0" class="text-neutral-500 text-xs dark:text-neutral-400" :text="selectedRegion() ? ('No countries recorded in ' + selectedRegion() + '.') : 'No country data recorded in this range yet.'" />
+      </View>
+
+      <!-- States / Regions (when Region Geo is enabled) -->
+      <View :if="rankedSubRegions().length > 0" class="flex-col gap-2.5 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
+        <Text class="font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Top Regions & States'" />
+        <View :for="reg in rankedSubRegions()" :key="'msubreg-' + reg.code" class="flex-col gap-1">
+          <View class="flex-row gap-2 items-center justify-between">
+            <Text class="flex-1 font-medium text-neutral-900 text-sm dark:text-white" :text="(reg.flag + ' ' + reg.name).trim()" />
+            <Text class="font-semibold text-neutral-500 text-xs dark:text-neutral-400" :text="formatCount(reg.count)" />
+          </View>
+          <View class="overflow-hidden h-1.5 bg-stone-100 dark:bg-neutral-800 rounded-full">
+            <View class="h-1.5 bg-sky-500 rounded-full" :style="'width: ' + reg.pct + '%'" />
+          </View>
+        </View>
+      </View>
+
+      <!-- Cities (when City Geo is enabled) -->
+      <View :if="rankedSubCities().length > 0" class="flex-col gap-2.5 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
+        <Text class="font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Top Cities'" />
+        <View :for="city in rankedSubCities()" :key="'msubcity-' + city.code" class="flex-col gap-1">
+          <View class="flex-row gap-2 items-center justify-between">
+            <Text class="flex-1 font-medium text-neutral-900 text-sm dark:text-white" :text="(city.flag + ' ' + city.name).trim()" />
+            <Text class="font-semibold text-neutral-500 text-xs dark:text-neutral-400" :text="formatCount(city.count)" />
+          </View>
+          <View class="overflow-hidden h-1.5 bg-stone-100 dark:bg-neutral-800 rounded-full">
+            <View class="h-1.5 bg-emerald-500 rounded-full" :style="'width: ' + city.pct + '%'" />
+          </View>
+        </View>
       </View>
 
       <!-- Acquisition: Referrers / UTM Sources / Campaigns -->

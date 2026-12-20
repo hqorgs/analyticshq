@@ -363,6 +363,37 @@ function formatDeltaBadge(current: number, previous: number | undefined | null):
   return `${diff > 0 ? '+' : ''}${diff}%`
 }
 
+function deltaPillClass(current: number, previous: number | undefined | null, invertPolarity = false): string {
+  if (previous == null || previous <= 0)
+    return 'ahq-pill-ok'
+  const diff = current - previous
+  if (diff === 0)
+    return 'ahq-pill-ok'
+  const good = invertPolarity ? diff < 0 : diff > 0
+  return good ? 'ahq-pill-ok' : 'ahq-pill-danger'
+}
+
+function formatPagesPerSession(views: number | undefined, sessions: number | undefined): string {
+  const s = Number(sessions || 0)
+  if (s <= 0)
+    return '0'
+  const ratio = Number(views || 0) / s
+  return ratio >= 10 ? ratio.toFixed(0) : ratio.toFixed(1)
+}
+
+async function copyDesktopMarkdownReport(): Promise<void> {
+  const s = summary()
+  const lines = [
+    `## ${siteName() || siteId()} (${rangeKey()})`,
+    '',
+    `- **Pageviews**: ${formatNum(s.pageviews)}`,
+    `- **Unique Visitors**: ${formatNum(s.visitors)}`,
+    `- **Sessions**: ${formatNum(s.sessions)} (${formatPagesPerSession(s.pageviews, s.sessions)} pages/session)`,
+    `- **Bounce Rate**: ${Math.round(s.bounceRate)}% · **Avg Duration**: ${formatDuration(s.avgDurationSeconds)}`,
+  ]
+  await copyWithToast(lines.join('\n'), 'Markdown report')
+}
+
 function formatDuration(sec: number | undefined | null): string {
   const s = Math.max(0, Math.round(Number(sec || 0)))
   const m = Math.floor(s / 60)
@@ -608,6 +639,10 @@ useEventListener('keydown', (event: KeyboardEvent) => {
   else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()
     switcherOpen.set(!switcherOpen())
+  }
+  else if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'm') {
+    event.preventDefault()
+    void copyDesktopMarkdownReport()
   }
   else if ((event.metaKey || event.ctrlKey) && event.key === '[') {
     event.preventDefault()
@@ -868,7 +903,7 @@ onDestroy(() => {
                 <div class="flex items-center justify-between text-xs hq-fg-2">
                   <span>Pageviews</span>
                   @if(formatDeltaBadge(summary().pageviews, summary().previous?.pageviews))
-                    <span class="px-1.5 py-0.5 font-semibold text-[10px] rounded-full ahq-pill-ok mono-num">{{ formatDeltaBadge(summary().pageviews, summary().previous?.pageviews) }}</span>
+                    <span class="px-1.5 py-0.5 font-semibold text-[10px] rounded-full mono-num" :class="deltaPillClass(summary().pageviews, summary().previous?.pageviews)">{{ formatDeltaBadge(summary().pageviews, summary().previous?.pageviews) }}</span>
                   @endif
                 </div>
                 <div class="font-semibold text-2xl tracking-tight mono-num">{{ formatNum(summary().pageviews) }}</div>
@@ -879,7 +914,7 @@ onDestroy(() => {
                 <div class="flex items-center justify-between text-xs hq-fg-2">
                   <span>Unique Visitors</span>
                   @if(formatDeltaBadge(summary().visitors, summary().previous?.visitors))
-                    <span class="px-1.5 py-0.5 font-semibold text-[10px] rounded-full ahq-pill-ok mono-num">{{ formatDeltaBadge(summary().visitors, summary().previous?.visitors) }}</span>
+                    <span class="px-1.5 py-0.5 font-semibold text-[10px] rounded-full mono-num" :class="deltaPillClass(summary().visitors, summary().previous?.visitors)">{{ formatDeltaBadge(summary().visitors, summary().previous?.visitors) }}</span>
                   @endif
                 </div>
                 <div class="font-semibold text-2xl tracking-tight mono-num">{{ formatNum(summary().visitors) }}</div>
@@ -889,11 +924,16 @@ onDestroy(() => {
               <article class="p-4 space-y-1.5 rounded-xl hq-surface">
                 <div class="text-xs hq-fg-2">Sessions</div>
                 <div class="font-semibold text-2xl tracking-tight mono-num">{{ formatNum(summary().sessions) }}</div>
-                <div class="text-[11px] hq-fg-3">Cookieless visits</div>
+                <div class="text-[11px] hq-fg-3">{{ formatPagesPerSession(summary().pageviews, summary().sessions) }} pages/session</div>
               </article>
 
               <article class="p-4 space-y-1.5 rounded-xl hq-surface">
-                <div class="text-xs hq-fg-2">Bounce Rate</div>
+                <div class="flex items-center justify-between text-xs hq-fg-2">
+                  <span>Bounce Rate</span>
+                  @if(formatDeltaBadge(summary().bounceRate, summary().previous?.bounceRate))
+                    <span class="px-1.5 py-0.5 font-semibold text-[10px] rounded-full mono-num" :class="deltaPillClass(summary().bounceRate, summary().previous?.bounceRate, true)">{{ formatDeltaBadge(summary().bounceRate, summary().previous?.bounceRate) }}</span>
+                  @endif
+                </div>
                 <div class="font-semibold text-2xl tracking-tight mono-num">{{ summary().bounceRate }}%</div>
                 <div class="text-[11px] hq-fg-3">Single-page sessions</div>
               </article>
