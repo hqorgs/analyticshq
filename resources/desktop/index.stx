@@ -156,12 +156,13 @@ const configError = state<string>('')
 const connectFlow = state<ConnectFlow | null>(null)
 
 const NAV_ITEMS = [
-  { id: 'overview', label: 'Traffic Overview', icon: 'i-hugeicons-analytics-02' },
-  { id: 'realtime', label: 'Realtime', icon: 'i-hugeicons-activity-01' },
-  { id: 'audience', label: 'Audience & Geo', icon: 'i-hugeicons-globe-02' },
-  { id: 'vitals', label: 'Web Vitals', icon: 'i-hugeicons-dashboard-speed-01' },
-  { id: 'settings', label: 'Usage & Connect', icon: 'i-hugeicons-plug-socket' },
+  { id: 'overview', label: 'Traffic Overview', icon: 'i-hugeicons-analytics-02', key: '1' },
+  { id: 'realtime', label: 'Realtime', icon: 'i-hugeicons-activity-01', key: '2' },
+  { id: 'audience', label: 'Audience & Geo', icon: 'i-hugeicons-globe-02', key: '3' },
+  { id: 'vitals', label: 'Web Vitals', icon: 'i-hugeicons-dashboard-speed-01', key: '4' },
+  { id: 'settings', label: 'Usage & Connect', icon: 'i-hugeicons-plug-socket', key: '5' },
 ]
+const countryFilter = state<string>('')
 
 const RANGES = [
   { id: '24h', label: '24h' },
@@ -180,6 +181,14 @@ const totalDevices = derived(() => {
 })
 const maxBrowsers = derived(() => Math.max(1, ...(summary().browsers || []).map(b => b.count)))
 const maxCountries = derived(() => Math.max(1, ...(summary().countries || []).map(c => c.count)))
+const totalCountryViews = derived(() => Math.max(1, (summary().countries || []).reduce((s, c) => s + Number(c.count || 0), 0)))
+const filteredDesktopCountries = derived(() => {
+  const q = countryFilter().trim().toLowerCase()
+  const list = summary().countries || []
+  if (!q)
+    return list
+  return list.filter(c => `${c.name || ''} ${c.code || ''}`.toLowerCase().includes(q))
+})
 
 const mapTotalsJson = derived(() => JSON.stringify(
   Object.fromEntries((summary().countries || []).map(c => [String(c.code || '').toUpperCase(), Number(c.count || 0)])),
@@ -396,6 +405,43 @@ function formatVitalValue(metric: string, value: number): string {
   return `${Math.round(v)}ms`
 }
 
+function vitalFullName(metric: string): string {
+  const m = String(metric || '').toUpperCase()
+  if (m === 'LCP') return 'Largest Contentful Paint'
+  if (m === 'INP' || m === 'FID') return 'Interaction to Next Paint'
+  if (m === 'CLS') return 'Cumulative Layout Shift'
+  if (m === 'FCP') return 'First Contentful Paint'
+  if (m === 'TTFB') return 'Time to First Byte'
+  return m
+}
+
+function vitalThresholdLabel(metric: string): string {
+  const m = String(metric || '').toUpperCase()
+  if (m === 'LCP') return 'Good <= 2.5s · Poor > 4.0s'
+  if (m === 'INP' || m === 'FID') return 'Good <= 200ms · Poor > 500ms'
+  if (m === 'CLS') return 'Good <= 0.10 · Poor > 0.25'
+  if (m === 'FCP') return 'Good <= 1.8s · Poor > 3.0s'
+  if (m === 'TTFB') return 'Good <= 800ms · Poor > 1.8s'
+  return 'Real-user p75 metric'
+}
+
+function vitalMarkerLeft(metric: string, value: number): string {
+  const m = String(metric || '').toUpperCase()
+  const cap = m === 'LCP' ? 5500 : (m === 'INP' || m === 'FID' ? 750 : (m === 'CLS' ? 0.4 : (m === 'FCP' ? 4500 : 2800)))
+  const pct = Math.max(2, Math.min(98, Math.round((Math.max(0, Number(value || 0)) / cap) * 100)))
+  return `${pct}%`
+}
+
+function cycleDesktopProfile(step: number): void {
+  const list = profiles()
+  if (list.length < 2)
+    return
+  const idx = list.findIndex(p => p.id === activeProfileId())
+  const next = list[idx < 0 ? 0 : (idx + step + list.length) % list.length]
+  if (next)
+    void switchProfile(next.id)
+}
+
 function selectRange(next: string): void {
   rangeKey.set(next)
   void fetchOverview()
@@ -563,6 +609,14 @@ useEventListener('keydown', (event: KeyboardEvent) => {
     event.preventDefault()
     switcherOpen.set(!switcherOpen())
   }
+  else if ((event.metaKey || event.ctrlKey) && event.key === '[') {
+    event.preventDefault()
+    cycleDesktopProfile(-1)
+  }
+  else if ((event.metaKey || event.ctrlKey) && event.key === ']') {
+    event.preventDefault()
+    cycleDesktopProfile(1)
+  }
   else if ((event.metaKey || event.ctrlKey) && ['1', '2', '3', '4', '5'].includes(event.key)) {
     event.preventDefault()
     const item = NAV_ITEMS[Number(event.key) - 1]
@@ -715,12 +769,15 @@ onDestroy(() => {
             @foreach(NAV_ITEMS as item)
               <button
                 type="button"
-                class="flex gap-2.5 items-center px-2.5 py-2 w-full text-[13px] hq-nav-item"
+                class="flex gap-2.5 items-center justify-between px-2.5 py-2 w-full text-[13px] hq-nav-item"
                 :class="activeTab() === item.id ? 'hq-nav-active' : ''"
                 @click="activeTab.set(item.id)"
               >
-                <span :class="item.icon" class="inline-block h-4 w-4" aria-hidden="true"></span>
-                <span>{{ item.label }}</span>
+                <span class="flex gap-2.5 items-center">
+                  <span :class="item.icon" class="inline-block h-4 w-4" aria-hidden="true"></span>
+                  <span>{{ item.label }}</span>
+                </span>
+                <span class="text-[10px] duration-150 transition-opacity hq-fg-3 mono-num" :class="cmdPressed() ? 'opacity-100' : 'opacity-0'">{{ MOD }}{{ item.key }}</span>
               </button>
             @endforeach
           </nav>
@@ -738,6 +795,7 @@ onDestroy(() => {
                 <div class="flex gap-2 items-center justify-between">
                   <span class="font-medium truncate">{{ siteName() || 'No Site' }}</span>
                   <span class="flex gap-1.5 items-center shrink-0">
+                    <span class="text-[10px] duration-150 transition-opacity hq-fg-3 mono-num" :class="cmdPressed() ? 'opacity-100' : 'opacity-0'">{{ MOD }}K</span>
                     <span class="h-2 w-2 rounded-full" :class="connected() ? 'hq-ok-dot' : 'hq-muted-dot'"></span>
                     <span class="inline-block h-3 w-3 hq-fg-3 i-hugeicons-arrow-up-down" aria-hidden="true"></span>
                   </span>
@@ -994,6 +1052,29 @@ onDestroy(() => {
               </section>
             </div>
           @elseif(activeTab() === 'audience')
+            <div class="grid gap-4 grid-cols-2 lg:grid-cols-4">
+              <div class="p-4 space-y-1 rounded-2xl hq-surface">
+                <div class="text-[11px] hq-fg-3">Unique Visitors</div>
+                <div class="font-semibold text-2xl mono-num">{{ formatNum(summary().visitors) }}</div>
+                <div class="text-[11px] hq-fg-3">{{ formatNum(summary().sessions) }} {{ summary().sessions === 1 ? 'session' : 'sessions' }}</div>
+              </div>
+              <div class="p-4 space-y-1 rounded-2xl hq-surface">
+                <div class="text-[11px] hq-fg-3">Geographic Reach</div>
+                <div class="font-semibold text-2xl mono-num">{{ (summary().countries || []).length }} {{ (summary().countries || []).length === 1 ? 'country' : 'countries' }}</div>
+                <div class="text-[11px] hq-fg-3">Active in {{ rangeKey() }}</div>
+              </div>
+              <div class="p-4 space-y-1 rounded-2xl hq-surface">
+                <div class="text-[11px] hq-fg-3">Top Country</div>
+                <div class="font-semibold text-lg truncate">{{ summary().countries?.[0] ? ((summary().countries[0].flag ? summary().countries[0].flag + ' ' : '') + (summary().countries[0].name || summary().countries[0].code)) : 'None yet' }}</div>
+                <div class="text-[11px] hq-fg-3 mono-num">{{ summary().countries?.[0] ? (Math.round((summary().countries[0].count / totalCountryViews()) * 100) + '% of geo traffic') : 'Waiting for geo data' }}</div>
+              </div>
+              <div class="p-4 space-y-1 rounded-2xl hq-surface">
+                <div class="text-[11px] hq-fg-3">Primary Device</div>
+                <div class="capitalize font-semibold text-lg truncate">{{ summary().devices?.[0] ? (summary().devices[0].name || summary().devices[0].device) : 'None yet' }}</div>
+                <div class="text-[11px] hq-fg-3 mono-num">{{ summary().devices?.[0] ? (Math.round((summary().devices[0].count / totalDevices()) * 100) + '% of traffic') : 'Waiting for device data' }}</div>
+              </div>
+            </div>
+
             <section class="p-5 space-y-4 rounded-2xl hq-surface" data-desktop-map-root>
               <div class="flex gap-3 items-center justify-between">
                 <div>
@@ -1063,16 +1144,28 @@ onDestroy(() => {
               </section>
 
               <section class="p-5 space-y-4 rounded-2xl hq-surface">
-                <h2 class="font-semibold text-sm">Top Countries</h2>
-                @if((summary().countries || []).length === 0)
-                  <div class="py-8 text-center text-xs hq-fg-3">No geographic data yet.</div>
+                <div class="flex gap-2 items-center justify-between">
+                  <h2 class="font-semibold text-sm">Top Countries ({{ filteredDesktopCountries().length }})</h2>
+                  @if((summary().countries || []).length > 3)
+                    <input
+                      type="search"
+                      :value="countryFilter()"
+                      @input="countryFilter.set(readInput($event))"
+                      placeholder="Filter..."
+                      aria-label="Filter countries"
+                      class="px-2 h-7 w-28 text-[11px] rounded-md hq-input"
+                    >
+                  @endif
+                </div>
+                @if(filteredDesktopCountries().length === 0)
+                  <div class="py-8 text-center text-xs hq-fg-3">No matching geographic data.</div>
                 @else
                   <div class="space-y-3">
-                    @foreach(summary().countries.slice(0, 12) as c)
+                    @foreach(filteredDesktopCountries().slice(0, 12) as c)
                       <div class="space-y-1">
                         <div class="flex gap-2 justify-between text-xs">
                           <span class="font-medium truncate">{{ (c.flag ? c.flag + ' ' : '') + (c.name || c.code) }}</span>
-                          <span class="shrink-0 hq-fg-2 mono-num">{{ formatNum(c.count) }}</span>
+                          <span class="shrink-0 hq-fg-2 mono-num">{{ formatNum(c.count) }} <span class="hq-fg-3">({{ Math.round((c.count / totalCountryViews()) * 100) }}%)</span></span>
                         </div>
                         <div class="overflow-hidden h-1.5 rounded-full hq-surface-2">
                           <div class="h-full rounded-full" :style="'width:' + pctWidth(c.count, maxCountries()) + '; background: var(--accent)'"></div>
@@ -1099,14 +1192,28 @@ onDestroy(() => {
                 <div class="grid gap-4 grid-cols-1 md:grid-cols-3">
                   @foreach(summary().vitals as vital)
                     <article class="p-5 space-y-3 rounded-2xl hq-surface">
-                      <div class="flex items-center justify-between">
-                        <span class="font-semibold text-sm mono-num">{{ vital.metric }}</span>
+                      <div class="flex gap-2 items-start justify-between">
+                        <div>
+                          <div class="font-semibold text-sm mono-num">{{ vital.metric }}</div>
+                          <div class="text-[11px] hq-fg-3">{{ vitalFullName(vital.metric) }}</div>
+                        </div>
                         <span class="px-2 py-0.5 font-semibold text-[10px] uppercase rounded-full" :class="vitalRating(vital.metric, vital.value) === 'good' ? 'ahq-pill-ok' : (vitalRating(vital.metric, vital.value) === 'warn' ? 'ahq-pill-warn' : 'ahq-pill-danger')">
                           {{ vitalRating(vital.metric, vital.value) }}
                         </span>
                       </div>
                       <div class="font-semibold text-3xl tracking-tight mono-num">{{ formatVitalValue(vital.metric, vital.value) }}</div>
-                      <div class="text-[11px] hq-fg-3 mono-num">{{ formatNum(vital.samples) }} field {{ vital.samples === 1 ? 'sample' : 'samples' }}</div>
+                      <div class="space-y-1.5">
+                        <div class="flex overflow-hidden relative gap-0.5 h-1.5 w-full rounded-full">
+                          <div class="h-full bg-emerald-500" style="width: 45%"></div>
+                          <div class="h-full bg-amber-500" style="width: 28%"></div>
+                          <div class="h-full bg-red-500" style="width: 27%"></div>
+                          <div class="absolute top-1/2 h-2.5 w-2.5 bg-white border-2 border-neutral-900 rounded-full shadow -translate-x-1/2 -translate-y-1/2" :style="'left:' + vitalMarkerLeft(vital.metric, vital.value)"></div>
+                        </div>
+                        <div class="flex items-center justify-between text-[10px] hq-fg-3 mono-num">
+                          <span>{{ vitalThresholdLabel(vital.metric) }}</span>
+                          <span>{{ formatNum(vital.samples) }} {{ vital.samples === 1 ? 'sample' : 'samples' }}</span>
+                        </div>
+                      </div>
                     </article>
                   @endforeach
                 </div>
