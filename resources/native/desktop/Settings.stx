@@ -2,6 +2,7 @@
 import type { AnalyticsProfile } from '../analytics-client'
 import {
   activeProfile,
+  buildPairingDeepLink,
   DEFAULT_ANALYTICS_URL,
   loadProfiles,
   maskAnalyticsKey,
@@ -10,6 +11,7 @@ import {
   readEventText,
   removeProfile,
   selectProfile,
+  siteIdentityColor,
   startBrowserConnect,
   syncLocalAnalyticsProjects,
   updateAnalyticsDiscoverySettings,
@@ -19,6 +21,7 @@ import type { DesktopUpdateStatus } from '../desktop-sync'
 import {
   checkDesktopUpdate,
   copyToClipboard,
+  generateNativeQrCode,
   getAppVersionLabel,
   getDesktopUpdateStatus,
   getInitialWindowParam,
@@ -56,6 +59,9 @@ const stacksRegistryExists = state(false)
 const agentAvailable = state(false)
 const scanning = state(false)
 const copiedKey = state(false)
+const copiedSnippet = state(false)
+const showMobileQr = state(false)
+const mobileQrDataUrl = state('')
 const statusNotice = state('')
 const confirmRemoveId = state('')
 
@@ -108,6 +114,7 @@ const stacksRegistryDesc = derived(() => {
 const dashboardUrl = derived(() => `${profile()?.url || DEFAULT_ANALYTICS_URL}/dashboard`)
 
 const copiedReset = useTimeout(() => copiedKey.set(false), 1800)
+const copiedSnippetReset = useTimeout(() => copiedSnippet.set(false), 1800)
 
 const connectPoll = useInterval(async () => {
   const session = activeConnectSession()
@@ -150,6 +157,31 @@ async function copyActiveKey(): Promise<void> {
   }
 }
 
+async function copyTrackingSnippet(): Promise<void> {
+  const p = profile()
+  if (!p)
+    return
+  const endTag = '</' + 'script>'
+  const snippet = `<script defer src="${p.url}/script.js" data-site="${p.siteId}">${endTag}`
+  if (await copyToClipboard(snippet)) {
+    copiedSnippet.set(true)
+    copiedSnippetReset.start()
+  }
+}
+
+async function toggleMobileQr(): Promise<void> {
+  if (showMobileQr()) {
+    showMobileQr.set(false)
+    return
+  }
+  const p = profile()
+  if (!p)
+    return
+  const png = await generateNativeQrCode(buildPairingDeepLink(p))
+  mobileQrDataUrl.set(png || '')
+  showMobileQr.set(true)
+}
+
 function isProfileActive(item: AnalyticsProfile): boolean {
   return profile()?.id === item.id
 }
@@ -187,6 +219,8 @@ function chooseWorkspace(id: string): void {
   if (!picked)
     return
   confirmRemoveId.set('')
+  showMobileQr.set(false)
+  mobileQrDataUrl.set('')
   profile.set(picked)
   profiles.set(loadProfiles().profiles)
   statusNotice.set(`Switched to ${picked.name}.`)
@@ -378,6 +412,35 @@ onMount(() => {
       >
         <Button :title="copiedKey() ? 'Copied' : 'Copy Key'" controlSize="small" @click="copyActiveKey()" />
       </SettingsRow>
+      <SettingsRow
+        :if="profile()"
+        label="Tracking snippet"
+        description="First-party script tag for this site."
+        setting="active-snippet"
+        keywords="script snippet embed html"
+      >
+        <Button symbol="doc.on.clipboard" :title="copiedSnippet() ? 'Copied' : 'Copy Snippet'" controlSize="small" @click="copyTrackingSnippet()" />
+      </SettingsRow>
+      <SettingsRow
+        :if="profile()"
+        label="Pair Mobile App"
+        description="Scan a Core Image QR code from AnalyticsHQ on iOS or Android to connect this site."
+        symbol="qrcode"
+        tone="blue"
+        setting="pair-mobile-qr"
+        keywords="qr mobile iphone android pair"
+      >
+        <Button symbol="qrcode" :title="showMobileQr() ? 'Hide QR' : 'Show QR'" controlSize="small" @click="toggleMobileQr()" />
+      </SettingsRow>
+    </SettingsGroup>
+
+    <SettingsGroup :if="showMobileQr() && mobileQrDataUrl()" header="Scan with AnalyticsHQ Mobile" footer="Point your iPhone or Android camera inside AnalyticsHQ -> Settings -> Scan QR Code.">
+      <View class="flex-col gap-[8px] items-center py-[14px]">
+        <View class="p-[10px] bg-white border rounded-[12px]" style="border-color: separator">
+          <Image :src="mobileQrDataUrl()" class="h-[164px] w-[164px]" />
+        </View>
+        <Text class="font-medium text-[11px]" style="color: secondaryLabel" :text="activeWorkspaceLabel()" />
+      </View>
     </SettingsGroup>
 
     <SettingsGroup header="Available Sites" :footer="statusNotice() || discoveredCountLabel()">
@@ -400,6 +463,7 @@ onMount(() => {
         keywords="workspace site switch"
       >
         <View class="flex-row gap-[8px] items-center">
+          <View class="h-[8px] w-[8px] rounded-full" :style="'background-color: ' + siteIdentityColor(item.id || item.name)" />
           <Button :if="!isProfileActive(item)" title="Use" controlSize="small" @click="chooseWorkspace(item.id)" />
           <View :if="isProfileActive(item)" class="items-center justify-center px-[9px] h-[24px] rounded-full" style="background-color: #2563eb20">
             <Text class="font-semibold text-[11px]" style="color: #2563eb" :text="'Active'" />
@@ -560,8 +624,14 @@ onMount(() => {
       <SettingsRow label="Switch sections" description="Jump between Overview, Realtime, Pages & Events, Audience & Geo, and Web Vitals." setting="shortcut-sections" keywords="keyboard shortcut cmd">
         <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘1 - ⌘5'" />
       </SettingsRow>
-      <SettingsRow label="Quick site switcher" description="Open the searchable site switcher modal." setting="shortcut-switcher" keywords="keyboard shortcut switch site">
+      <SettingsRow label="Quick site switcher" description="Open the searchable site switcher with arrow-key navigation." setting="shortcut-switcher" keywords="keyboard shortcut switch site">
         <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘K'" />
+      </SettingsRow>
+      <SettingsRow label="Cycle previous / next site" description="Step directly through your connected sites without opening the switcher." setting="shortcut-cycle-site" keywords="keyboard shortcut previous next site">
+        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘[ / ⌘]'" />
+      </SettingsRow>
+      <SettingsRow label="Peek shortcut badges" description="Hold the Command key to reveal sidebar and toolbar keyboard shortcuts." setting="shortcut-peek" keywords="keyboard shortcut command hold peek">
+        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'Hold ⌘'" />
       </SettingsRow>
       <SettingsRow label="Refresh live telemetry" description="Fetch the latest pageviews, referrers, and live visitor metrics." setting="shortcut-refresh" keywords="keyboard shortcut reload refresh">
         <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘R'" />

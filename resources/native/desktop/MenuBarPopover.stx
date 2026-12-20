@@ -2,22 +2,31 @@
 import type { AnalyticsProfile, AnalyticsRange, AnalyticsSummary } from '../analytics-client'
 import {
   activeProfile,
-  buildTimeseriesPaths,
+  buildTimeseriesChart,
   DEFAULT_ANALYTICS_URL,
   emptyAnalyticsSummary,
   fetchAnalyticsDashboard,
   formatCount,
   formatCountWithUnit,
+  formatDelta,
   friendlyCountryName,
   hydrateSecureProfiles,
   loadCachedSnapshot,
+  loadProfiles,
+  nearestBucketIndex,
   openAnalyticsSettings,
   openExternalUrl,
   pluralize,
   readEventText,
+  selectProfile,
   siteIdentityColor,
 } from '../analytics-client'
-import { focusNativeMainWindow } from '../desktop-sync'
+import {
+  copyToClipboard,
+  focusNativeMainWindow,
+  onDesktopMessage,
+  showNativeContextMenu,
+} from '../desktop-sync'
 
 const RANGE_ITEMS = [
   { label: '24h', value: '24h' },
@@ -25,50 +34,148 @@ const RANGE_ITEMS = [
 ]
 
 const profile = state<AnalyticsProfile | null>(activeProfile())
+const profiles = state<AnalyticsProfile[]>(loadProfiles().profiles)
 const popoverRange = state<AnalyticsRange>('24h')
 const loading = state(false)
 const summary = state<AnalyticsSummary>(emptyAnalyticsSummary())
 const updatedAt = state('')
+const hoveredIdx = state(-1)
 
-const spark = derived(() => buildTimeseriesPaths(summary().timeseries, 296, 68))
+const spark = derived(() => buildTimeseriesChart(summary().timeseries, popoverRange(), 296, 60, { left: 4, right: 4, top: 6, bottom: 6 }))
+const hoveredPt = derived(() => {
+  const idx = hoveredIdx()
+  const pts = spark().points
+  return idx >= 0 && idx < pts.length ? pts[idx] : null
+})
+const pvDelta = derived(() => formatDelta(summary().pageviews, summary().previous?.pageviews))
+const visDelta = derived(() => formatDelta(summary().visitors, summary().previous?.visitors))
 const siteColor = derived(() => {
   const p = profile()
   return p ? siteIdentityColor(p.id || p.name) : '#10b981'
 })
 
-async function refresh(): Promise<void> {
+let refreshSeq = 0
+
+async function refresh(fromSwitch = false): Promise<void> {
+  const seq = ++refreshSeq
   let current = activeProfile()
   if (current && !current.readKey) {
     await hydrateSecureProfiles()
     current = activeProfile()
   }
+  if (seq !== refreshSeq)
+    return
   profile.set(current)
+  profiles.set(loadProfiles().profiles)
   if (!current || !current.readKey)
     return
   const r = popoverRange()
   const cached = loadCachedSnapshot(current.id, r)
-  if (cached && summary().pageviews === 0) {
+  if (cached && (fromSwitch || summary().pageviews === 0)) {
     summary.set(cached.summary)
     updatedAt.set(cached.fetchedAt)
+  }
+  else if (fromSwitch) {
+    summary.set(emptyAnalyticsSummary())
+    updatedAt.set('')
   }
   loading.set(true)
   try {
     const data = await fetchAnalyticsDashboard(current, r)
+    if (seq !== refreshSeq)
+      return
     summary.set(data.summary)
     updatedAt.set(data.fetchedAt)
   }
   catch {}
   finally {
-    loading.set(false)
+    if (seq === refreshSeq)
+      loading.set(false)
   }
 }
 
 function handleRangeChange(ev: unknown): void {
   const next = readEventText(ev)
   if ((next === '24h' || next === '7d') && popoverRange() !== next) {
+    hoveredIdx.set(-1)
     popoverRange.set(next)
     void refresh()
   }
+}
+
+function handleSparkMove(ev: unknown): void {
+  const pts = spark().points
+  if (pts.length === 0)
+    return
+  const rec = (ev && typeof ev === 'object' ? ev : {}) as {
+    viewBoxX?: number
+    ratioX?: number
+    nativeEvent?: { viewBoxX?: number, ratioX?: number }
+  }
+  const src = rec.nativeEvent || rec
+  const vx = typeof src.viewBoxX === 'number'
+    ? src.viewBoxX
+    : (typeof src.ratioX === 'number' ? src.ratioX * 296 : -1)
+  if (vx < 0)
+    return
+  const idx = nearestBucketIndex(pts, vx)
+  if (idx !== hoveredIdx())
+    hoveredIdx.set(idx)
+}
+
+function handleSparkHover(ev: unknown): void {
+  const rec = (ev && typeof ev === 'object' ? ev : {}) as { hovered?: boolean, nativeEvent?: { hovered?: boolean } }
+  const hovered = rec.nativeEvent?.hovered ?? rec.hovered
+  if (hovered === false)
+    hoveredIdx.set(-1)
+  else
+    handleSparkMove(ev)
+}
+
+async function openSiteMenu(): Promise<void> {
+  const list = profiles()
+  if (list.length === 0) {
+    openSettings()
+    return
+  }
+  const activeId = profile()?.id
+  const chosen = await showNativeContextMenu([
+    ...list.map(item => ({
+      id: `site:${item.id}`,
+      label: item.name,
+      checked: item.id === activeId,
+    })),
+    { separator: true },
+    { id: 'manage', label: 'Manage Sites...', icon: 'gearshape' },
+  ])
+  if (!chosen)
+    return
+  if (chosen === 'manage') {
+    openSettings()
+    return
+  }
+  if (chosen.startsWith('site:')) {
+    const id = chosen.slice(5)
+    if (id === activeId)
+      return
+    const picked = selectProfile(id)
+    if (picked) {
+      hoveredIdx.set(-1)
+      profile.set(picked)
+      void refresh(true)
+    }
+  }
+}
+
+function openPageInWeb(path: string): void {
+  const p = profile()
+  if (!p)
+    return
+  openExternalUrl(`${p.url}/dashboard?site=${encodeURIComponent(p.siteId)}&path=${encodeURIComponent(path)}`)
+}
+
+async function copyPagePath(path: string): Promise<void> {
+  await copyToClipboard(path)
 }
 
 function focusMainWindow(): void {
@@ -90,17 +197,32 @@ const livePoll = useInterval(() => {
 }, 30_000, { immediate: false })
 
 onMount(() => {
+  const stopMessages = onDesktopMessage((msg) => {
+    if (msg.type === 'hq:sync') {
+      hoveredIdx.set(-1)
+      void refresh(true)
+    }
+  })
   void refresh().finally(() => livePoll.resume())
-  return () => livePoll.pause()
+  return () => {
+    livePoll.pause()
+    stopMessages()
+  }
 })
 </script>
 
 <View material="popover" class="flex-col gap-[12px] p-[16px] w-[340px]" testID="analyticshq-menubar-popover">
   <View class="flex-row items-center justify-between">
-    <View class="flex-row gap-[8px] items-center">
+    <Pressable
+      class="flex-1 flex-row gap-[7px] items-center mr-[8px] px-[6px] py-[3px] rounded-[7px]"
+      tooltip="Click to switch AnalyticsHQ site"
+      @click="openSiteMenu()"
+      @contextmenu="openSiteMenu()"
+    >
       <View class="h-[8px] w-[8px] rounded-full" :style="'background-color: ' + siteColor()" />
-      <Text class="font-semibold text-[13px]" style="color: label" :numberOfLines="1" :text="profile()?.name || 'AnalyticsHQ'" />
-    </View>
+      <Text class="flex-1 font-semibold text-[13px]" style="color: label" :numberOfLines="1" :text="profile()?.name || 'AnalyticsHQ'" />
+      <Icon :if="profiles().length > 1" symbol="chevron.up.chevron.down" class="h-[10px] w-[10px]" style="color: secondaryLabel" />
+    </Pressable>
     <View class="flex-row gap-[6px] items-center">
       <View class="px-[8px] py-[2px] rounded-full" style="background-color: #10b98122">
         <Text class="font-bold text-[11px]" style="color: #059669" :text="formatCount(summary().realtimeVisitors) + ' live'" />
@@ -131,29 +253,72 @@ onMount(() => {
 
     <View class="flex-row gap-[8px]">
       <View class="flex-1 flex-col gap-[2px] p-[10px] border rounded-[10px]" style="background-color: controlBackground; border-color: separator">
-        <Text class="font-semibold text-[10px]" style="color: secondaryLabel" :text="popoverRange().toUpperCase() + ' ' + pluralize(summary().pageviews, 'PAGEVIEW')" />
+        <View class="flex-row items-center justify-between">
+          <Text class="font-semibold text-[10px]" style="color: secondaryLabel" :text="popoverRange().toUpperCase() + ' ' + pluralize(summary().pageviews, 'PAGEVIEW')" />
+          <Text :if="!pvDelta().neutral" class="font-bold text-[10px]" :style="pvDelta().positive ? 'color: #059669' : 'color: #dc2626'" :text="pvDelta().label" />
+        </View>
         <Text class="font-bold text-[19px]" style="color: label" :text="formatCount(summary().pageviews)" />
       </View>
       <View class="flex-1 flex-col gap-[2px] p-[10px] border rounded-[10px]" style="background-color: controlBackground; border-color: separator">
-        <Text class="font-semibold text-[10px]" style="color: secondaryLabel" :text="popoverRange().toUpperCase() + ' ' + pluralize(summary().visitors, 'VISITOR')" />
+        <View class="flex-row items-center justify-between">
+          <Text class="font-semibold text-[10px]" style="color: secondaryLabel" :text="popoverRange().toUpperCase() + ' ' + pluralize(summary().visitors, 'VISITOR')" />
+          <Text :if="!visDelta().neutral" class="font-bold text-[10px]" :style="visDelta().positive ? 'color: #059669' : 'color: #dc2626'" :text="visDelta().label" />
+        </View>
         <Text class="font-bold text-[19px]" style="color: label" :text="formatCount(summary().visitors)" />
       </View>
     </View>
 
-    <View :if="summary().timeseries.length > 0" class="p-[6px] h-[68px] w-full border rounded-[8px]" style="background-color: controlBackground; border-color: separator">
-      <svg viewBox="0 0 296 68" class="h-[56px] w-full">
+    <!-- Interactive Hover Sparkline -->
+    <View :if="summary().timeseries.length > 0" class="flex-col gap-[4px] p-[8px] border rounded-[8px]" style="background-color: controlBackground; border-color: separator">
+      <View class="flex-row items-center justify-between">
+        <Text class="font-semibold text-[10px]" style="color: secondaryLabel" :text="hoveredPt() ? hoveredPt()!.fullLabel : ('TRAFFIC (' + popoverRange().toUpperCase() + ')')" />
+        <Text class="font-semibold text-[10px]" style="color: #2563eb" :text="hoveredPt() ? (formatCountWithUnit(hoveredPt()!.pageviews, 'view') + ' · ' + formatCountWithUnit(hoveredPt()!.visitors, 'visitor')) : 'Hover to inspect'" />
+      </View>
+      <svg
+        viewBox="0 0 296 60"
+        class="h-[56px] w-full"
+        @pointermove="handleSparkMove($event)"
+        @hover-change="handleSparkHover($event)"
+      >
         <path :d="spark().areaPath" fill="#2563eb" fill-opacity="0.16" />
         <path :d="spark().viewsLine" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
         <path :d="spark().visitorsLine" fill="none" stroke="#10b981" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+        <line
+          :if="hoveredPt()"
+          :x1="hoveredPt()!.x"
+          :y1="spark().plotTop"
+          :x2="hoveredPt()!.x"
+          :y2="spark().plotBottom"
+          stroke="#2563eb"
+          stroke-opacity="0.45"
+          stroke-width="1"
+          stroke-dasharray="3 2"
+        />
+        <circle
+          :if="hoveredPt()"
+          :cx="hoveredPt()!.x"
+          :cy="hoveredPt()!.yViews"
+          r="3.2"
+          fill="#2563eb"
+          stroke="#ffffff"
+          stroke-width="1.2"
+        />
       </svg>
     </View>
 
     <View class="flex-col gap-[5px]">
       <Text class="font-semibold text-[10px]" style="color: secondaryLabel" :text="'TOP PAGES (' + popoverRange().toUpperCase() + ')'" />
-      <View :for="p in summary().topPages.slice(0, 3)" :key="p.path" class="flex-row gap-[8px] items-center justify-between">
+      <Pressable
+        :for="p in summary().topPages.slice(0, 3)"
+        :key="p.path"
+        class="flex-row gap-[8px] items-center justify-between py-[1px]"
+        tooltip="Click to open filtered in web dashboard, right-click to copy path"
+        @click="openPageInWeb(p.path)"
+        @contextmenu="copyPagePath(p.path)"
+      >
         <Text class="flex-1 text-[12px]" style="color: label" :numberOfLines="1" :text="p.path" />
         <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="formatCountWithUnit(p.pageviews, 'view')" />
-      </View>
+      </Pressable>
       <Text :if="summary().topPages.length === 0" class="text-[11px]" style="color: secondaryLabel" :text="'No pageviews in this window.'" />
     </View>
 
