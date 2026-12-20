@@ -2,10 +2,12 @@ import { describe, expect, it } from 'bun:test'
 import {
   abbreviateLocalPath,
   browserSymbol,
+  buildLiveSparkline,
   buildMarkdownReport,
   buildPairingDeepLink,
   buildShareSummaryText,
   buildTimeseriesChart,
+  buildVitalsMarkdownReport,
   deviceSymbol,
   emptyAnalyticsSummary,
   fetchAnalyticsDashboard,
@@ -29,6 +31,7 @@ import {
   siteIdentityColor,
   verifyAndSaveKey,
   vitalMeta,
+  vitalOptimizationTip,
 } from '../../resources/native/analytics-client'
 
 describe('AnalyticsHQ native client', () => {
@@ -144,6 +147,24 @@ describe('AnalyticsHQ native client', () => {
     expect(md).toContain('## Soulence Law (7d)')
     expect(md).toContain('2.4 pages/session')
     expect(md).toContain('| `/pricing` | 8 | 4 |')
+
+    expect(vitalOptimizationTip('LCP', 'good')).toBe('')
+    expect(vitalOptimizationTip('LCP', 'poor')).toContain('Preload')
+    expect(vitalOptimizationTip('CLS', 'needs-improvement')).toContain('width/height')
+
+    const vitalsMd = buildVitalsMarkdownReport(profile, '30d', 'Desktop', [
+      { metric: 'LCP', value: 4200, samples: 84, rating: 'poor' },
+      { metric: 'CLS', value: 0.03, samples: 84, rating: 'good' },
+    ])
+    expect(vitalsMd).toContain('## Soulence Law Core Web Vitals (30d, Desktop)')
+    expect(vitalsMd).toContain('### Recommended Fixes')
+    expect(vitalsMd).toContain('**LCP**')
+    expect(vitalsMd).not.toContain('**CLS**')
+
+    const spark = buildLiveSparkline([2, 5, 3, 8, 6], 156, 36)
+    expect(spark.linePath.startsWith('M')).toBe(true)
+    expect(spark.areaPath.endsWith('Z')).toBe(true)
+    expect(spark.maxVal).toBe(8)
   })
 
   it('groups countries into regional audience summaries', () => {

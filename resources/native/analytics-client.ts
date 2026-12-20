@@ -1520,6 +1520,83 @@ export function vitalMeta(metric: string, value: number | null): VitalMetadata {
   }
 }
 
+export function vitalOptimizationTip(metric: string, rating: string): string {
+  if (rating !== 'needs-improvement' && rating !== 'poor')
+    return ''
+  const key = String(metric || '').toUpperCase()
+  if (key === 'LCP')
+    return 'Preload the hero image with fetchpriority="high", inline critical CSS, and cache HTML near visitors.'
+  if (key === 'INP')
+    return 'Break up long main-thread tasks, defer non-essential scripts, and yield before heavy DOM updates.'
+  if (key === 'CLS')
+    return 'Set explicit width/height on images and embeds, and reserve space for banners and web fonts.'
+  if (key === 'FCP')
+    return 'Trim render-blocking CSS/JS in <head>, preconnect critical origins, and serve compressed responses.'
+  if (key === 'TTFB')
+    return 'Cache HTML at the edge, tune slow database queries, and enable HTTP/2 or HTTP/3 keep-alive.'
+  return 'Inspect slow routes in the web dashboard to narrow down the regression.'
+}
+
+export function buildVitalsMarkdownReport(
+  profile: AnalyticsProfile,
+  range: AnalyticsRange,
+  deviceLabel: string,
+  vitals: readonly AnalyticsVitalRow[],
+): string {
+  const lines = [
+    `## ${profile.name} Core Web Vitals (${range}, ${deviceLabel})`,
+    '',
+  ]
+  if (vitals.length === 0) {
+    lines.push('No Core Web Vitals samples recorded in this window.')
+  }
+  else {
+    lines.push('| Metric | p75 | Rating | Samples |')
+    lines.push('| --- | ---: | --- | ---: |')
+    for (const v of vitals) {
+      lines.push(`| ${v.metric} | ${formatVitalValue(v.metric, v.value)} | ${v.rating} | ${formatCount(v.samples)} |`)
+    }
+    const actionItems = vitals
+      .map(v => ({ metric: v.metric, tip: vitalOptimizationTip(v.metric, v.rating) }))
+      .filter(item => item.tip.length > 0)
+    if (actionItems.length > 0) {
+      lines.push('')
+      lines.push('### Recommended Fixes')
+      for (const item of actionItems)
+        lines.push(`- **${item.metric}**: ${item.tip}`)
+    }
+  }
+  lines.push('')
+  lines.push(`Dashboard: ${profile.url}/dashboard?site=${encodeURIComponent(profile.siteId)}`)
+  return lines.join('\n')
+}
+
+export function buildLiveSparkline(
+  values: readonly number[],
+  width = 148,
+  height = 34,
+): { linePath: string, areaPath: string, lastX: number, lastY: number, maxVal: number } {
+  const pts = values.length > 0 ? values : [0]
+  const padX = 4
+  const padY = 5
+  const plotW = Math.max(10, width - padX * 2)
+  const plotH = Math.max(8, height - padY * 2)
+  const maxVal = Math.max(1, ...pts)
+  const denom = Math.max(1, pts.length - 1)
+  const coords = pts.map((v, i) => {
+    const x = pts.length === 1 ? width - padX : padX + (i / denom) * plotW
+    const y = padY + plotH - (Math.max(0, v) / maxVal) * plotH
+    return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }
+  })
+  const linePath = coords.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x} ${p.y}`).join(' ')
+  const baseline = Math.round((padY + plotH) * 10) / 10
+  const areaPath = coords.length > 1
+    ? `${linePath} L${coords[coords.length - 1].x} ${baseline} L${coords[0].x} ${baseline} Z`
+    : ''
+  const last = coords[coords.length - 1]
+  return { linePath, areaPath, lastX: last.x, lastY: last.y, maxVal }
+}
+
 export function browserSymbol(browser: string): string {
   const b = String(browser || '').toLowerCase()
   if (b.includes('safari')) return 'safari.fill'
