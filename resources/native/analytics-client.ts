@@ -479,8 +479,13 @@ export function openExternalUrl(url: string): void {
 export function readEventText(e: unknown): string {
   if (typeof e === 'string')
     return e
-  const obj = e as { value?: string, text?: string, target?: { value?: string } } | null
-  return String(obj?.value ?? obj?.text ?? obj?.target?.value ?? '')
+  const obj = e as {
+    value?: string
+    text?: string
+    target?: { value?: string }
+    nativeEvent?: { value?: string, text?: string }
+  } | null
+  return String(obj?.value ?? obj?.text ?? obj?.nativeEvent?.value ?? obj?.nativeEvent?.text ?? obj?.target?.value ?? '')
 }
 
 function asRecord(v: unknown): Record<string, unknown> {
@@ -1037,6 +1042,144 @@ export function formatCount(n: number): string {
   return String(Math.round(n))
 }
 
+export function pluralize(count: number, singular: string, plural?: string): string {
+  return Math.round(count) === 1 ? singular : (plural ?? `${singular}s`)
+}
+
+export function formatCountWithUnit(count: number, singular: string, plural?: string): string {
+  return `${formatCount(count)} ${pluralize(count, singular, plural)}`
+}
+
+const SITE_IDENTITY_PALETTE = [
+  '#38bdf8',
+  '#34d399',
+  '#a78bfa',
+  '#f59e0b',
+  '#fb7185',
+  '#2dd4bf',
+  '#60a5fa',
+  '#818cf8',
+] as const
+
+export function siteIdentityColor(seed: string): string {
+  const text = String(seed || '').trim()
+  if (!text)
+    return SITE_IDENTITY_PALETTE[0]
+  let hash = 0
+  for (let i = 0; i < text.length; i++)
+    hash = ((hash << 5) - hash + text.charCodeAt(i)) | 0
+  return SITE_IDENTITY_PALETTE[Math.abs(hash) % SITE_IDENTITY_PALETTE.length]
+}
+
+export function deviceSymbol(device: string): string {
+  const lower = String(device || '').toLowerCase()
+  if (lower.includes('mobile') || lower.includes('phone'))
+    return 'iphone'
+  if (lower.includes('tablet') || lower.includes('ipad'))
+    return 'ipad'
+  if (lower.includes('tv'))
+    return 'tv'
+  return 'desktopcomputer'
+}
+
+export function friendlyCountryName(code: string, rawName?: string): string {
+  const upper = String(code || '').toUpperCase()
+  const name = String(rawName || '').trim()
+  if (upper === 'US' && (!name || name === 'United States of America' || name === 'US'))
+    return 'United States'
+  if (upper === 'GB' && (!name || name === 'GB'))
+    return 'United Kingdom'
+  if (!name || name === 'Unknown')
+    return upper && upper !== 'UNKNOWN' ? upper : 'Unknown'
+  return name
+}
+
+const COUNTRY_REGION_MAP: Record<string, string> = {
+  // North America
+  US: 'North America', CA: 'North America', MX: 'North America', GT: 'North America', BZ: 'North America',
+  HN: 'North America', SV: 'North America', NI: 'North America', CR: 'North America', PA: 'North America',
+  CU: 'North America', JM: 'North America', HT: 'North America', DO: 'North America', BS: 'North America',
+  PR: 'North America', TT: 'North America', BB: 'North America', GL: 'North America',
+  // South America
+  BR: 'South America', AR: 'South America', CL: 'South America', CO: 'South America', PE: 'South America',
+  VE: 'South America', EC: 'South America', BO: 'South America', PY: 'South America', UY: 'South America',
+  GY: 'South America', SR: 'South America', FK: 'South America',
+  // Europe
+  GB: 'Europe', IE: 'Europe', FR: 'Europe', DE: 'Europe', NL: 'Europe', BE: 'Europe', LU: 'Europe',
+  CH: 'Europe', AT: 'Europe', ES: 'Europe', PT: 'Europe', IT: 'Europe', SE: 'Europe', NO: 'Europe',
+  DK: 'Europe', FI: 'Europe', IS: 'Europe', PL: 'Europe', CZ: 'Europe', SK: 'Europe', HU: 'Europe',
+  RO: 'Europe', BG: 'Europe', GR: 'Europe', HR: 'Europe', SI: 'Europe', RS: 'Europe', BA: 'Europe',
+  ME: 'Europe', MK: 'Europe', AL: 'Europe', UA: 'Europe', BY: 'Europe', MD: 'Europe', LT: 'Europe',
+  LV: 'Europe', EE: 'Europe', RU: 'Europe', CY: 'Europe', MT: 'Europe',
+  // Asia & Middle East
+  CN: 'Asia', JP: 'Asia', KR: 'Asia', KP: 'Asia', TW: 'Asia', HK: 'Asia', MO: 'Asia', MN: 'Asia',
+  IN: 'Asia', PK: 'Asia', BD: 'Asia', LK: 'Asia', NP: 'Asia', BT: 'Asia', MM: 'Asia', TH: 'Asia',
+  VN: 'Asia', LA: 'Asia', KH: 'Asia', MY: 'Asia', SG: 'Asia', ID: 'Asia', PH: 'Asia', BN: 'Asia',
+  TL: 'Asia', KZ: 'Asia', UZ: 'Asia', TM: 'Asia', KG: 'Asia', TJ: 'Asia', AF: 'Asia', IR: 'Asia',
+  IQ: 'Asia', SY: 'Asia', TR: 'Asia', IL: 'Asia', PS: 'Asia', JO: 'Asia', LB: 'Asia', SA: 'Asia',
+  AE: 'Asia', QA: 'Asia', KW: 'Asia', BH: 'Asia', OM: 'Asia', YE: 'Asia', GE: 'Asia', AM: 'Asia', AZ: 'Asia',
+  // Oceania
+  AU: 'Oceania', NZ: 'Oceania', PG: 'Oceania', FJ: 'Oceania', NC: 'Oceania', SB: 'Oceania', VU: 'Oceania',
+  // Africa
+  ZA: 'Africa', EG: 'Africa', NG: 'Africa', KE: 'Africa', MA: 'Africa', DZ: 'Africa', TN: 'Africa',
+  GH: 'Africa', ET: 'Africa', TZ: 'Africa', UG: 'Africa', SN: 'Africa', CI: 'Africa', CM: 'Africa',
+  AO: 'Africa', MZ: 'Africa', ZW: 'Africa', BW: 'Africa', NA: 'Africa', ZM: 'Africa', MW: 'Africa',
+  MG: 'Africa', CD: 'Africa', CG: 'Africa', SD: 'Africa', SS: 'Africa', LY: 'Africa', ML: 'Africa',
+  NE: 'Africa', TD: 'Africa', BF: 'Africa', BJ: 'Africa', TG: 'Africa', GN: 'Africa', SL: 'Africa',
+  LR: 'Africa', MR: 'Africa', SO: 'Africa', RW: 'Africa', BI: 'Africa', GA: 'Africa', GQ: 'Africa',
+}
+
+const REGION_COLORS: Record<string, string> = {
+  'North America': '#4f46e5',
+  Europe: '#2563eb',
+  Asia: '#0d9488',
+  'South America': '#10b981',
+  Oceania: '#0284c7',
+  Africa: '#d97706',
+  Other: '#64748b',
+}
+
+export interface AnalyticsRegionSummary {
+  region: string
+  count: number
+  visitors: number
+  countries: number
+  sharePct: number
+  color: string
+}
+
+export function regionForCountry(code: string): string {
+  return COUNTRY_REGION_MAP[String(code || '').toUpperCase()] ?? 'Other'
+}
+
+export function groupCountriesByRegion(countries: readonly AnalyticsCountryRow[]): AnalyticsRegionSummary[] {
+  const buckets = new Map<string, { count: number, visitors: number, countries: number }>()
+  let total = 0
+  for (const c of countries) {
+    if (c.count <= 0)
+      continue
+    const region = regionForCountry(c.code)
+    const entry = buckets.get(region) ?? { count: 0, visitors: 0, countries: 0 }
+    entry.count += c.count
+    entry.visitors += c.visitors
+    entry.countries += 1
+    buckets.set(region, entry)
+    total += c.count
+  }
+  if (total <= 0)
+    return []
+  return Array.from(buckets.entries())
+    .map(([region, stats]) => ({
+      region,
+      count: stats.count,
+      visitors: stats.visitors,
+      countries: stats.countries,
+      sharePct: Math.round((stats.count / total) * 1000) / 10,
+      color: REGION_COLORS[region] ?? '#64748b',
+    }))
+    .sort((a, b) => b.count - a.count)
+}
+
 export function formatDuration(seconds: number): string {
   const sec = Math.max(0, Math.round(seconds || 0))
   const min = Math.floor(sec / 60)
@@ -1063,6 +1206,288 @@ export function formatVitalValue(metric: string, value: number | null): string {
   return `${Math.round(value)}ms`
 }
 
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
+const SHORT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
+
+function parseBucketDate(bucket: string): { date: Date, hourly: boolean } | null {
+  const raw = String(bucket || '').trim()
+  if (!raw)
+    return null
+  // Hourly UTC buckets: "YYYY-MM-DDTHH" or "YYYY-MM-DD HH"
+  const hourMatch = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2})/.exec(raw)
+  if (hourMatch) {
+    const dt = new Date(Date.UTC(Number(hourMatch[1]), Number(hourMatch[2]) - 1, Number(hourMatch[3]), Number(hourMatch[4])))
+    if (!Number.isNaN(dt.getTime()))
+      return { date: dt, hourly: true }
+  }
+  // Daily buckets: "YYYY-MM-DD"
+  const dayMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw)
+  if (dayMatch) {
+    const dt = new Date(Number(dayMatch[1]), Number(dayMatch[2]) - 1, Number(dayMatch[3]))
+    if (!Number.isNaN(dt.getTime()))
+      return { date: dt, hourly: false }
+  }
+  const fallback = new Date(raw)
+  if (!Number.isNaN(fallback.getTime()))
+    return { date: fallback, hourly: raw.includes('T') || raw.includes(':') }
+  return null
+}
+
+function formatHour12(hour24: number): string {
+  const h = ((hour24 % 24) + 24) % 24
+  const period = h >= 12 ? 'PM' : 'AM'
+  const hour12 = h % 12 === 0 ? 12 : h % 12
+  return `${hour12} ${period}`
+}
+
+export function formatBucketLabel(bucket: string, range: AnalyticsRange, full = false): string {
+  const parsed = parseBucketDate(bucket)
+  if (!parsed)
+    return bucket
+  const { date, hourly } = parsed
+  if (hourly || range === '24h') {
+    const h = formatHour12(date.getHours())
+    if (!full)
+      return h
+    return `${SHORT_MONTHS[date.getMonth()]} ${date.getDate()}, ${h}`
+  }
+  if (range === '7d') {
+    if (!full)
+      return `${SHORT_DAYS[date.getDay()]} ${date.getDate()}`
+    return `${SHORT_DAYS[date.getDay()]}, ${SHORT_MONTHS[date.getMonth()]} ${date.getDate()}`
+  }
+  return `${SHORT_MONTHS[date.getMonth()]} ${date.getDate()}`
+}
+
+function niceAxisCeiling(rawMax: number): { max: number, ticks: number[] } {
+  const v = Math.max(1, Math.ceil(rawMax))
+  if (v <= 2)
+    return { max: 2, ticks: [0, 1, 2] }
+  if (v <= 4)
+    return { max: 4, ticks: [0, 2, 4] }
+  if (v <= 6)
+    return { max: 6, ticks: [0, 2, 4, 6] }
+  if (v <= 9)
+    return { max: 9, ticks: [0, 3, 6, 9] }
+  const mag = 10 ** Math.floor(Math.log10(v))
+  const norm = v / mag
+  let niceNorm = 10
+  if (norm <= 1.2) niceNorm = 1.2
+  else if (norm <= 1.5) niceNorm = 1.5
+  else if (norm <= 2) niceNorm = 2
+  else if (norm <= 3) niceNorm = 3
+  else if (norm <= 4) niceNorm = 4
+  else if (norm <= 5) niceNorm = 5
+  else if (norm <= 6) niceNorm = 6
+  else if (norm <= 8) niceNorm = 8
+  const max = Math.round(niceNorm * mag)
+  const step = max / 3
+  if (Number.isInteger(step))
+    return { max, ticks: [0, step, step * 2, max] }
+  const step4 = max / 4
+  if (Number.isInteger(step4))
+    return { max, ticks: [0, step4, step4 * 2, step4 * 3, max] }
+  const half = Math.round(max / 2)
+  return { max, ticks: [0, half, max] }
+}
+
+/**
+ * Smooth monotone cubic path (Fritsch-Carlson) so curves never overshoot below 0 or above local peaks.
+ */
+function buildSmoothLinePath(pts: ReadonlyArray<{ x: number, y: number }>, minY: number, maxY: number): string {
+  if (pts.length === 0)
+    return ''
+  if (pts.length === 1)
+    return `M${pts[0].x} ${pts[0].y}`
+  if (pts.length === 2)
+    return `M${pts[0].x} ${pts[0].y} L${pts[1].x} ${pts[1].y}`
+
+  const n = pts.length
+  const dx: number[] = []
+  const dy: number[] = []
+  const slope: number[] = []
+  for (let i = 0; i < n - 1; i++) {
+    const dxi = Math.max(0.001, pts[i + 1].x - pts[i].x)
+    const dyi = pts[i + 1].y - pts[i].y
+    dx.push(dxi)
+    dy.push(dyi)
+    slope.push(dyi / dxi)
+  }
+
+  const m: number[] = new Array(n).fill(0)
+  m[0] = slope[0]
+  m[n - 1] = slope[n - 2]
+  for (let i = 1; i < n - 1; i++) {
+    if (slope[i - 1] * slope[i] <= 0) {
+      m[i] = 0
+    }
+    else {
+      const w1 = dx[i - 1] + 2 * dx[i]
+      const w2 = 2 * dx[i - 1] + dx[i]
+      m[i] = (w1 + w2) / (w1 / slope[i - 1] + w2 / slope[i])
+    }
+  }
+
+  const clampY = (y: number): number => +Math.max(minY, Math.min(maxY, y)).toFixed(1)
+  const parts: string[] = [`M${pts[0].x} ${pts[0].y}`]
+  for (let i = 0; i < n - 1; i++) {
+    const seg = dx[i] / 3
+    const c1x = +(pts[i].x + seg).toFixed(1)
+    const c1y = clampY(pts[i].y + m[i] * seg)
+    const c2x = +(pts[i + 1].x - seg).toFixed(1)
+    const c2y = clampY(pts[i + 1].y - m[i + 1] * seg)
+    parts.push(`C${c1x} ${c1y} ${c2x} ${c2y} ${pts[i + 1].x} ${pts[i + 1].y}`)
+  }
+  return parts.join(' ')
+}
+
+export interface ChartDataPoint {
+  index: number
+  bucket: string
+  label: string
+  fullLabel: string
+  pageviews: number
+  visitors: number
+  x: number
+  yViews: number
+  yVisitors: number
+}
+
+export interface TimeseriesChartModel {
+  areaPath: string
+  viewsLine: string
+  visitorsLine: string
+  maxValue: number
+  plotLeft: number
+  plotRight: number
+  plotTop: number
+  plotBottom: number
+  yTicks: Array<{ value: number, label: string, y: number }>
+  xTicks: Array<{ index: number, x: number, label: string, anchor: 'start' | 'middle' | 'end' }>
+  points: ChartDataPoint[]
+  peakPoint: ChartDataPoint | null
+}
+
+export function buildTimeseriesChart(
+  series: readonly AnalyticsSeriesPoint[],
+  range: AnalyticsRange = '24h',
+  width = 880,
+  height = 210,
+  margins?: { left?: number, right?: number, top?: number, bottom?: number },
+): TimeseriesChartModel {
+  const plotLeft = margins?.left ?? 40
+  const plotRight = width - (margins?.right ?? 14)
+  const plotTop = margins?.top ?? 14
+  const plotBottom = height - (margins?.bottom ?? 26)
+  const plotW = Math.max(10, plotRight - plotLeft)
+  const plotH = Math.max(10, plotBottom - plotTop)
+
+  if (series.length === 0) {
+    return {
+      areaPath: '',
+      viewsLine: '',
+      visitorsLine: '',
+      maxValue: 0,
+      plotLeft,
+      plotRight,
+      plotTop,
+      plotBottom,
+      yTicks: [],
+      xTicks: [],
+      points: [],
+      peakPoint: null,
+    }
+  }
+
+  const rawMax = Math.max(1, ...series.map(p => Math.max(p.pageviews, p.visitors)))
+  const { max: maxVal, ticks: yValues } = niceAxisCeiling(rawMax)
+  const stepX = series.length > 1 ? plotW / (series.length - 1) : 0
+  const xFor = (i: number): number => series.length === 1 ? +(plotLeft + plotW / 2).toFixed(1) : +(plotLeft + i * stepX).toFixed(1)
+  const yFor = (v: number): number => +(plotTop + (1 - Math.max(0, v) / maxVal) * plotH).toFixed(1)
+
+  const points: ChartDataPoint[] = series.map((p, i) => ({
+    index: i,
+    bucket: p.bucket,
+    label: formatBucketLabel(p.bucket, range, false),
+    fullLabel: formatBucketLabel(p.bucket, range, true),
+    pageviews: p.pageviews,
+    visitors: p.visitors,
+    x: xFor(i),
+    yViews: yFor(p.pageviews),
+    yVisitors: yFor(p.visitors),
+  }))
+
+  const viewCoords = points.map(p => ({ x: p.x, y: p.yViews }))
+  const visCoords = points.map(p => ({ x: p.x, y: p.yVisitors }))
+  const viewsLine = buildSmoothLinePath(viewCoords, plotTop, plotBottom)
+  const visitorsLine = buildSmoothLinePath(visCoords, plotTop, plotBottom)
+  const areaPath = points.length === 1
+    ? `M${plotLeft} ${plotBottom} L${points[0].x} ${points[0].yViews} L${plotRight} ${plotBottom} Z`
+    : `${viewsLine} L${points[points.length - 1].x} ${plotBottom} L${points[0].x} ${plotBottom} Z`
+
+  const yTicks = yValues.map(val => ({
+    value: val,
+    label: formatCount(val),
+    y: yFor(val),
+  }))
+
+  const desiredTicks = width >= 600 ? 6 : 4
+  const xIndices = new Set<number>()
+  if (points.length <= desiredTicks) {
+    for (let i = 0; i < points.length; i++)
+      xIndices.add(i)
+  }
+  else {
+    for (let k = 0; k < desiredTicks; k++) {
+      const idx = Math.round((k / (desiredTicks - 1)) * (points.length - 1))
+      xIndices.add(idx)
+    }
+  }
+  const sortedIndices = Array.from(xIndices).sort((a, b) => a - b)
+  const xTicks = sortedIndices.map((idx, pos) => ({
+    index: idx,
+    x: points[idx].x,
+    label: points[idx].label,
+    anchor: (pos === 0 ? 'start' : (pos === sortedIndices.length - 1 ? 'end' : 'middle')) as 'start' | 'middle' | 'end',
+  }))
+
+  let peakPoint: ChartDataPoint | null = null
+  for (const pt of points) {
+    if (pt.pageviews > 0 && (!peakPoint || pt.pageviews > peakPoint.pageviews))
+      peakPoint = pt
+  }
+
+  return {
+    areaPath,
+    viewsLine,
+    visitorsLine,
+    maxValue: maxVal,
+    plotLeft,
+    plotRight,
+    plotTop,
+    plotBottom,
+    yTicks,
+    xTicks,
+    points,
+    peakPoint,
+  }
+}
+
+export function nearestBucketIndex(points: readonly ChartDataPoint[], viewBoxX: number): number {
+  if (points.length === 0)
+    return -1
+  let bestIdx = 0
+  let bestDist = Math.abs(points[0].x - viewBoxX)
+  for (let i = 1; i < points.length; i++) {
+    const dist = Math.abs(points[i].x - viewBoxX)
+    if (dist < bestDist) {
+      bestDist = dist
+      bestIdx = i
+    }
+  }
+  return bestIdx
+}
+
 /**
  * Build reactive SVG area & line paths for native `<Svg>` (AppKit CoreGraphics & UIKit).
  * Uses solid fill-opacity rather than `<linearGradient>` so CoreGraphics IR renders crisply.
@@ -1072,20 +1497,11 @@ export function buildTimeseriesPaths(
   width = 640,
   height = 176,
 ): { areaPath: string, viewsLine: string, visitorsLine: string, maxValue: number } {
-  if (series.length === 0)
-    return { areaPath: '', viewsLine: '', visitorsLine: '', maxValue: 0 }
-  const padY = 12
-  const plotH = height - padY * 2
-  const bottom = height - padY
-  const maxVal = Math.max(1, ...series.map(p => Math.max(p.pageviews, p.visitors)))
-  const stepX = series.length > 1 ? width / (series.length - 1) : width
-  const xFor = (i: number): number => series.length === 1 ? width / 2 : +(i * stepX).toFixed(1)
-  const yFor = (v: number): number => +(padY + (1 - Math.max(0, v) / maxVal) * plotH).toFixed(1)
-
-  const viewPts = series.map((p, i) => `${xFor(i)} ${yFor(p.pageviews)}`)
-  const visPts = series.map((p, i) => `${xFor(i)} ${yFor(p.visitors)}`)
-  const viewsLine = viewPts.map((pt, i) => `${i === 0 ? 'M' : 'L'}${pt}`).join(' ')
-  const visitorsLine = visPts.map((pt, i) => `${i === 0 ? 'M' : 'L'}${pt}`).join(' ')
-  const areaPath = `M${xFor(0)} ${bottom} L${viewPts.join(' L')} L${xFor(series.length - 1)} ${bottom} Z`
-  return { areaPath, viewsLine, visitorsLine, maxValue: maxVal }
+  const chart = buildTimeseriesChart(series, '24h', width, height, { left: 4, right: 4, top: 10, bottom: 10 })
+  return {
+    areaPath: chart.areaPath,
+    viewsLine: chart.viewsLine,
+    visitorsLine: chart.visitorsLine,
+    maxValue: chart.maxValue,
+  }
 }

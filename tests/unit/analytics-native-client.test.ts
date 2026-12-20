@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'bun:test'
-import { abbreviateLocalPath, fetchAnalyticsDashboard, formatCount, maskAnalyticsKey, normalizeAnalyticsHost, rateVital, verifyAndSaveKey } from '../../resources/native/analytics-client'
+import {
+  abbreviateLocalPath,
+  buildTimeseriesChart,
+  deviceSymbol,
+  fetchAnalyticsDashboard,
+  formatCount,
+  formatCountWithUnit,
+  friendlyCountryName,
+  groupCountriesByRegion,
+  maskAnalyticsKey,
+  nearestBucketIndex,
+  normalizeAnalyticsHost,
+  pluralize,
+  rateVital,
+  siteIdentityColor,
+  verifyAndSaveKey,
+} from '../../resources/native/analytics-client'
 
 describe('AnalyticsHQ native client', () => {
   it('normalizes hosts, abbreviates local paths, rates Core Web Vitals, and masks keys', () => {
@@ -11,6 +27,53 @@ describe('AnalyticsHQ native client', () => {
     expect(rateVital('LCP', 3100)).toBe('needs-improvement')
     expect(rateVital('TTFB', 2100)).toBe('poor')
     expect(rateVital('INP', 120)).toBe('good')
+  })
+
+  it('pluralizes counts accurately across singular, zero, and plural labels', () => {
+    expect(pluralize(1, 'pageview')).toBe('pageview')
+    expect(pluralize(0, 'pageview')).toBe('pageviews')
+    expect(pluralize(2, 'pageview')).toBe('pageviews')
+    expect(formatCountWithUnit(1, 'pageview')).toBe('1 pageview')
+    expect(formatCountWithUnit(1, 'session')).toBe('1 session')
+    expect(formatCountWithUnit(1, 'country', 'countries')).toBe('1 country')
+    expect(formatCountWithUnit(3, 'country', 'countries')).toBe('3 countries')
+    expect(formatCountWithUnit(1, 'active path')).toBe('1 active path')
+    expect(formatCountWithUnit(1250, 'visitor')).toBe('1.3k visitors')
+    expect(friendlyCountryName('US', 'United States of America')).toBe('United States')
+    expect(deviceSymbol('Mobile')).toBe('iphone')
+    expect(deviceSymbol('Desktop')).toBe('desktopcomputer')
+    expect(siteIdentityColor('site-a')).toMatch(/^#[0-9a-f]{6}$/i)
+  })
+
+  it('builds labeled interactive timeseries charts and finds nearest hovered bucket', () => {
+    const series = [
+      { bucket: '2026-12-19T00', pageviews: 0, visitors: 0 },
+      { bucket: '2026-12-19T06', pageviews: 1, visitors: 1 },
+      { bucket: '2026-12-19T12', pageviews: 0, visitors: 0 },
+      { bucket: '2026-12-19T18', pageviews: 1, visitors: 1 },
+    ]
+    const chart = buildTimeseriesChart(series, '24h', 880, 210)
+    expect(chart.maxValue).toBe(2)
+    expect(chart.yTicks.map(t => t.value)).toEqual([0, 1, 2])
+    expect(chart.xTicks.length).toBeGreaterThanOrEqual(4)
+    expect(chart.points).toHaveLength(4)
+    expect(chart.peakPoint?.index).toBe(1)
+    expect(chart.viewsLine.startsWith('M')).toBe(true)
+    expect(chart.areaPath.endsWith('Z')).toBe(true)
+    expect(nearestBucketIndex(chart.points, chart.points[2].x)).toBe(2)
+  })
+
+  it('groups countries into regional audience summaries', () => {
+    const regions = groupCountriesByRegion([
+      { code: 'US', name: 'United States', flag: '🇺🇸', count: 60, visitors: 40 },
+      { code: 'CA', name: 'Canada', flag: '🇨🇦', count: 20, visitors: 15 },
+      { code: 'DE', name: 'Germany', flag: '🇩🇪', count: 20, visitors: 12 },
+    ])
+    expect(regions[0]?.region).toBe('North America')
+    expect(regions[0]?.countries).toBe(2)
+    expect(regions[0]?.sharePct).toBe(80)
+    expect(regions[1]?.region).toBe('Europe')
+    expect(regions[1]?.sharePct).toBe(20)
   })
 
   it('verifies site key and maps summary devices, browsers, vitals, and usage', async () => {

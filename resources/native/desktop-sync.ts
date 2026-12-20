@@ -67,6 +67,13 @@ export interface CraftStatusItemOptions {
   }
 }
 
+export interface DesktopModifiers {
+  command: boolean
+  shift: boolean
+  option: boolean
+  control: boolean
+}
+
 export interface CraftBridgeHandle {
   storage?: {
     getSync?: (key: string) => unknown
@@ -91,6 +98,7 @@ export interface CraftBridgeHandle {
     focus?: (name?: string) => Promise<void> | void
     show?: (name?: string) => Promise<void> | void
     onCommand?: (handler: (id: string) => void) => (() => void) | void
+    onModifiers?: (handler: (modifiers: DesktopModifiers) => void) => (() => void) | void
     onMessage?: (handler: (msg: unknown, from: string) => void) => (() => void) | void
     onOpenURL?: (handler: (url: string) => void) => (() => void) | void
     launchAtLogin?: {
@@ -383,6 +391,43 @@ export function onDesktopCommand(handler: (id: string) => void): () => void {
   }
   catch {}
   return () => {}
+}
+
+export function onDesktopModifiers(handler: (modifiers: DesktopModifiers) => void): () => void {
+  try {
+    const register = craftHandle()?.desktop?.onModifiers
+    if (typeof register === 'function') {
+      const stop = register((mods) => {
+        if (mods && typeof mods === 'object') {
+          handler({
+            command: Boolean(mods.command),
+            shift: Boolean(mods.shift),
+            option: Boolean(mods.option),
+            control: Boolean(mods.control),
+          })
+        }
+      })
+      if (typeof stop === 'function')
+        return stop
+    }
+  }
+  catch {}
+  return () => {}
+}
+
+export async function showNativeContextMenu(items: NativeMenuItem[]): Promise<string | null> {
+  try {
+    const fn = craftHandle()?.desktop?.contextMenu
+    if (typeof fn === 'function') {
+      const chosen = await fn(items.map(item => ({
+        ...item,
+        title: item.label,
+      })))
+      return typeof chosen === 'string' && chosen.length > 0 ? chosen : null
+    }
+  }
+  catch {}
+  return null
 }
 
 export function onDesktopMessage(handler: (message: Record<string, unknown>, from: string) => void): () => void {
