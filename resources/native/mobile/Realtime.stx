@@ -5,6 +5,7 @@ import {
   fetchAnalyticsDashboard,
   formatCount,
   hydrateSecureProfiles,
+  readEventText,
   subscribeLiveStream,
   triggerHaptic,
 } from '../analytics-client'
@@ -28,6 +29,13 @@ const live = state<AnalyticsLiveSnapshot>({
   locations: [],
   points: [],
 })
+
+const MAP_SEGMENTS = ['Vector', 'Apple Maps'] as const
+
+function handleMapSegment(ev: unknown): void {
+  const raw = readEventText(ev)
+  mapMode.set(raw === '1' || raw === 'Apple Maps' || raw === 'mapkit' ? 'mapkit' : 'vector')
+}
 
 let stopStream: (() => void) | null = null
 
@@ -121,7 +129,7 @@ onMount(() => {
       </View>
       <View class="flex-row gap-1.5 items-center px-3 py-1.5 bg-emerald-500/15 rounded-full">
         <View class="h-2.5 w-2.5 bg-emerald-500 rounded-full" />
-        <Text class="font-bold text-base text-emerald-700 dark:text-emerald-300" style="font-variant-numeric: tabular-nums" :text="formatCount(live().activeVisitors)" />
+        <Text class="font-bold text-base text-emerald-700 dark:text-emerald-300" :text="formatCount(live().activeVisitors)" />
       </View>
     </View>
 
@@ -138,21 +146,12 @@ onMount(() => {
       <View class="flex-col gap-2.5 p-3.5 bg-white dark:bg-neutral-900 rounded-2xl">
         <View class="flex-row items-center justify-between">
           <Text class="font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Live Global Pulse'" />
-          <View class="flex-row gap-1">
-            <Pressable
-              class="px-2.5 py-1 rounded-full"
-              :style="mapMode() === 'vector' ? 'background-color: #2563eb' : 'background-color: #94a3b822'"
-              @click="mapMode.set('vector')"
-            >
-              <Text class="font-semibold text-[11px]" :style="mapMode() === 'vector' ? 'color: #ffffff' : 'color: #64748b'" :text="'Vector'" />
-            </Pressable>
-            <Pressable
-              class="px-2.5 py-1 rounded-full"
-              :style="mapMode() === 'mapkit' ? 'background-color: #2563eb' : 'background-color: #94a3b822'"
-              @click="mapMode.set('mapkit')"
-            >
-              <Text class="font-semibold text-[11px]" :style="mapMode() === 'mapkit' ? 'color: #ffffff' : 'color: #64748b'" :text="'Map'" />
-            </Pressable>
+          <View class="w-[168px]">
+            <NativeSegmentedControl
+              :segments="MAP_SEGMENTS"
+              :selectedIndex="mapMode() === 'mapkit' ? 1 : 0"
+              @change="handleMapSegment($event)"
+            />
           </View>
         </View>
 
@@ -210,7 +209,7 @@ onMount(() => {
           </View>
           <View :for="p in live().topPages" :key="p.path" class="flex-row items-center justify-between px-4 py-3 border-b border-neutral-100 dark:border-neutral-800">
             <Text class="flex-1 pr-3 font-medium text-neutral-900 text-sm dark:text-white" :numberOfLines="1" :text="p.path" />
-            <Text class="font-bold text-emerald-600 text-xs dark:text-emerald-400" style="font-variant-numeric: tabular-nums" :text="p.visitors + ' online'" />
+            <Text class="font-bold text-emerald-600 text-xs dark:text-emerald-400" :text="p.visitors + ' online'" />
           </View>
         </View>
       </View>
@@ -224,7 +223,7 @@ onMount(() => {
           </View>
           <View :for="loc in live().locations" :key="loc.country + '-' + loc.label" class="flex-row items-center justify-between px-4 py-3 border-b border-neutral-100 dark:border-neutral-800">
             <Text class="flex-1 pr-3 font-medium text-neutral-900 text-sm dark:text-white" :text="(countryFlagEmoji(loc.country) + ' ' + loc.label).trim()" />
-            <Text class="font-bold text-blue-600 text-xs dark:text-blue-400" style="font-variant-numeric: tabular-nums" :text="String(loc.visitors)" />
+            <Text class="font-bold text-blue-600 text-xs dark:text-blue-400" :text="String(loc.visitors)" />
           </View>
         </View>
       </View>

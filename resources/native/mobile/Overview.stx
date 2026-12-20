@@ -2,11 +2,12 @@
 import type { AnalyticsProfile, AnalyticsRange, AnalyticsSummary } from '../analytics-client'
 import {
   activeProfile,
-  buildTimeseriesPaths,
+  buildTimeseriesChart,
   DEFAULT_ANALYTICS_URL,
   emptyAnalyticsSummary,
   fetchAnalyticsDashboard,
   formatCount,
+  formatCountWithUnit,
   formatDelta,
   formatDuration,
   formatVitalValue,
@@ -18,6 +19,7 @@ import {
   readEventText,
   selectProfile,
   setStoredRange,
+  siteIdentityColor,
   triggerHaptic,
 } from '../analytics-client'
 import { onMobileAppear, shareNativeText } from '../desktop-sync'
@@ -32,18 +34,25 @@ const errorText = state('')
 const fetchedAt = state('')
 const isCached = state(false)
 const switcherOpen = state(false)
+const switchNotice = state('')
 const summary = state<AnalyticsSummary>(emptyAnalyticsSummary())
 
-const chart = derived(() => buildTimeseriesPaths(summary().timeseries, 340, 148))
+const chart = derived(() => buildTimeseriesChart(summary().timeseries, range(), 340, 174, { left: 32, right: 10, top: 12, bottom: 24 }))
 const pvDelta = derived(() => formatDelta(summary().pageviews, summary().previous?.pageviews))
 const visDelta = derived(() => formatDelta(summary().visitors, summary().previous?.visitors))
 const durDelta = derived(() => formatDelta(summary().avgDurationSeconds, summary().previous?.avgDurationSeconds))
+const siteColor = derived(() => {
+  const p = profile()
+  return p ? siteIdentityColor(p.id || p.name) : '#2563eb'
+})
 
 const rankedPages = derived(() => {
   const list = summary().topPages
   const max = Math.max(1, list[0]?.pageviews ?? 1)
   return list.slice(0, 8).map(p => ({ ...p, pct: Math.max(6, Math.round((p.pageviews / max) * 100)) }))
 })
+
+const switchNoticeClear = useTimeout(() => switchNotice.set(''), 2200)
 
 function vitalDotColor(rating: string): string {
   if (rating === 'good') return '#10b981'
@@ -52,7 +61,7 @@ function vitalDotColor(rating: string): string {
   return '#94a3b8'
 }
 
-async function refresh(silent = false): Promise<void> {
+async function refresh(silent = false, fromSwitch = false): Promise<void> {
   if (!silent)
     triggerHaptic('selection')
   await hydrateSecureProfiles()
@@ -61,12 +70,17 @@ async function refresh(silent = false): Promise<void> {
   profiles.set(loadProfiles().profiles)
   if (!current)
     return
-  if (summary().pageviews === 0 && summary().timeseries.length === 0) {
+  if (fromSwitch || (summary().pageviews === 0 && summary().timeseries.length === 0)) {
     const cached = loadCachedSnapshot(current.id, range())
     if (cached) {
       summary.set(cached.summary)
       fetchedAt.set(cached.fetchedAt)
       isCached.set(true)
+    }
+    else if (fromSwitch) {
+      summary.set(emptyAnalyticsSummary())
+      fetchedAt.set('')
+      isCached.set(false)
     }
   }
   loading.set(true)
@@ -101,14 +115,19 @@ function handleRangeChange(e: unknown): void {
 }
 
 function pickSite(id: string): void {
+  const prevId = profile()?.id
   const picked = selectProfile(id)
   if (!picked)
     return
   triggerHaptic('selection')
+  switcherOpen.set(false)
+  if (picked.id === prevId)
+    return
   profile.set(picked)
   profiles.set(loadProfiles().profiles)
-  switcherOpen.set(false)
-  void refresh(true)
+  switchNotice.set(`Switched to ${picked.name}`)
+  switchNoticeClear.start()
+  void refresh(true, true)
 }
 
 async function shareSnapshot(): Promise<void> {
@@ -118,7 +137,7 @@ async function shareSnapshot(): Promise<void> {
   triggerHaptic('selection')
   await shareNativeText({
     title: `${p.name} (${range()})`,
-    text: `${p.name} (${range()}): ${formatCount(summary().visitors)} visitors, ${formatCount(summary().pageviews)} pageviews, ${formatCount(summary().realtimeVisitors)} online now.`,
+    text: `${p.name} (${range()}): ${formatCountWithUnit(summary().visitors, 'visitor')}, ${formatCountWithUnit(summary().pageviews, 'pageview')}, ${formatCount(summary().realtimeVisitors)} online now.`,
     url: `${p.url}/dashboard?site=${encodeURIComponent(p.siteId)}`,
   })
 }
@@ -140,12 +159,15 @@ onMount(() => {
     <!-- Top Bar: Site Switcher + Live Pill + Share -->
     <View class="flex-row gap-2 items-center justify-between">
       <Pressable class="flex-1 flex-row gap-2 items-center" @click="profiles().length > 1 ? switcherOpen.set(true) : undefined">
-        <View class="items-center justify-center h-8 w-8 bg-blue-600/15 rounded-lg">
-          <Icon symbol="chart.xyaxis.line" class="h-4 w-4" style="color: #2563eb" />
+        <View class="items-center justify-center h-8 w-8 rounded-lg" :style="'background-color: ' + siteColor() + '24'">
+          <View class="h-2.5 w-2.5 rounded-full" :style="'background-color: ' + siteColor()" />
         </View>
         <View class="flex-1 flex-col">
-          <Text class="font-bold text-lg text-neutral-900 dark:text-white" :numberOfLines="1" :text="profile()?.name || 'AnalyticsHQ'" />
-          <Text class="text-neutral-500 text-xs dark:text-neutral-400" :text="fetchedAt() ? ((isCached() ? 'Cached · ' : 'Updated ') + fetchedAt()) : 'Privacy-first web analytics'" />
+          <View class="flex-row gap-1 items-center">
+            <Text class="font-bold text-lg text-neutral-900 dark:text-white" :numberOfLines="1" :text="profile()?.name || 'AnalyticsHQ'" />
+            <Icon :if="profiles().length > 1" symbol="chevron.down" class="h-3 w-3" style="color: #64748b" />
+          </View>
+          <Text class="text-neutral-500 text-xs dark:text-neutral-400" :text="switchNotice() || (fetchedAt() ? ((isCached() ? 'Cached · ' : 'Updated ') + fetchedAt()) : 'Privacy-first web analytics')" />
         </View>
       </Pressable>
 
@@ -192,7 +214,7 @@ onMount(() => {
             <Text class="font-medium text-neutral-500 text-xs dark:text-neutral-400" :text="'Visitors'" />
             <Text :if="!visDelta().neutral" class="font-semibold text-[11px]" :style="visDelta().positive ? 'color: #059669' : 'color: #dc2626'" :text="visDelta().label" />
           </View>
-          <Text class="font-bold text-2xl text-neutral-900 dark:text-white" style="font-variant-numeric: tabular-nums" :text="formatCount(summary().visitors)" />
+          <Text class="font-bold text-2xl text-neutral-900 dark:text-white" :text="formatCount(summary().visitors)" />
         </View>
 
         <View class="flex-1 flex-col gap-1 p-3.5 bg-white dark:bg-neutral-900 rounded-2xl">
@@ -200,14 +222,14 @@ onMount(() => {
             <Text class="font-medium text-neutral-500 text-xs dark:text-neutral-400" :text="'Pageviews'" />
             <Text :if="!pvDelta().neutral" class="font-semibold text-[11px]" :style="pvDelta().positive ? 'color: #059669' : 'color: #dc2626'" :text="pvDelta().label" />
           </View>
-          <Text class="font-bold text-2xl text-neutral-900 dark:text-white" style="font-variant-numeric: tabular-nums" :text="formatCount(summary().pageviews)" />
+          <Text class="font-bold text-2xl text-neutral-900 dark:text-white" :text="formatCount(summary().pageviews)" />
         </View>
       </View>
 
       <View class="flex-row gap-2.5">
         <View class="flex-1 flex-col gap-1 p-3.5 bg-white dark:bg-neutral-900 rounded-2xl">
           <Text class="font-medium text-neutral-500 text-xs dark:text-neutral-400" :text="'Bounce Rate'" />
-          <Text class="font-bold text-2xl text-neutral-900 dark:text-white" style="font-variant-numeric: tabular-nums" :text="Math.round(summary().bounceRate) + '%'" />
+          <Text class="font-bold text-2xl text-neutral-900 dark:text-white" :text="Math.round(summary().bounceRate) + '%'" />
         </View>
 
         <View class="flex-1 flex-col gap-1 p-3.5 bg-white dark:bg-neutral-900 rounded-2xl">
@@ -215,21 +237,49 @@ onMount(() => {
             <Text class="font-medium text-neutral-500 text-xs dark:text-neutral-400" :text="'Avg Visit'" />
             <Text :if="!durDelta().neutral" class="font-semibold text-[11px]" :style="durDelta().positive ? 'color: #059669' : 'color: #dc2626'" :text="durDelta().label" />
           </View>
-          <Text class="font-bold text-2xl text-neutral-900 dark:text-white" style="font-variant-numeric: tabular-nums" :text="formatDuration(summary().avgDurationSeconds)" />
+          <Text class="font-bold text-2xl text-neutral-900 dark:text-white" :text="formatDuration(summary().avgDurationSeconds)" />
         </View>
       </View>
 
-      <!-- Native <Svg> Timeseries Chart -->
+      <!-- Labeled Native <Svg> Timeseries Chart -->
       <View class="flex-col gap-2 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
         <View class="flex-row items-center justify-between">
-          <Text class="font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Traffic Trend'" />
-          <Text class="text-neutral-400 text-xs" :text="formatCount(summary().sessions) + ' sessions'" />
+          <Text class="font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Traffic Trend (' + range() + ')'" />
+          <Text class="text-neutral-400 text-xs" :text="formatCountWithUnit(summary().sessions, 'session')" />
         </View>
-        <View :if="summary().timeseries.length > 0" class="h-[148px] w-full">
-          <svg viewBox="0 0 340 148" class="h-[148px] w-full">
-            <line x1="0" y1="37" x2="340" y2="37" stroke="#94a3b8" stroke-opacity="0.2" stroke-width="1" />
-            <line x1="0" y1="74" x2="340" y2="74" stroke="#94a3b8" stroke-opacity="0.2" stroke-width="1" />
-            <line x1="0" y1="111" x2="340" y2="111" stroke="#94a3b8" stroke-opacity="0.2" stroke-width="1" />
+        <View :if="summary().timeseries.length > 0" class="h-[174px] w-full">
+          <svg viewBox="0 0 340 174" class="h-[174px] w-full">
+            <line
+              :for="tick in chart().yTicks"
+              :key="'my-' + tick.value"
+              :x1="chart().plotLeft"
+              :y1="tick.y"
+              :x2="chart().plotRight"
+              :y2="tick.y"
+              stroke="#94a3b8"
+              :stroke-opacity="tick.value === 0 ? 0.3 : 0.16"
+              stroke-width="1"
+            />
+            <text
+              :for="tick in chart().yTicks"
+              :key="'mly-' + tick.value"
+              :x="chart().plotLeft - 6"
+              :y="tick.y"
+              fill="#64748b"
+              font-size="9"
+              text-anchor="end"
+              dominant-baseline="middle"
+            >{{ tick.label }}</text>
+            <text
+              :for="tick in chart().xTicks"
+              :key="'mlx-' + tick.index"
+              :x="tick.x"
+              :y="chart().plotBottom + 14"
+              fill="#64748b"
+              font-size="9"
+              :text-anchor="tick.anchor"
+              dominant-baseline="middle"
+            >{{ tick.label }}</text>
             <path :d="chart().areaPath" fill="#2563eb" fill-opacity="0.16" />
             <path :d="chart().viewsLine" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
             <path :d="chart().visitorsLine" fill="none" stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
@@ -247,7 +297,7 @@ onMount(() => {
               <Text class="font-bold text-[10px] text-neutral-500 dark:text-neutral-400" :text="v.metric" />
               <View class="h-2 w-2 rounded-full" :style="'background-color: ' + vitalDotColor(v.rating)" />
             </View>
-            <Text class="font-bold text-neutral-900 text-sm dark:text-white" style="font-variant-numeric: tabular-nums" :text="formatVitalValue(v.metric, v.value)" />
+            <Text class="font-bold text-neutral-900 text-sm dark:text-white" :text="formatVitalValue(v.metric, v.value)" />
           </View>
         </View>
       </View>
@@ -262,7 +312,7 @@ onMount(() => {
           <View :for="p in rankedPages()" :key="p.path" class="flex-col gap-1.5 px-4 py-3 border-b border-neutral-100 dark:border-neutral-800">
             <View class="flex-row gap-2 items-center justify-between">
               <Text class="flex-1 font-medium text-neutral-900 text-sm dark:text-white" :numberOfLines="1" :text="p.path" />
-              <Text class="font-bold text-blue-600 text-xs dark:text-blue-400" style="font-variant-numeric: tabular-nums" :text="formatCount(p.pageviews)" />
+              <Text class="font-bold text-blue-600 text-xs dark:text-blue-400" :text="formatCountWithUnit(p.pageviews, 'view')" />
             </View>
             <View class="overflow-hidden h-1.5 bg-stone-100 dark:bg-neutral-800 rounded-full">
               <View class="h-1.5 bg-blue-600 rounded-full" :style="'width: ' + p.pct + '%'" />
@@ -281,9 +331,10 @@ onMount(() => {
         <Pressable
           :for="item in profiles()"
           :key="item.id"
-          class="flex-row items-center justify-between px-4 py-3.5 border-b border-neutral-100 dark:border-neutral-800"
+          class="flex-row gap-3 items-center justify-between px-4 py-3.5 border-b border-neutral-100 dark:border-neutral-800"
           @click="pickSite(item.id)"
         >
+          <View class="h-2.5 w-2.5 rounded-full" :style="'background-color: ' + siteIdentityColor(item.id || item.name)" />
           <View class="flex-1 flex-col pr-3">
             <Text class="font-semibold text-neutral-900 text-sm dark:text-white" :text="item.name" />
             <Text class="text-neutral-500 text-xs dark:text-neutral-400" :text="item.siteId" />
