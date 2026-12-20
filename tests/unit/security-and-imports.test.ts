@@ -22,6 +22,9 @@ import {
 import {
   countryFlagEmoji,
   NATIVE_COUNTRY_CENTROIDS,
+  NATIVE_MAP_GRATICULE_PATHS,
+  NATIVE_MAP_OCEAN_PATH,
+  NATIVE_MAP_REGIONS,
   NATIVE_MICRO_MARKERS,
   NATIVE_WORLD_COUNTRIES,
 } from '../../resources/native/world-paths'
@@ -216,14 +219,32 @@ describe('Native client & offline world map regressions', () => {
     ])
     expect(paths.areaPath.startsWith('M')).toBe(true)
     expect(paths.areaPath.endsWith('Z')).toBe(true)
-    expect(paths.viewsLine).toContain('L')
-    expect(paths.visitorsLine).toContain('L')
+    expect(paths.viewsLine).toMatch(/[CL]/)
+    expect(paths.visitorsLine).toMatch(/[CL]/)
     expect(formatDelta(120, 100)).toEqual({ label: '+20%', positive: true, neutral: false })
     expect(formatDelta(80, 100)).toEqual({ label: '-20%', positive: false, neutral: false })
   })
 
-  test('offline native world paths cover 170+ countries, micro-countries, centroids, and flags', () => {
+  test('offline native world paths use Natural Earth I strictly within 0 0 800 380 with ocean, graticules, and region presets', () => {
     expect(NATIVE_WORLD_COUNTRIES.length).toBeGreaterThanOrEqual(170)
+    expect(NATIVE_MAP_OCEAN_PATH.startsWith('M')).toBe(true)
+    expect(NATIVE_MAP_OCEAN_PATH.endsWith('Z')).toBe(true)
+    expect(NATIVE_MAP_GRATICULE_PATHS.length).toBeGreaterThanOrEqual(9)
+    expect(NATIVE_MAP_GRATICULE_PATHS.some(g => g.isEquator)).toBe(true)
+    expect(NATIVE_MAP_REGIONS.map(r => r.id)).toEqual(['world', 'na', 'eu', 'apac', 'latam'])
+
+    // Every country vertex stays cleanly inside 0..800 x 0..380 (no Russia overflow or Greenland top clipping).
+    for (const c of NATIVE_WORLD_COUNTRIES) {
+      for (const m of c.d.matchAll(/([0-9.]+)\s+([0-9.]+)/g)) {
+        const x = Number(m[1])
+        const y = Number(m[2])
+        expect(x).toBeGreaterThanOrEqual(10)
+        expect(x).toBeLessThanOrEqual(790)
+        expect(y).toBeGreaterThanOrEqual(10)
+        expect(y).toBeLessThanOrEqual(370)
+      }
+    }
+
     expect(NATIVE_MICRO_MARKERS.some(m => m.id === 'SG')).toBe(true)
     expect(NATIVE_COUNTRY_CENTROIDS.US).toBeDefined()
     expect(NATIVE_COUNTRY_CENTROIDS.SG).toBeDefined()
@@ -251,6 +272,7 @@ describe('Native client & offline world map regressions', () => {
     expect(mainSrc).toContain('focusNativeMainWindow')
     const popoverSrc = readFileSync(join(import.meta.dir, '../../resources/native/desktop/MenuBarPopover.stx'), 'utf8')
     expect(popoverSrc).toContain('focusNativeMainWindow')
-    expect(popoverSrc).toContain('setRange(\'7d\')')
+    expect(popoverSrc).toContain('NativeSegmentedControl')
+    expect(popoverSrc).toContain('handleRangeChange')
   })
 })
