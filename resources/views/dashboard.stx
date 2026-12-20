@@ -31,7 +31,7 @@ import { placeLabel, plural, timeAgo, visitorLabel } from '../../app/Support/vis
 import { TZ_COOKIE, validTimeZone, zonedKey, zoneLabel } from '../../app/Support/timezone'
 import { DEFAULT_PLAN } from '../../config/plans'
 import type { VitalMetric } from '../../app/Analytics/vitals'
-import { buildDeviceReport, buildReport, formatVital, RATING_COLOR, VITAL_THRESHOLDS } from '../../app/Analytics/vitals'
+import { buildDeviceReport, buildReport, formatVital, RATING_COLOR, VITAL_FULL_NAMES, VITAL_THRESHOLDS, vitalMarkerPercent, vitalTip } from '../../app/Analytics/vitals'
 import privacy from '../../config/privacy'
 import { num, text } from '../../app/Support/rows'
 import type { Row } from '../../app/Support/rows'
@@ -1157,7 +1157,10 @@ const countryVisitorTotals: Record<string, number> = Object.fromEntries(
 )
 const vitalsWithThresholds = vitals.map(v => ({
   ...v,
+  fullName: VITAL_FULL_NAMES[v.metric],
   goodThresholdLabel: formatVital(v.metric, VITAL_THRESHOLDS[v.metric][0]),
+  markerPct: vitalMarkerPercent(v.metric, v.value),
+  tip: vitalTip(v.metric, v.rating),
 }))
 /**
  * `{ US: 'United States' }` for the map's tooltips, keyed like countryTotals.
@@ -3105,7 +3108,7 @@ onMount(() => {
         @foreach (vitalsWithThresholds as vital)
           <div>
             <div class="flex gap-1.5 items-baseline">
-              <span class="font-medium text-text-3 text-xs tracking-wider uppercase">{{ vital.metric }}</span>
+              <span class="font-medium text-text-3 text-xs tracking-wider uppercase" title="{{ vital.fullName }}">{{ vital.metric }}</span>
               @if (vital.value !== null)
                 <span class="text-xs" style="color: {{ ratingColor(vital.rating) }}" title="{{ vital.rating }}" aria-hidden="true">●</span>
                 <span class="sr-only">{{ vital.rating }}</span>
@@ -3113,7 +3116,20 @@ onMount(() => {
             </div>
             @if (vital.value !== null)
               <div class="mt-1 font-semibold tabular-nums text-lg mono">{{ formatVital(vital.metric, vital.value) }}</div>
-              <div class="text-text-3 text-xs mono">{{ Number(vital.samples).toLocaleString() }} {{ Number(vital.samples) === 1 ? 'sample' : 'samples' }}</div>
+              @if (vital.markerPct !== null)
+                <div class="relative mt-1.5 h-1.5 w-full bg-border rounded-full" aria-hidden="true">
+                  <div class="flex overflow-hidden gap-0.5 h-full w-full rounded-full">
+                    <div class="h-full" style="width: 44%; background: var(--good)"></div>
+                    <div class="h-full" style="width: 24%; background: var(--warn)"></div>
+                    <div class="h-full" style="width: 32%; background: var(--bad)"></div>
+                  </div>
+                  <div class="absolute top-1/2 h-2.5 w-2.5 bg-[var(--panel)] border-2 rounded-full -translate-x-1/2 -translate-y-1/2" style="left: {{ vital.markerPct }}%; border-color: {{ ratingColor(vital.rating) }}"></div>
+                </div>
+              @endif
+              <div class="mt-1 text-text-3 text-xs mono">{{ Number(vital.samples).toLocaleString() }} {{ Number(vital.samples) === 1 ? 'sample' : 'samples' }}</div>
+              @if (vital.tip)
+                <div class="mt-1 leading-snug text-[11px] text-text-2">{{ vital.tip }}</div>
+              @endif
             @elseif (vital.suppressed)
               {{-- Withheld, not missing. A p75 over fewer than k visitors is that
                   visitor's phone rather than a statistic (#40's reasoning). --}}

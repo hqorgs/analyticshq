@@ -67,13 +67,18 @@ interface DesktopSummary {
     avgDurationSeconds: number
   } | null
   topPages: Array<{ path: string, pageviews: number, visitors: number }>
+  entryPages?: Array<{ path: string, entries: number }>
+  exitPages?: Array<{ path: string, exits: number }>
   referrers: Array<{ source: string, pageviews: number, visitors: number }>
   devices: Array<{ name?: string, device?: string, count: number }>
   browsers: Array<{ name?: string, browser?: string, count: number }>
   operatingSystems?: Array<{ name?: string, os?: string, count: number }>
   countries: CountryEntry[]
+  regions?: Array<{ code: string, name?: string, flag?: string, count: number, visitors?: number }>
+  cities?: Array<{ code: string, name?: string, flag?: string, count: number, visitors?: number }>
   timeseries: SeriesPoint[]
   vitals: Array<{ metric: string, value: number, samples: number, rating?: string }>
+  vitalsByDevice?: Record<string, Array<{ metric: string, value: number, samples: number, rating?: string }>>
   live?: LiveSnapshot
 }
 
@@ -163,6 +168,9 @@ const NAV_ITEMS = [
   { id: 'settings', label: 'Usage & Connect', icon: 'i-hugeicons-plug-socket', key: '5' },
 ]
 const countryFilter = state<string>('')
+const pageViewTab = state<'top' | 'entry' | 'exit'>('top')
+const geoViewTab = state<'countries' | 'regions' | 'cities'>('countries')
+const vitalsDeviceFilter = state<'all' | 'desktop' | 'mobile'>('all')
 
 const RANGES = [
   { id: '24h', label: '24h' },
@@ -415,6 +423,45 @@ function formatRelative(iso: string): string {
 
 function pctWidth(val: number, max: number): string {
   return `${Math.max(4, Math.round((val / Math.max(1, max)) * 100))}%`
+}
+
+function vitalAdvice(metric: string, rating: string): string {
+  if (rating !== 'warn' && rating !== 'poor')
+    return ''
+  const m = String(metric || '').toUpperCase()
+  if (m === 'LCP') return 'Preload hero imagery, inline critical CSS, and cache HTML near visitors.'
+  if (m === 'INP' || m === 'FID') return 'Break up long main-thread tasks and defer non-critical scripts.'
+  if (m === 'CLS') return 'Set explicit width and height on media and reserve space for banners.'
+  if (m === 'FCP') return 'Trim render-blocking assets in <head> and preconnect critical origins.'
+  if (m === 'TTFB') return 'Cache HTML at the edge and optimize slow server queries.'
+  return ''
+}
+
+const hasDesktopDeviceVitals = derived(() =>
+  Boolean((summary().vitalsByDevice?.desktop?.length || 0) > 0 || (summary().vitalsByDevice?.mobile?.length || 0) > 0),
+)
+
+const activeDesktopVitals = derived(() => {
+  const f = vitalsDeviceFilter()
+  if (f === 'desktop') return summary().vitalsByDevice?.desktop || []
+  if (f === 'mobile') return summary().vitalsByDevice?.mobile || []
+  return summary().vitals || []
+})
+
+const maxEntryPages = derived(() => Math.max(1, ...(summary().entryPages || []).map(p => p.entries || 0)))
+const maxExitPages = derived(() => Math.max(1, ...(summary().exitPages || []).map(p => p.exits || 0)))
+const maxSubRegions = derived(() => Math.max(1, ...(summary().regions || []).map(r => r.count || 0)))
+const maxSubCities = derived(() => Math.max(1, ...(summary().cities || []).map(c => c.count || 0)))
+
+async function copyDesktopVitalsMarkdown(): Promise<void> {
+  const list = activeDesktopVitals()
+  const scope = vitalsDeviceFilter() === 'all' ? 'All Devices' : (vitalsDeviceFilter() === 'desktop' ? 'Desktop' : 'Mobile')
+  const lines = [
+    `## ${siteName() || siteId()} Core Web Vitals (${rangeKey()}, ${scope})`,
+    '',
+    ...list.map(v => `- **${v.metric}**: ${formatVitalValue(v.metric, v.value)} (${vitalRating(v.metric, v.value)}, ${formatNum(v.samples)} ${v.samples === 1 ? 'sample' : 'samples'})`),
+  ]
+  await copyWithToast(lines.join('\n'), 'Web Vitals report')
 }
 
 function vitalRating(metric: string, value: number): string {
@@ -982,26 +1029,68 @@ onDestroy(() => {
 
             <div class="grid gap-5 grid-cols-1 lg:grid-cols-2">
               <section class="p-5 space-y-3.5 rounded-2xl hq-surface">
-                <div class="flex items-center justify-between">
-                  <h2 class="font-semibold text-sm">Top Pages</h2>
-                  <span class="text-[11px] hq-fg-3">Views / Visitors</span>
-                </div>
-                @if((summary().topPages || []).length === 0)
-                  <div class="py-8 text-center text-xs hq-fg-3">No pageviews recorded in this range.</div>
-                @else
-                  <div class="space-y-2.5">
-                    @foreach(summary().topPages as page)
-                      <div class="space-y-1">
-                        <div class="flex gap-2 items-center justify-between text-xs">
-                          <span class="font-medium truncate mono-num">{{ page.path }}</span>
-                          <span class="shrink-0 hq-fg-2 mono-num">{{ formatNum(page.pageviews) }} <span class="hq-fg-3">/ {{ formatNum(page.visitors) }}</span></span>
-                        </div>
-                        <div class="overflow-hidden h-1.5 rounded-full hq-surface-2">
-                          <div class="h-full rounded-full" :style="'width:' + pctWidth(page.pageviews, maxPageviews()) + '; background: var(--accent)'"></div>
-                        </div>
-                      </div>
-                    @endforeach
+                <div class="flex gap-2 items-center justify-between">
+                  <div class="flex gap-1 items-center" role="tablist" aria-label="Pages view">
+                    <button type="button" role="tab" :aria-selected="pageViewTab() === 'top'" class="px-2 py-0.5 text-xs rounded-md hq-ghost-btn" :class="pageViewTab() === 'top' ? 'hq-nav-active font-semibold' : ''" @click="pageViewTab.set('top')">Top Pages</button>
+                    <button type="button" role="tab" :aria-selected="pageViewTab() === 'entry'" class="px-2 py-0.5 text-xs rounded-md hq-ghost-btn" :class="pageViewTab() === 'entry' ? 'hq-nav-active font-semibold' : ''" @click="pageViewTab.set('entry')">Entry</button>
+                    <button type="button" role="tab" :aria-selected="pageViewTab() === 'exit'" class="px-2 py-0.5 text-xs rounded-md hq-ghost-btn" :class="pageViewTab() === 'exit' ? 'hq-nav-active font-semibold' : ''" @click="pageViewTab.set('exit')">Exit</button>
                   </div>
+                  <span class="text-[11px] hq-fg-3">{{ pageViewTab() === 'top' ? 'Views / Visitors' : (pageViewTab() === 'entry' ? 'Session Entries' : 'Session Exits') }}</span>
+                </div>
+                @if(pageViewTab() === 'top')
+                  @if((summary().topPages || []).length === 0)
+                    <div class="py-8 text-center text-xs hq-fg-3">No pageviews recorded in this range.</div>
+                  @else
+                    <div class="space-y-2.5">
+                      @foreach(summary().topPages as page)
+                        <div class="space-y-1">
+                          <div class="flex gap-2 items-center justify-between text-xs">
+                            <span class="font-medium truncate mono-num">{{ page.path }}</span>
+                            <span class="shrink-0 hq-fg-2 mono-num">{{ formatNum(page.pageviews) }} <span class="hq-fg-3">/ {{ formatNum(page.visitors) }}</span></span>
+                          </div>
+                          <div class="overflow-hidden h-1.5 rounded-full hq-surface-2">
+                            <div class="h-full rounded-full" :style="'width:' + pctWidth(page.pageviews, maxPageviews()) + '; background: var(--accent)'"></div>
+                          </div>
+                        </div>
+                      @endforeach
+                    </div>
+                  @endif
+                @elseif(pageViewTab() === 'entry')
+                  @if((summary().entryPages || []).length === 0)
+                    <div class="py-8 text-center text-xs hq-fg-3">No entry pages recorded in this range.</div>
+                  @else
+                    <div class="space-y-2.5">
+                      @foreach(summary().entryPages || [] as ep)
+                        <div class="space-y-1">
+                          <div class="flex gap-2 items-center justify-between text-xs">
+                            <span class="font-medium truncate mono-num">{{ ep.path }}</span>
+                            <span class="shrink-0 hq-fg-2 mono-num">{{ formatNum(ep.entries) }} {{ ep.entries === 1 ? 'entry' : 'entries' }}</span>
+                          </div>
+                          <div class="overflow-hidden h-1.5 rounded-full hq-surface-2">
+                            <div class="h-full rounded-full" :style="'width:' + pctWidth(ep.entries, maxEntryPages()) + '; background: var(--ok)'"></div>
+                          </div>
+                        </div>
+                      @endforeach
+                    </div>
+                  @endif
+                @else
+                  @if((summary().exitPages || []).length === 0)
+                    <div class="py-8 text-center text-xs hq-fg-3">No exit pages recorded in this range.</div>
+                  @else
+                    <div class="space-y-2.5">
+                      @foreach(summary().exitPages || [] as xp)
+                        <div class="space-y-1">
+                          <div class="flex gap-2 items-center justify-between text-xs">
+                            <span class="font-medium truncate mono-num">{{ xp.path }}</span>
+                            <span class="shrink-0 hq-fg-2 mono-num">{{ formatNum(xp.exits) }} {{ xp.exits === 1 ? 'exit' : 'exits' }}</span>
+                          </div>
+                          <div class="overflow-hidden h-1.5 rounded-full hq-surface-2">
+                            <div class="h-full rounded-full" :style="'width:' + pctWidth(xp.exits, maxExitPages()) + '; background: var(--warn)'"></div>
+                          </div>
+                        </div>
+                      @endforeach
+                    </div>
+                  @endif
                 @endif
               </section>
 
@@ -1039,11 +1128,12 @@ onDestroy(() => {
                     <p class="text-[11px] hq-fg-3">Offline vector map powered by ts-maps. Zero third-party tile servers.</p>
                   </div>
                 </div>
-                <div class="flex gap-1 items-center">
-                  <button type="button" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" data-map-region="world">World</button>
-                  <button type="button" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" data-map-region="na">Americas</button>
-                  <button type="button" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" data-map-region="eu">Europe</button>
-                  <button type="button" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" data-map-region="apac">APAC</button>
+                <div class="flex gap-1 items-center" role="group" aria-label="Realtime map region zoom">
+                  <button type="button" aria-pressed="true" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn hq-nav-active" data-map-region="world">World</button>
+                  <button type="button" aria-pressed="false" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" data-map-region="na">N. America</button>
+                  <button type="button" aria-pressed="false" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" data-map-region="eu">Europe</button>
+                  <button type="button" aria-pressed="false" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" data-map-region="apac">APAC</button>
+                  <button type="button" aria-pressed="false" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" data-map-region="latam">LatAm</button>
                 </div>
               </div>
               <div
@@ -1185,45 +1275,101 @@ onDestroy(() => {
               </section>
 
               <section class="p-5 space-y-4 rounded-2xl hq-surface">
-                <div class="flex gap-2 items-center justify-between">
-                  <h2 class="font-semibold text-sm">Top Countries ({{ filteredDesktopCountries().length }})</h2>
-                  @if((summary().countries || []).length > 3)
+                <div class="flex flex-wrap gap-2 items-center justify-between">
+                  <div class="flex gap-1 items-center" role="tablist" aria-label="Geo breakdown level">
+                    <button type="button" role="tab" :aria-selected="geoViewTab() === 'countries'" class="px-2 py-0.5 text-[11px] rounded-md hq-ghost-btn" :class="geoViewTab() === 'countries' ? 'hq-nav-active font-semibold' : ''" @click="geoViewTab.set('countries')">Countries</button>
+                    <button type="button" role="tab" :aria-selected="geoViewTab() === 'regions'" class="px-2 py-0.5 text-[11px] rounded-md hq-ghost-btn" :class="geoViewTab() === 'regions' ? 'hq-nav-active font-semibold' : ''" @click="geoViewTab.set('regions')">Regions</button>
+                    <button type="button" role="tab" :aria-selected="geoViewTab() === 'cities'" class="px-2 py-0.5 text-[11px] rounded-md hq-ghost-btn" :class="geoViewTab() === 'cities' ? 'hq-nav-active font-semibold' : ''" @click="geoViewTab.set('cities')">Cities</button>
+                  </div>
+                  @if(geoViewTab() === 'countries' && (summary().countries || []).length > 3)
                     <input
                       type="search"
                       :value="countryFilter()"
                       @input="countryFilter.set(readInput($event))"
                       placeholder="Filter..."
                       aria-label="Filter countries"
-                      class="px-2 h-7 w-28 text-[11px] rounded-md hq-input"
+                      class="px-2 h-7 w-24 text-[11px] rounded-md hq-input"
                     >
                   @endif
                 </div>
-                @if(filteredDesktopCountries().length === 0)
-                  <div class="py-8 text-center text-xs hq-fg-3">No matching geographic data.</div>
+                @if(geoViewTab() === 'countries')
+                  @if(filteredDesktopCountries().length === 0)
+                    <div class="py-8 text-center text-xs hq-fg-3">No matching geographic data.</div>
+                  @else
+                    <div class="space-y-3">
+                      @foreach(filteredDesktopCountries().slice(0, 12) as c)
+                        <div class="space-y-1">
+                          <div class="flex gap-2 justify-between text-xs">
+                            <span class="font-medium truncate">{{ (c.flag ? c.flag + ' ' : '') + (c.name || c.code) }}</span>
+                            <span class="shrink-0 hq-fg-2 mono-num">{{ formatNum(c.count) }} <span class="hq-fg-3">({{ Math.round((c.count / totalCountryViews()) * 100) }}%)</span></span>
+                          </div>
+                          <div class="overflow-hidden h-1.5 rounded-full hq-surface-2">
+                            <div class="h-full rounded-full" :style="'width:' + pctWidth(c.count, maxCountries()) + '; background: var(--accent)'"></div>
+                          </div>
+                        </div>
+                      @endforeach
+                    </div>
+                  @endif
+                @elseif(geoViewTab() === 'regions')
+                  @if((summary().regions || []).length === 0)
+                    <div class="py-8 text-center text-xs hq-fg-3">No region data above the privacy floor yet.</div>
+                  @else
+                    <div class="space-y-3">
+                      @foreach((summary().regions || []).slice(0, 12) as reg)
+                        <div class="space-y-1">
+                          <div class="flex gap-2 justify-between text-xs">
+                            <span class="font-medium truncate">{{ (reg.flag ? reg.flag + ' ' : '') + (reg.name || reg.code) }}</span>
+                            <span class="shrink-0 hq-fg-2 mono-num">{{ formatNum(reg.count) }}</span>
+                          </div>
+                          <div class="overflow-hidden h-1.5 rounded-full hq-surface-2">
+                            <div class="h-full rounded-full" :style="'width:' + pctWidth(reg.count, maxSubRegions()) + '; background: var(--accent)'"></div>
+                          </div>
+                        </div>
+                      @endforeach
+                    </div>
+                  @endif
                 @else
-                  <div class="space-y-3">
-                    @foreach(filteredDesktopCountries().slice(0, 12) as c)
-                      <div class="space-y-1">
-                        <div class="flex gap-2 justify-between text-xs">
-                          <span class="font-medium truncate">{{ (c.flag ? c.flag + ' ' : '') + (c.name || c.code) }}</span>
-                          <span class="shrink-0 hq-fg-2 mono-num">{{ formatNum(c.count) }} <span class="hq-fg-3">({{ Math.round((c.count / totalCountryViews()) * 100) }}%)</span></span>
+                  @if((summary().cities || []).length === 0)
+                    <div class="py-8 text-center text-xs hq-fg-3">No city data above the privacy floor yet.</div>
+                  @else
+                    <div class="space-y-3">
+                      @foreach((summary().cities || []).slice(0, 12) as city)
+                        <div class="space-y-1">
+                          <div class="flex gap-2 justify-between text-xs">
+                            <span class="font-medium truncate">{{ (city.flag ? city.flag + ' ' : '') + (city.name || city.code) }}</span>
+                            <span class="shrink-0 hq-fg-2 mono-num">{{ formatNum(city.count) }}</span>
+                          </div>
+                          <div class="overflow-hidden h-1.5 rounded-full hq-surface-2">
+                            <div class="h-full rounded-full" :style="'width:' + pctWidth(city.count, maxSubCities()) + '; background: var(--ok)'"></div>
+                          </div>
                         </div>
-                        <div class="overflow-hidden h-1.5 rounded-full hq-surface-2">
-                          <div class="h-full rounded-full" :style="'width:' + pctWidth(c.count, maxCountries()) + '; background: var(--accent)'"></div>
-                        </div>
-                      </div>
-                    @endforeach
-                  </div>
+                      @endforeach
+                    </div>
+                  @endif
                 @endif
               </section>
             </div>
           @elseif(activeTab() === 'vitals')
             <section class="space-y-4">
-              <div>
-                <h2 class="font-semibold text-sm">Core Web Vitals (p75)</h2>
-                <p class="mt-0.5 text-xs hq-fg-2">Real-user 75th percentile performance metrics across {{ siteName() || siteId() }} for {{ rangeKey() }}.</p>
+              <div class="flex flex-wrap gap-3 items-center justify-between">
+                <div>
+                  <h2 class="font-semibold text-sm">Core Web Vitals (p75)</h2>
+                  <p class="mt-0.5 text-xs hq-fg-2">Real-user 75th percentile performance metrics across {{ siteName() || siteId() }} for {{ rangeKey() }}.</p>
+                </div>
+                <div class="flex gap-2 items-center">
+                  @if(hasDesktopDeviceVitals())
+                    <div class="flex gap-1 items-center" role="group" aria-label="Filter Web Vitals by device">
+                      <button type="button" :aria-pressed="vitalsDeviceFilter() === 'all'" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" :class="vitalsDeviceFilter() === 'all' ? 'hq-nav-active font-semibold' : ''" @click="vitalsDeviceFilter.set('all')">All</button>
+                      <button type="button" :aria-pressed="vitalsDeviceFilter() === 'desktop'" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" :class="vitalsDeviceFilter() === 'desktop' ? 'hq-nav-active font-semibold' : ''" @click="vitalsDeviceFilter.set('desktop')">Desktop</button>
+                      <button type="button" :aria-pressed="vitalsDeviceFilter() === 'mobile'" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" :class="vitalsDeviceFilter() === 'mobile' ? 'hq-nav-active font-semibold' : ''" @click="vitalsDeviceFilter.set('mobile')">Mobile</button>
+                    </div>
+                  @endif
+                  @if(activeDesktopVitals().length > 0)
+                    <button type="button" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" @click="copyDesktopVitalsMarkdown()">Copy Report</button>
+                  @endif
+                </div>
               </div>
-              @if((summary().vitals || []).length === 0)
+              @if(activeDesktopVitals().length === 0)
                 <div class="p-10 space-y-2 text-center rounded-2xl hq-surface">
                   <span class="inline-block h-7 w-7 hq-fg-3 i-hugeicons-dashboard-speed-01" aria-hidden="true"></span>
                   <div class="font-medium text-sm">No Web Vitals samples yet</div>
@@ -1231,7 +1377,7 @@ onDestroy(() => {
                 </div>
               @else
                 <div class="grid gap-4 grid-cols-1 md:grid-cols-3">
-                  @foreach(summary().vitals as vital)
+                  @foreach(activeDesktopVitals() as vital)
                     <article class="p-5 space-y-3 rounded-2xl hq-surface">
                       <div class="flex gap-2 items-start justify-between">
                         <div>
@@ -1254,6 +1400,9 @@ onDestroy(() => {
                           <span>{{ vitalThresholdLabel(vital.metric) }}</span>
                           <span>{{ formatNum(vital.samples) }} {{ vital.samples === 1 ? 'sample' : 'samples' }}</span>
                         </div>
+                        @if(vitalAdvice(vital.metric, vitalRating(vital.metric, vital.value)))
+                          <p class="pt-1 text-[11px] hq-fg-2">{{ vitalAdvice(vital.metric, vitalRating(vital.metric, vital.value)) }}</p>
+                        @endif
                       </div>
                     </article>
                   @endforeach

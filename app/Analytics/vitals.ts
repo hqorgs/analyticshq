@@ -44,6 +44,32 @@ export const VITAL_THRESHOLDS: Record<VitalMetric, [good: number, poor: number]>
   TTFB: [800, 1800],
 }
 
+export const VITAL_FULL_NAMES: Record<VitalMetric, string> = {
+  LCP: 'Largest Contentful Paint',
+  INP: 'Interaction to Next Paint',
+  CLS: 'Cumulative Layout Shift',
+  FCP: 'First Contentful Paint',
+  TTFB: 'Time to First Byte',
+}
+
+export function vitalTip(metric: VitalMetric, r: VitalRating | null): string {
+  if (r !== 'needs-improvement' && r !== 'poor')
+    return ''
+  if (metric === 'LCP') return 'Preload hero media, inline critical CSS, and cache HTML at the edge.'
+  if (metric === 'INP') return 'Break up long main-thread tasks and defer non-essential scripts.'
+  if (metric === 'CLS') return 'Set explicit width/height on media and reserve space for banners.'
+  if (metric === 'FCP') return 'Trim render-blocking assets in <head> and preconnect critical origins.'
+  return 'Cache HTML at the edge and optimize slow server queries.'
+}
+
+export function vitalMarkerPercent(metric: VitalMetric, value: number | null): number | null {
+  if (value === null)
+    return null
+  const [, poor] = VITAL_THRESHOLDS[metric]
+  const cap = poor * 1.5
+  return Math.max(2, Math.min(98, Math.round((Math.max(0, value) / cap) * 100)))
+}
+
 /**
  * Largest value we will accept, per metric.
  *
