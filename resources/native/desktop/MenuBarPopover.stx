@@ -34,6 +34,7 @@ import {
 const RANGE_ITEMS = [
   { label: '24h', value: '24h' },
   { label: '7d', value: '7d' },
+  { label: '30d', value: '30d' },
 ]
 
 const profile = state<AnalyticsProfile | null>(activeProfile())
@@ -43,6 +44,8 @@ const loading = state(false)
 const summary = state<AnalyticsSummary>(emptyAnalyticsSummary())
 const updatedAt = state('')
 const hoveredIdx = state(-1)
+const copiedReport = state(false)
+const copiedReportReset = useTimeout(() => copiedReport.set(false), 1800)
 
 const spark = derived(() => buildTimeseriesChart(summary().timeseries, popoverRange(), 296, 60, { left: 4, right: 4, top: 6, bottom: 6 }))
 const hoveredPt = derived(() => {
@@ -99,7 +102,7 @@ async function refresh(fromSwitch = false): Promise<void> {
 
 function handleRangeChange(ev: unknown): void {
   const next = readEventText(ev)
-  if ((next === '24h' || next === '7d') && popoverRange() !== next) {
+  if ((next === '24h' || next === '7d' || next === '30d') && popoverRange() !== next) {
     hoveredIdx.set(-1)
     popoverRange.set(next)
     void refresh()
@@ -195,6 +198,17 @@ async function copyPagePath(path: string): Promise<void> {
   await copyToClipboard(path)
 }
 
+async function copyPopoverMarkdown(): Promise<void> {
+  const p = profile()
+  if (!p)
+    return
+  const md = buildMarkdownReport(p, popoverRange(), summary())
+  if (await copyToClipboard(md)) {
+    copiedReport.set(true)
+    copiedReportReset.start()
+  }
+}
+
 function focusMainWindow(): void {
   focusNativeMainWindow()
 }
@@ -241,8 +255,9 @@ onMount(() => {
       <Icon :if="profiles().length > 1" symbol="chevron.up.chevron.down" class="h-[10px] w-[10px]" style="color: secondaryLabel" />
     </Pressable>
     <View class="flex-row gap-[6px] items-center">
-      <View class="px-[8px] py-[2px] rounded-full" style="background-color: #10b98122">
-        <Text class="font-bold text-[11px]" style="color: #059669" :text="formatCount(summary().realtimeVisitors) + ' live'" />
+      <View class="flex-row gap-[5px] items-center px-[8px] py-[2px] rounded-full" :style="summary().realtimeVisitors > 0 ? 'background-color: #10b98122' : 'background-color: #94a3b820'">
+        <View class="h-[6px] w-[6px] rounded-full" :style="summary().realtimeVisitors > 0 ? 'background-color: #10b981' : 'background-color: #94a3b8'" />
+        <Text class="font-bold text-[11px]" :style="summary().realtimeVisitors > 0 ? 'color: #059669' : 'color: secondaryLabel'" :text="formatCount(summary().realtimeVisitors) + ' live'" />
       </View>
       <Button symbol="gearshape" title="Settings" :iconOnly="true" controlSize="small" tooltip="Open AnalyticsHQ Settings" @click="openSettings()" />
     </View>
@@ -364,6 +379,7 @@ onMount(() => {
 
     <View class="flex-row gap-[6px] items-center justify-between">
       <Button variant="primary" class="flex-1" title="Open App" controlSize="small" @click="focusMainWindow()" />
+      <Button symbol="doc.text" :title="copiedReport() ? 'Copied' : 'Report'" controlSize="small" tooltip="Copy Markdown traffic report" @click="copyPopoverMarkdown()" />
       <Button symbol="arrow.clockwise" :title="loading() ? 'Syncing' : 'Refresh'" controlSize="small" @click="refresh()" />
       <Button symbol="safari" title="Web" controlSize="small" @click="openWeb()" />
     </View>

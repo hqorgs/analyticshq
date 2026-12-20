@@ -1,9 +1,11 @@
 <script client>
-import type { AnalyticsProfile } from '../analytics-client'
+import type { AnalyticsProfile, AnalyticsRange } from '../analytics-client'
 import {
   activeProfile,
   buildPairingDeepLink,
   DEFAULT_ANALYTICS_URL,
+  fetchAnalyticsDashboard,
+  getStoredRange,
   loadProfiles,
   maskAnalyticsKey,
   openExternalUrl,
@@ -11,6 +13,7 @@ import {
   readEventText,
   removeProfile,
   selectProfile,
+  setStoredRange,
   siteIdentityColor,
   startBrowserConnect,
   syncLocalAnalyticsProjects,
@@ -55,6 +58,13 @@ const REFRESH_INTERVAL_ITEMS = [
   { label: '5m', value: '300' },
 ]
 
+const DEFAULT_RANGE_ITEMS = [
+  { label: '24h', value: '24h' },
+  { label: '7d', value: '7d' },
+  { label: '30d', value: '30d' },
+  { label: '90d', value: '90d' },
+]
+
 const initialPaneParam = getInitialWindowParam('pane') || 'workspaces'
 const currentPane = state(initialPaneParam)
 
@@ -74,6 +84,10 @@ const statusNotice = state('')
 const confirmRemoveId = state('')
 
 const newRootInput = state('')
+const siteSearch = state('')
+const testingConnection = state(false)
+const connectionTestNote = state('')
+const defaultRange = state<AnalyticsRange>(getStoredRange())
 const appearanceMode = state<NativeAppearanceMode>('system')
 const refreshIntervalSec = state(getRefreshIntervalSec())
 const launchAtLogin = state(false)
@@ -113,6 +127,16 @@ const activeWorkspaceDesc = derived(() => {
 })
 const activeSourceText = derived(() => (profile() ? sourceLabel(profile()?.source) : 'Offline'))
 const discoveredCountLabel = derived(() => `${profiles().length} site${profiles().length === 1 ? '' : 's'} ready`)
+const filteredProfiles = derived(() => {
+  const q = siteSearch().trim().toLowerCase()
+  if (!q)
+    return profiles()
+  return profiles().filter(item =>
+    item.name.toLowerCase().includes(q)
+    || item.siteId.toLowerCase().includes(q)
+    || (item.localPath || '').toLowerCase().includes(q),
+  )
+})
 const stacksRegistryDesc = derived(() => {
   if (!agentAvailable())
     return 'Available in the direct macOS desktop build.'
@@ -292,6 +316,35 @@ async function setRefreshSec(sec: number): Promise<void> {
   await updateAnalyticsDiscoverySettings({ refreshIntervalSec: sec })
 }
 
+async function testActiveConnection(): Promise<void> {
+  const p = profile()
+  if (!p)
+    return
+  testingConnection.set(true)
+  connectionTestNote.set('')
+  const t0 = Date.now()
+  try {
+    const res = await fetchAnalyticsDashboard(p, defaultRange())
+    const ms = Math.max(1, Date.now() - t0)
+    connectionTestNote.set(`Connected (${ms}ms · ${res.summary.realtimeVisitors} online)`)
+  }
+  catch (err) {
+    connectionTestNote.set(err instanceof Error ? err.message : 'Connection failed')
+  }
+  finally {
+    testingConnection.set(false)
+  }
+}
+
+function handleDefaultRangeChange(ev: unknown): void {
+  const next = readEventText(ev)
+  if (next === '24h' || next === '7d' || next === '30d' || next === '90d') {
+    defaultRange.set(next)
+    setStoredRange(next)
+    notifyOtherWindows({ type: 'hq:sync', reason: 'range' })
+  }
+}
+
 function handleRefreshIntervalChange(ev: unknown): void {
   const next = Number(readEventText(ev))
   if (Number.isFinite(next) && next >= 0)
@@ -442,6 +495,20 @@ onMount(() => {
       </SettingsRow>
       <SettingsRow
         :if="profile()"
+        label="Connection health"
+        :description="connectionTestNote() || 'Verify live API reachability and response latency for this site.'"
+        symbol="antenna.radiowaves.left.and.right"
+        tone="blue"
+        setting="test-connection"
+        keywords="test ping latency health connection"
+      >
+        <View class="flex-row gap-[6px] items-center">
+          <Button :title="testingConnection() ? 'Testing...' : 'Test Connection'" controlSize="small" @click="testActiveConnection()" />
+          <Button symbol="safari" title="Web" controlSize="small" @click="openExternalUrl(dashboardUrl() + '?site=' + encodeURIComponent(profile()!.siteId))" />
+        </View>
+      </SettingsRow>
+      <SettingsRow
+        :if="profile()"
         label="Pair Mobile App"
         description="Scan a Core Image QR code from AnalyticsHQ on iOS or Android to connect this site."
         symbol="qrcode"
@@ -463,6 +530,15 @@ onMount(() => {
     </SettingsGroup>
 
     <SettingsGroup header="Available Sites" :footer="statusNotice() || discoveredCountLabel()">
+      <SettingsRow :if="profiles().length >= 4" label="Filter sites" setting="filter-workspaces" keywords="search filter sites">
+        <TextInput
+          type="search"
+          class="h-[26px] w-[220px] text-[12px]"
+          placeholder="Search sites or paths..."
+          :value="siteSearch()"
+          @input="siteSearch.set(readEventText($event))"
+        />
+      </SettingsRow>
       <SettingsRow
         :if="profiles().length === 0"
         label="No AnalyticsHQ sites found yet"
@@ -474,7 +550,7 @@ onMount(() => {
       </SettingsRow>
 
       <SettingsRow
-        :for="item in profiles()"
+        :for="item in filteredProfiles()"
         :key="item.id"
         :label="item.name"
         :description="rowDescription(item)"
@@ -622,6 +698,15 @@ onMount(() => {
       <SettingsRow label="Show live visitors in Menu Bar" description="Display the live visitor count and quick-glance popover in your macOS menu bar." setting="menubar-item" keywords="menubar status item live">
         <Switch variant="mac" :checked="menuBarEnabled()" @change="toggleMenuBar($event)" />
       </SettingsRow>
+      <SettingsRow label="Default time range" description="Initial window loaded when AnalyticsHQ opens." setting="default-range" keywords="default time range 24h 7d 30d 90d">
+        <NativeSegmentedControl
+          :items="DEFAULT_RANGE_ITEMS"
+          :value="defaultRange()"
+          controlSize="small"
+          accessibilityLabel="Default time range"
+          @change="handleDefaultRangeChange($event)"
+        />
+      </SettingsRow>
       <SettingsRow label="Auto-refresh interval" description="Keep traffic and live visitor counts updated while AnalyticsHQ is open." setting="refresh-interval" keywords="poll refresh interval">
         <NativeSegmentedControl
           :items="REFRESH_INTERVAL_ITEMS"
@@ -678,6 +763,12 @@ onMount(() => {
       </SettingsRow>
       <SettingsRow label="Export CSV report" description="Export the active site metrics and timeseries as CSV." setting="shortcut-export" keywords="keyboard shortcut csv export">
         <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘E'" />
+      </SettingsRow>
+      <SettingsRow label="Export JSON snapshot" description="Export the full structured analytics payload as JSON." setting="shortcut-export-json" keywords="keyboard shortcut json export">
+        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⇧⌘E'" />
+      </SettingsRow>
+      <SettingsRow label="Clear selection or map zoom" description="Dismiss popovers, unpin chart buckets, or reset country and region focus." setting="shortcut-escape" keywords="keyboard shortcut escape clear reset">
+        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'Esc'" />
       </SettingsRow>
       <SettingsRow label="Open web dashboard" description="Launch the active site in your default browser." setting="shortcut-web" keywords="keyboard shortcut browser web">
         <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘⇧O'" />

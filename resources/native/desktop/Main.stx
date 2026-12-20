@@ -10,9 +10,11 @@ import {
   abbreviateLocalPath,
   activeProfile,
   browserSymbol,
+  buildLiveSparkline,
   buildMarkdownReport,
   buildPairingDeepLink,
   buildTimeseriesChart,
+  buildVitalsMarkdownReport,
   DEFAULT_ANALYTICS_URL,
   deviceSymbol,
   emptyAnalyticsSummary,
@@ -51,6 +53,7 @@ import {
   upsertProfile,
   verifyAndSaveKey,
   vitalMeta,
+  vitalOptimizationTip,
 } from '../analytics-client'
 import {
   copyToClipboard,
@@ -247,6 +250,7 @@ const mapRegion = state<'world' | 'na' | 'eu' | 'apac' | 'latam'>('world')
 const acquisitionTab = state<AcquisitionTab>('referrers')
 const realtimeMapMode = state<'mapkit' | 'vector'>('vector')
 const liveConnected = state(false)
+const liveHistory = state<number[]>([])
 
 const pageSearch = state('')
 const pageSort = state<PageSortMode>('pageviews')
@@ -781,9 +785,12 @@ const hasDeviceVitals = derived(() =>
   Boolean((summary().vitalsByDevice.desktop?.length || 0) > 0 || (summary().vitalsByDevice.mobile?.length || 0) > 0),
 )
 
+const liveSparkline = derived(() => buildLiveSparkline(liveHistory(), 156, 36))
+
 const enrichedVitals = derived(() => activeVitalsRows().map(v => ({
   ...v,
   meta: vitalMeta(v.metric, v.value),
+  tip: vitalOptimizationTip(v.metric, v.rating),
 })))
 
 const vitalsHealthSummary = derived(() => {
@@ -1322,8 +1329,52 @@ function syncMenuBar(): void {
   })
 }
 
+async function openGeoTextContextMenu(kind: 'region' | 'city' | 'browser' | 'os', label: string, queryKey?: string): Promise<void> {
+  const current = profile()
+  const items = [
+    { id: 'copy', label: `Copy "${label}"`, icon: 'doc.on.clipboard' },
+    ...(current && queryKey ? [{ id: 'open-web', label: 'Open Filtered in Web', icon: 'safari' }] : []),
+  ]
+  const chosen = await showNativeContextMenu(items)
+  if (!chosen)
+    return
+  if (chosen === 'copy' && await copyToClipboard(label)) {
+    noticeBanner.set(`Copied ${label}.`)
+    noticeReset.start()
+  }
+  else if (chosen === 'open-web' && current && queryKey) {
+    openExternalUrl(`${current.url}/dashboard?site=${encodeURIComponent(current.siteId)}&${queryKey}=${encodeURIComponent(label)}`)
+  }
+}
+
+async function copyVitalsReportAction(): Promise<void> {
+  const current = profile()
+  if (!current)
+    return
+  const label = vitalsDevice() === 'all' ? 'All Devices' : (vitalsDevice() === 'desktop' ? 'Desktop' : 'Mobile')
+  const md = buildVitalsMarkdownReport(current, range(), label, activeVitalsRows())
+  if (await copyToClipboard(md)) {
+    noticeBanner.set(`Copied Core Web Vitals report for ${current.name}.`)
+    noticeReset.start()
+  }
+}
+
+function inspectTopCountryFromOverview(): void {
+  const top = rankedCountries()[0]
+  if (top)
+    selectedCountry.set(top.code)
+  activeSection.set('audience')
+}
+
+function recordLiveSample(visitors: number): void {
+  const prev = liveHistory()
+  const next = [...prev.slice(-23), Math.max(0, visitors)]
+  liveHistory.set(next)
+}
+
 function applyLiveTick(live: AnalyticsLiveSnapshot): void {
   liveConnected.set(true)
+  recordLiveSample(live.activeVisitors)
   const cur = summary()
   summary.set({
     ...cur,
@@ -1395,6 +1446,7 @@ async function refresh(fromSwitch = false): Promise<void> {
     if (seq !== refreshSeq)
       return
     summary.set(data.summary)
+    recordLiveSample(data.summary.realtimeVisitors)
     usage.set(data.usage)
     fetchedAt.set(data.fetchedAt)
     lastRefreshAtMs = Date.now()
@@ -1598,6 +1650,7 @@ function chooseProfile(id: string): void {
   hoveredCountry.set('')
   selectedRegion.set('')
   mapRegion.set('world')
+  liveHistory.set([])
   countrySearch.set('')
   pageSearch.set('')
   switchingSite.set(true)
@@ -2415,6 +2468,50 @@ onMount(() => {
             <View :if="summary().timeseries.length === 0" class="items-center justify-center h-[160px]">
               <Text class="text-[12px]" style="color: #ffffffa8" :text="'No timeseries traffic recorded in this range yet.'" />
             </View>
+
+            <!-- Interactive Chart Legend & Executive Insights Strip -->
+            <View class="flex-row items-center justify-between pt-[6px] border-t" style="border-color: #ffffff1a">
+              <View class="flex-row gap-[12px] items-center">
+                <View :if="chartMetricMode() !== 'visitors'" class="flex-row gap-[5px] items-center">
+                  <View class="h-[6px] w-[6px] rounded-full" style="background-color: #7dd3fc" />
+                  <Text class="text-[10px]" style="color: #ffffffb0" :text="'Pageviews'" />
+                </View>
+                <View :if="chartMetricMode() !== 'pageviews'" class="flex-row gap-[5px] items-center">
+                  <View class="h-[6px] w-[6px] rounded-full" style="background-color: #5eead4" />
+                  <Text class="text-[10px]" style="color: #ffffffb0" :text="'Visitors'" />
+                </View>
+                <View :if="chartModel().avgPageviews > 0 && chartMetricMode() !== 'visitors'" class="flex-row gap-[5px] items-center">
+                  <View class="h-[2px] w-[10px] rounded-full" style="background-color: #fbbf24" />
+                  <Text class="text-[10px]" style="color: #ffffff99" :text="'Avg ' + formatCount(Math.round(chartModel().avgPageviews))" />
+                </View>
+                <View :if="comparePrevious() && chartModel().hasPreviousSeries" class="flex-row gap-[5px] items-center">
+                  <View class="h-[2px] w-[10px] rounded-full" style="background-color: #c4b5fd" />
+                  <Text class="text-[10px]" style="color: #ffffff99" :text="'Previous ' + range()" />
+                </View>
+              </View>
+              <View class="flex-row gap-[10px] items-center">
+                <Text class="text-[10px]" style="color: #ffffff99" :text="formatPagesPerSession(summary().pageviews, summary().sessions) + ' pg/sess'" />
+                <Pressable
+                  :if="rankedCountries()[0]"
+                  class="flex-row gap-[4px] items-center px-[7px] py-[2px] rounded-full"
+                  style="background-color: #ffffff14"
+                  tooltip="Inspect top country in Audience & Geo"
+                  @click="inspectTopCountryFromOverview()"
+                >
+                  <Text class="font-medium text-[10px]" style="color: #ffffffd8" :text="(rankedCountries()[0].flag + ' ' + rankedCountries()[0].displayName + ' · ' + rankedCountries()[0].sharePct + '%').trim()" />
+                </Pressable>
+                <Pressable
+                  :if="rankedDevices()[0]"
+                  class="flex-row gap-[4px] items-center px-[7px] py-[2px] rounded-full"
+                  style="background-color: #ffffff14"
+                  tooltip="Inspect devices in Audience & Geo"
+                  @click="activeSection.set('audience')"
+                >
+                  <Icon :symbol="rankedDevices()[0].symbol" class="h-[10px] w-[10px]" style="color: #7dd3fc" />
+                  <Text class="font-medium text-[10px]" style="color: #ffffffd8" :text="rankedDevices()[0].device + ' ' + rankedDevices()[0].pct + '%'" />
+                </Pressable>
+              </View>
+            </View>
           </View>
 
           <!-- Side-by-Side Top Pages & Top Sources (Clickable & Context-Menu Enabled) -->
@@ -2549,12 +2646,22 @@ onMount(() => {
                 <Text class="text-[12px]" style="color: secondaryLabel" :text="liveConnected() ? 'Streaming live via SSE from ' + profileHost() : 'Synced from ' + profileHost()" />
               </View>
             </View>
-            <NativeSegmentedControl
-              :items="REALTIME_MAP_ITEMS"
-              :value="realtimeMapMode()"
-              accessibilityLabel="Realtime map mode"
-              @change="handleRealtimeMapChange($event)"
-            />
+            <View class="flex-row gap-[14px] items-center">
+              <View :if="liveHistory().length > 1" class="flex-col gap-[2px] items-end">
+                <Text class="font-semibold text-[9px]" style="color: secondaryLabel" :text="'LIVE MOMENTUM (' + liveHistory().length + ' ticks)'" />
+                <svg viewBox="0 0 156 36" class="h-[34px] w-[152px]">
+                  <path :if="liveSparkline().areaPath" :d="liveSparkline().areaPath" fill="#0d9488" fill-opacity="0.18" />
+                  <path :d="liveSparkline().linePath" fill="none" stroke="#0d9488" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                  <circle :cx="liveSparkline().lastX" :cy="liveSparkline().lastY" r="3" fill="#0d9488" stroke="#ffffff" stroke-width="1.2" />
+                </svg>
+              </View>
+              <NativeSegmentedControl
+                :items="REALTIME_MAP_ITEMS"
+                :value="realtimeMapMode()"
+                accessibilityLabel="Realtime map mode"
+                @change="handleRealtimeMapChange($event)"
+              />
+            </View>
           </View>
 
           <!-- Live World Map (Interactive Hover & Click to Inspect in Audience & Geo) -->
@@ -3271,7 +3378,14 @@ onMount(() => {
               <Text :if="geoTab() === 'countries' && filteredCountries().length === 0" class="py-[8px] text-[12px]" style="color: secondaryLabel" :text="'No countries match your filter.'" />
 
               <View :if="geoTab() === 'regions'" class="flex-col gap-[6px]">
-                <View :for="reg in rankedRegions()" :key="'sub-' + reg.code" class="flex-col gap-[4px] px-[10px] py-[8px] border rounded-[9px]" style="background-color: windowBackground; border-color: separator">
+                <Pressable
+                  :for="reg in rankedRegions()"
+                  :key="'sub-' + reg.code"
+                  class="flex-col gap-[4px] px-[10px] py-[8px] border rounded-[9px]"
+                  style="background-color: windowBackground; border-color: separator"
+                  tooltip="Right-click to copy or open filtered in web dashboard"
+                  @contextmenu="openGeoTextContextMenu('region', reg.name, 'region')"
+                >
                   <View class="flex-row gap-[8px] items-center justify-between">
                     <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="(reg.flag + ' ' + reg.name).trim()" />
                     <Text class="text-[10px]" style="color: secondaryLabel" :text="formatCountWithUnit(reg.visitors, 'visitor') + ' · ' + reg.sharePct + '%'" />
@@ -3280,12 +3394,19 @@ onMount(() => {
                   <View class="overflow-hidden h-[3px] rounded-full" style="background-color: separator">
                     <View class="h-[3px] rounded-full" :style="'background-color: #0ea5e9; width: ' + reg.pct + '%'" />
                   </View>
-                </View>
+                </Pressable>
                 <Text :if="rankedRegions().length === 0" class="py-[8px] text-[12px]" style="color: secondaryLabel" :text="'States and regions appear once region geo opt-in is enabled and visits pass the 5-visitor privacy floor.'" />
               </View>
 
               <View :if="geoTab() === 'cities'" class="flex-col gap-[6px]">
-                <View :for="city in rankedCities()" :key="'city-' + city.code" class="flex-col gap-[4px] px-[10px] py-[8px] border rounded-[9px]" style="background-color: windowBackground; border-color: separator">
+                <Pressable
+                  :for="city in rankedCities()"
+                  :key="'city-' + city.code"
+                  class="flex-col gap-[4px] px-[10px] py-[8px] border rounded-[9px]"
+                  style="background-color: windowBackground; border-color: separator"
+                  tooltip="Right-click to copy or open filtered in web dashboard"
+                  @contextmenu="openGeoTextContextMenu('city', city.name, 'city')"
+                >
                   <View class="flex-row gap-[8px] items-center justify-between">
                     <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="(city.flag + ' ' + city.name).trim()" />
                     <Text class="text-[10px]" style="color: secondaryLabel" :text="formatCountWithUnit(city.visitors, 'visitor') + ' · ' + city.sharePct + '%'" />
@@ -3294,7 +3415,7 @@ onMount(() => {
                   <View class="overflow-hidden h-[3px] rounded-full" style="background-color: separator">
                     <View class="h-[3px] rounded-full" :style="'background-color: #10b981; width: ' + city.pct + '%'" />
                   </View>
-                </View>
+                </Pressable>
                 <Text :if="rankedCities().length === 0" class="py-[8px] text-[12px]" style="color: secondaryLabel" :text="'Cities appear once city geo opt-in is enabled and visits pass the 5-visitor privacy floor.'" />
               </View>
             </View>
@@ -3455,7 +3576,7 @@ onMount(() => {
           <View class="flex-col gap-[12px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
             <View class="flex-row items-center justify-between">
               <Text class="font-semibold text-[13px]" style="color: label" :text="'Core Web Vitals Breakdown'" />
-              <View class="flex-row gap-[12px] items-center">
+              <View class="flex-row gap-[10px] items-center">
                 <NativeSegmentedControl
                   :if="hasDeviceVitals()"
                   :items="VITALS_DEVICE_ITEMS"
@@ -3464,6 +3585,7 @@ onMount(() => {
                   accessibilityLabel="Filter Core Web Vitals by device"
                   @change="handleVitalsDeviceChange($event)"
                 />
+                <Button :if="enrichedVitals().length > 0" symbol="doc.on.clipboard" title="Copy Report" controlSize="small" tooltip="Copy Core Web Vitals Markdown report" @click="copyVitalsReportAction()" />
                 <View class="flex-row gap-[10px] items-center">
                   <View class="flex-row gap-[4px] items-center">
                     <View class="h-[7px] w-[7px] rounded-full" style="background-color: #10b981" />
@@ -3514,6 +3636,10 @@ onMount(() => {
                   <View class="flex-row items-center justify-between">
                     <Text class="text-[10px]" style="color: secondaryLabel" :text="'Good ' + v.meta.goodLabel + ' · Poor ' + v.meta.poorLabel" />
                     <Text class="text-[10px]" style="color: secondaryLabel" :text="formatCountWithUnit(v.samples, 'field sample')" />
+                  </View>
+                  <View :if="v.tip" class="flex-row gap-[6px] items-center mt-[2px] px-[8px] py-[5px] rounded-[7px]" :style="'background-color: ' + vitalBgColor(v.rating)">
+                    <Icon symbol="lightbulb.fill" class="h-[11px] w-[11px]" :style="'color: ' + vitalColor(v.rating)" />
+                    <Text class="flex-1 text-[11px]" style="color: label" :text="v.tip" />
                   </View>
                 </View>
               </View>
