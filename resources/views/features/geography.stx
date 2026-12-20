@@ -75,6 +75,7 @@ const maxGeoVisitors = geoCountries[0].visitors
               <button type="button" class="ahq-map-pill" data-map-region="na" aria-pressed="false">North America</button>
               <button type="button" class="ahq-map-pill" data-map-region="eu" aria-pressed="false">Europe</button>
               <button type="button" class="ahq-map-pill" data-map-region="apac" aria-pressed="false">APAC</button>
+              <button type="button" class="ahq-map-pill" data-map-region="latam" aria-pressed="false">LatAm</button>
             </div>
           </div>
 

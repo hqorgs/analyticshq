@@ -90,9 +90,10 @@ const crumbs = [
             <span class="live"><span class="live-dot" aria-hidden="true"></span><span data-live-count>47 online now</span></span>
             <div class="ahq-map-pills" role="group" aria-label="Zoom live map region">
               <button type="button" class="ahq-map-on ahq-map-pill" data-map-region="world" aria-pressed="true">World</button>
-              <button type="button" class="ahq-map-pill" data-map-region="na" aria-pressed="false">Americas</button>
+              <button type="button" class="ahq-map-pill" data-map-region="na" aria-pressed="false">North America</button>
               <button type="button" class="ahq-map-pill" data-map-region="eu" aria-pressed="false">Europe</button>
               <button type="button" class="ahq-map-pill" data-map-region="apac" aria-pressed="false">APAC</button>
+              <button type="button" class="ahq-map-pill" data-map-region="latam" aria-pressed="false">LatAm</button>
             </div>
           </div>
 

@@ -264,6 +264,7 @@ function copyInstall(): void {
                 <button type="button" class="ahq-map-pill" data-map-region="na" aria-pressed="false">North America</button>
                 <button type="button" class="ahq-map-pill" data-map-region="eu" aria-pressed="false">Europe</button>
                 <button type="button" class="ahq-map-pill" data-map-region="apac" aria-pressed="false">APAC</button>
+                <button type="button" class="ahq-map-pill" data-map-region="latam" aria-pressed="false">LatAm</button>
               </div>
               <span class="ahq-map-chip" data-map-selection hidden>
                 <span data-map-selection-label></span>

@@ -27,6 +27,17 @@ const REGION_BOUNDS = {
   na: [[12, -168], [72, -52]],
   eu: [[34, -12], [71, 42]],
   apac: [[-48, 65], [56, 179]],
+  latam: [[-56, -116], [24, -34]],
+}
+
+function metricUnit(label, count) {
+  const s = String(label || 'visitors').trim()
+  if (count !== 1) return s
+  if (s === 'visitors') return 'visitor'
+  if (s === 'views') return 'view'
+  if (s === 'pageviews') return 'pageview'
+  if (s.endsWith('s') && s.length > 2) return s.slice(0, -1)
+  return s
 }
 
 function flagOf(code) {
@@ -103,6 +114,8 @@ export function mountShowcaseMap(host, initialConfig = {}) {
   let destroyed = false
   let initialized = false
   let map = null
+  let sphereLayer = null
+  let graticuleLayer = null
   let geoLayer = null
   let microLayer = null
   let liveLayer = null
@@ -169,17 +182,44 @@ export function mountShowcaseMap(host, initialConfig = {}) {
     const fl = flagOf(code)
     const liveMatch = (cfg.livePoints || []).filter(p => p.country === code).reduce((s, p) => s + (Number(p.visitors) || 0), 0)
     const liveBadge = liveMatch > 0 ? `<div style="margin-top:2px;font-size:11px;opacity:.85">${liveMatch} online now</div>` : ''
-    return `<div style="font-variant-numeric:tabular-nums"><strong>${escapeHtml(fl ? `${fl} ${label}` : label)}</strong><div style="font-size:12px;opacity:.9">${n.toLocaleString()} ${escapeHtml(cfg.metricLabel)}${pct ? ` (${pct})` : ''}</div>${liveBadge}</div>`
+    return `<div style="font-variant-numeric:tabular-nums"><strong>${escapeHtml(fl ? `${fl} ${label}` : label)}</strong><div style="font-size:12px;opacity:.9">${n.toLocaleString()} ${escapeHtml(metricUnit(cfg.metricLabel, n))}${pct ? ` (${pct})` : ''}</div>${liveBadge}</div>`
   }
 
   function renderLayers() {
     if (!map || !world || !modRef) return
-    const { GeoJSON, CircleMarker, Marker, DivIcon, LayerGroup } = modRef
+    const { GeoJSON, CircleMarker, Marker, DivIcon, LayerGroup, createWorldSphereGeoJSON, createGraticuleGeoJSON } = modRef
     const totalSum = sumValues(cfg.totals)
 
+    if (sphereLayer) sphereLayer.remove()
+    if (graticuleLayer) graticuleLayer.remove()
     if (geoLayer) geoLayer.remove()
     if (microLayer) microLayer.remove()
     if (liveLayer) liveLayer.remove()
+
+    if (createWorldSphereGeoJSON) {
+      sphereLayer = new GeoJSON(createWorldSphereGeoJSON({ minLat: -58, maxLat: 84, step: 4 }), {
+        interactive: false,
+        style: {
+          color: 'var(--line, var(--border, rgba(148, 163, 184, 0.25)))',
+          weight: 0.9,
+          opacity: 0.65,
+          fillColor: 'var(--surface, var(--panel, rgba(15, 23, 42, 0.35)))',
+          fillOpacity: 0.45,
+        },
+      }).addTo(map)
+    }
+    if (createGraticuleGeoJSON) {
+      graticuleLayer = new GeoJSON(createGraticuleGeoJSON({ minLat: -58, maxLat: 84, latitudes: [-30, 0, 30, 60], longitudes: [-120, -60, 0, 60, 120], step: 6 }), {
+        interactive: false,
+        style: feat => ({
+          color: 'var(--line, var(--border, rgba(148, 163, 184, 0.25)))',
+          weight: feat?.properties?.kind === 'parallel' && feat?.properties?.value === 0 ? 0.8 : 0.55,
+          opacity: feat?.properties?.kind === 'parallel' && feat?.properties?.value === 0 ? 0.55 : 0.32,
+          dashArray: feat?.properties?.kind === 'parallel' && feat?.properties?.value === 0 ? '4 4' : '2 5',
+          fill: false,
+        }),
+      }).addTo(map)
+    }
 
     const names = { ...(cfg.names || {}) }
     for (const f of world.features)
@@ -272,7 +312,7 @@ export function mountShowcaseMap(host, initialConfig = {}) {
       modRef = mod
       world = geo
       centroids = computeCentroids(world.features || [])
-      const { TsMap, EPSG4326, ZoomControl, FullscreenControl } = mod
+      const { TsMap, NaturalEarthCRS, EPSG4326, ZoomControl, FullscreenControl } = mod
       host.style.setProperty('--tsmap-tile-bg', 'var(--map-ocean, var(--bg, #0a0c0e))')
       host.style.setProperty('--tsmap-surface', 'var(--surface, var(--panel, #101418))')
       host.style.setProperty('--tsmap-surface-hover', 'var(--surface-2, var(--bg, #161c22))')
@@ -285,7 +325,7 @@ export function mountShowcaseMap(host, initialConfig = {}) {
       host.style.setProperty('--tsmap-shadow', 'var(--shadow-card, 0 2px 8px rgba(0, 0, 0, 0.25))')
       host.style.setProperty('--tsmap-shadow-lg', 'var(--shadow-pop, 0 12px 32px rgba(0, 0, 0, 0.35))')
       map = new TsMap(host, {
-        crs: EPSG4326,
+        crs: NaturalEarthCRS || EPSG4326,
         zoomControl: false,
         attributionControl: false,
         dragging: true,

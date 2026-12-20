@@ -3292,10 +3292,11 @@ onMount(() => {
         @if (countries.length || livePlaces.length)
           <div class="flex flex-wrap gap-1.5 items-center" data-map-controls>
             <div class="flex gap-1 items-center" role="group" aria-label="Map region zoom">
-              <button type="button" data-map-region="world" class="px-2 py-0.5 font-medium text-[11px] text-text-2 bg-[var(--bg)] border border-[var(--border)] rounded-md cursor-pointer">World</button>
-              <button type="button" data-map-region="na" class="px-2 py-0.5 font-medium text-[11px] text-text-2 bg-[var(--bg)] border border-[var(--border)] rounded-md cursor-pointer">Americas</button>
-              <button type="button" data-map-region="eu" class="px-2 py-0.5 font-medium text-[11px] text-text-2 bg-[var(--bg)] border border-[var(--border)] rounded-md cursor-pointer">Europe</button>
-              <button type="button" data-map-region="apac" class="px-2 py-0.5 font-medium text-[11px] text-text-2 bg-[var(--bg)] border border-[var(--border)] rounded-md cursor-pointer">APAC</button>
+              <button type="button" data-map-region="world" aria-pressed="true" class="px-2 py-0.5 font-semibold text-[11px] text-accent bg-[var(--bg)] border border-[var(--accent)] rounded-md cursor-pointer">World</button>
+              <button type="button" data-map-region="na" aria-pressed="false" class="px-2 py-0.5 font-medium text-[11px] text-text-2 bg-[var(--bg)] border border-[var(--border)] rounded-md cursor-pointer">N. America</button>
+              <button type="button" data-map-region="eu" aria-pressed="false" class="px-2 py-0.5 font-medium text-[11px] text-text-2 bg-[var(--bg)] border border-[var(--border)] rounded-md cursor-pointer">Europe</button>
+              <button type="button" data-map-region="apac" aria-pressed="false" class="px-2 py-0.5 font-medium text-[11px] text-text-2 bg-[var(--bg)] border border-[var(--border)] rounded-md cursor-pointer">APAC</button>
+              <button type="button" data-map-region="latam" aria-pressed="false" class="px-2 py-0.5 font-medium text-[11px] text-text-2 bg-[var(--bg)] border border-[var(--border)] rounded-md cursor-pointer">LatAm</button>
             </div>
             <div class="flex gap-1 items-center" role="group" aria-label="Map metric">
               <button type="button" data-map-metric="views" aria-pressed="true" class="px-2 py-0.5 font-semibold text-[11px] text-accent bg-[var(--bg)] border border-[var(--accent)] rounded-md cursor-pointer">Views</button>
@@ -4162,6 +4163,13 @@ onMount(() => {
     na: [[12, -168], [72, -52]],
     eu: [[34, -12], [71, 42]],
     apac: [[-48, 65], [56, 179]],
+    latam: [[-56, -116], [24, -34]],
+  }
+
+  function metricWord(count: number): string {
+    if (activeMetric === 'visitors')
+      return count === 1 ? 'visitor' : 'visitors'
+    return count === 1 ? 'view' : 'views'
   }
 
   let mounted = false
@@ -4189,6 +4197,9 @@ onMount(() => {
     let TsMap: TsMapsModule['TsMap']
     let GeoJSON: TsMapsModule['GeoJSON']
     let EPSG4326: TsMapsModule['EPSG4326']
+    let NaturalEarthCRS: TsMapsModule['NaturalEarthCRS'] | undefined
+    let createWorldSphereGeoJSON: TsMapsModule['createWorldSphereGeoJSON'] | undefined
+    let createGraticuleGeoJSON: TsMapsModule['createGraticuleGeoJSON'] | undefined
     let Marker: TsMapsModule['Marker']
     let DivIcon: TsMapsModule['DivIcon']
     let CircleMarker: TsMapsModule['CircleMarker']
@@ -4202,7 +4213,7 @@ onMount(() => {
         fetch('/vendor/world-countries.geojson').then(r => r.json()),
       ])
       if (destroyed) return
-      ;({ TsMap, GeoJSON, EPSG4326, Marker, DivIcon, CircleMarker, LayerGroup, ZoomControl, FullscreenControl } = mod)
+      ;({ TsMap, GeoJSON, EPSG4326, NaturalEarthCRS, createWorldSphereGeoJSON, createGraticuleGeoJSON, Marker, DivIcon, CircleMarker, LayerGroup, ZoomControl, FullscreenControl } = mod)
       world = geo
     }
     catch (_) { return }
@@ -4231,7 +4242,7 @@ onMount(() => {
     let layer: InstanceType<TsMapsModule['GeoJSON']>
     try {
       map = new TsMap(host, {
-        crs: EPSG4326,
+        crs: NaturalEarthCRS || EPSG4326,
         zoomControl: false,
         attributionControl: false,
         dragging: true,
@@ -4248,6 +4259,30 @@ onMount(() => {
       })
       if (ZoomControl) new ZoomControl({ position: 'topright' }).addTo(map)
       if (FullscreenControl) new FullscreenControl({ position: 'topright' }).addTo(map)
+      if (createWorldSphereGeoJSON) {
+        new GeoJSON(createWorldSphereGeoJSON({ minLat: -58, maxLat: 84, step: 4 }), {
+          interactive: false,
+          style: {
+            color: 'var(--border)',
+            weight: 0.9,
+            opacity: 0.65,
+            fillColor: 'var(--bg-subtle, var(--bg))',
+            fillOpacity: 0.6,
+          },
+        }).addTo(map)
+      }
+      if (createGraticuleGeoJSON) {
+        new GeoJSON(createGraticuleGeoJSON({ minLat: -58, maxLat: 84, latitudes: [-30, 0, 30, 60], longitudes: [-120, -60, 0, 60, 120], step: 6 }), {
+          interactive: false,
+          style: (feat: { properties?: { kind?: string, value?: number } }) => ({
+            color: 'var(--border)',
+            weight: feat?.properties?.kind === 'parallel' && feat?.properties?.value === 0 ? 0.8 : 0.55,
+            opacity: feat?.properties?.kind === 'parallel' && feat?.properties?.value === 0 ? 0.55 : 0.35,
+            dashArray: feat?.properties?.kind === 'parallel' && feat?.properties?.value === 0 ? '4 4' : '2 5',
+            fill: false,
+          }),
+        }).addTo(map)
+      }
       layer = new GeoJSON(world, { style: styleFor })
       layer.addTo(map)
       map.fitBounds(REGION_BOUNDS.world, { animate: false })
@@ -4272,7 +4307,7 @@ onMount(() => {
       // stx-strict-ignore-next-line document.querySelector -- updates the legend ceiling label
       const maxEl = document.querySelector('[data-map-legend-max]')
       if (maxEl)
-        maxEl.textContent = `${max.toLocaleString()} ${activeMetric}`
+        maxEl.textContent = `${max.toLocaleString()} ${metricWord(max)}`
 
       layer.eachLayer(function (l: InstanceType<TsMapsModule['Layer']> & {
         feature?: WorldFeature
@@ -4290,7 +4325,7 @@ onMount(() => {
         if (l.unbindTooltip)
           l.unbindTooltip()
         if (l.bindTooltip)
-          l.bindTooltip(`${names[code] || code}: ${n.toLocaleString()} ${activeMetric}${pctShare}`, { sticky: true })
+          l.bindTooltip(`${names[code] || code}: ${n.toLocaleString()} ${metricWord(n)}${pctShare}`, { sticky: true })
       })
 
       if (microGroup && CircleMarker) {
@@ -4307,7 +4342,7 @@ onMount(() => {
             fillOpacity: 1,
           }) as InstanceType<TsMapsModule['CircleMarker']> & { bindTooltip?: (c: string, o?: object) => unknown }
           if (dot.bindTooltip)
-            dot.bindTooltip(`${serverNames[code] || names[code] || code}: ${n.toLocaleString()} ${activeMetric}${pctShare}`, { sticky: true })
+            dot.bindTooltip(`${serverNames[code] || names[code] || code}: ${n.toLocaleString()} ${metricWord(n)}${pctShare}`, { sticky: true })
           dot.on('click', () => filterByCountry(code))
           microGroup.addLayer(dot)
         }
@@ -4347,6 +4382,16 @@ onMount(() => {
       if (!btn || !map) return
       const reg = btn.getAttribute('data-map-region')
       if (reg && REGION_BOUNDS[reg]) {
+        for (const b of controlsEl.querySelectorAll('[data-map-region]')) {
+          const on = b.getAttribute('data-map-region') === reg
+          b.setAttribute('aria-pressed', on ? 'true' : 'false')
+          b.classList.toggle('text-accent', on)
+          b.classList.toggle('font-semibold', on)
+          b.classList.toggle('text-text-2', !on)
+          b.classList.toggle('font-medium', !on)
+          b.classList.toggle('border-[var(--accent)]', on)
+          b.classList.toggle('border-[var(--border)]', !on)
+        }
         map.fitBounds(REGION_BOUNDS[reg], { animate: true })
         return
       }
@@ -4358,6 +4403,10 @@ onMount(() => {
           b.setAttribute('aria-pressed', on ? 'true' : 'false')
           b.classList.toggle('text-accent', on)
           b.classList.toggle('font-semibold', on)
+          b.classList.toggle('text-text-2', !on)
+          b.classList.toggle('font-medium', !on)
+          b.classList.toggle('border-[var(--accent)]', on)
+          b.classList.toggle('border-[var(--border)]', !on)
         }
         paintCountries()
       }

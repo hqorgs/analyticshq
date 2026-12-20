@@ -39,7 +39,13 @@ function syncHost(host) {
         const btn = ev.target?.closest?.('[data-map-region]')
         if (!btn) return
         const region = btn.getAttribute('data-map-region')
-        if (region) controller.setRegion(region)
+        if (!region) return
+        for (const item of root.querySelectorAll('[data-map-region]')) {
+          const on = item.getAttribute('data-map-region') === region
+          item.setAttribute('aria-pressed', on ? 'true' : 'false')
+          item.classList.toggle('hq-nav-active', on)
+        }
+        controller.setRegion(region)
       })
     }
     const attrObserver = new MutationObserver(() => {

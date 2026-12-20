@@ -1121,11 +1121,12 @@ onDestroy(() => {
                   <h2 class="font-semibold text-sm">Global Audience Choropleth</h2>
                   <p class="text-[11px] hq-fg-3">{{ (summary().countries || []).length }} {{ (summary().countries || []).length === 1 ? 'country' : 'countries' }} in {{ rangeKey() }} · Powered by offline ts-maps</p>
                 </div>
-                <div class="flex gap-1 items-center">
-                  <button type="button" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" data-map-region="world">World</button>
-                  <button type="button" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" data-map-region="na">North America</button>
-                  <button type="button" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" data-map-region="eu">Europe</button>
-                  <button type="button" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" data-map-region="apac">APAC</button>
+                <div class="flex gap-1 items-center" role="group" aria-label="Map region zoom">
+                  <button type="button" aria-pressed="true" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn hq-nav-active" data-map-region="world">World</button>
+                  <button type="button" aria-pressed="false" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" data-map-region="na">N. America</button>
+                  <button type="button" aria-pressed="false" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" data-map-region="eu">Europe</button>
+                  <button type="button" aria-pressed="false" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" data-map-region="apac">APAC</button>
+                  <button type="button" aria-pressed="false" class="px-2.5 h-7 text-[11px] rounded-md hq-ghost-btn" data-map-region="latam">LatAm</button>
                 </div>
               </div>
               <div
