@@ -166,6 +166,17 @@ async function copyActiveSnippet(): Promise<void> {
   }
 }
 
+async function copyActiveReadKey(): Promise<void> {
+  const p = profile()
+  if (!p?.readKey)
+    return
+  triggerHaptic('selection')
+  if (await copyToClipboard(p.readKey)) {
+    notice.set(`Copied read key for ${p.name}.`)
+    triggerHaptic('success')
+  }
+}
+
 function openActiveWeb(): void {
   const p = profile()
   openExternalUrl(p ? `${p.url}/dashboard?site=${encodeURIComponent(p.siteId)}` : `${DEFAULT_ANALYTICS_URL}/dashboard`)
@@ -263,11 +274,15 @@ onMount(() => {
         <View class="flex-row gap-2">
           <Pressable class="flex-1 flex-row gap-1.5 items-center justify-center py-2.5 bg-stone-100 dark:bg-neutral-800 rounded-xl" @click="copyActiveSnippet()">
             <Icon symbol="doc.on.clipboard" class="h-4 w-4" style="color: #2563eb" />
-            <Text class="font-semibold text-neutral-900 text-xs dark:text-white" :text="'Copy Snippet'" />
+            <Text class="font-semibold text-neutral-900 text-xs dark:text-white" :text="'Snippet'" />
+          </Pressable>
+          <Pressable class="flex-1 flex-row gap-1.5 items-center justify-center py-2.5 bg-stone-100 dark:bg-neutral-800 rounded-xl" @click="copyActiveReadKey()">
+            <Icon symbol="key.fill" class="h-4 w-4" style="color: #2563eb" />
+            <Text class="font-semibold text-neutral-900 text-xs dark:text-white" :text="'Read Key'" />
           </Pressable>
           <Pressable class="flex-1 flex-row gap-1.5 items-center justify-center py-2.5 bg-stone-100 dark:bg-neutral-800 rounded-xl" @click="openActiveWeb()">
             <Icon symbol="safari" class="h-4 w-4" style="color: #2563eb" />
-            <Text class="font-semibold text-neutral-900 text-xs dark:text-white" :text="'Web Dashboard'" />
+            <Text class="font-semibold text-neutral-900 text-xs dark:text-white" :text="'Web'" />
           </Pressable>
         </View>
       </View>

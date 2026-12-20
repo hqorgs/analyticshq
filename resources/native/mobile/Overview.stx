@@ -23,10 +23,14 @@ import {
   setStoredRange,
   siteIdentityColor,
   triggerHaptic,
+  vitalOptimizationTip,
 } from '../analytics-client'
 import { onMobileAppear, shareNativeText } from '../desktop-sync'
 
 const RANGES: readonly AnalyticsRange[] = ['24h', '7d', '30d', '90d']
+const CHART_MODES = ['Both', 'Views', 'Visitors'] as const
+const PAGE_TABS = ['Top Pages', 'Entry', 'Exit'] as const
+const VITALS_DEVICES = ['All', 'Desktop', 'Mobile'] as const
 
 const profile = state<AnalyticsProfile | null>(activeProfile())
 const profiles = state<AnalyticsProfile[]>(loadProfiles().profiles)
@@ -37,6 +41,10 @@ const fetchedAt = state('')
 const isCached = state(false)
 const switcherOpen = state(false)
 const switchNotice = state('')
+const chartMode = state<'both' | 'pageviews' | 'visitors'>('both')
+const comparePrev = state(true)
+const pageTab = state<0 | 1 | 2>(0)
+const vitalsDevice = state<0 | 1 | 2>(0)
 const summary = state<AnalyticsSummary>(emptyAnalyticsSummary())
 
 const chart = derived(() => buildTimeseriesChart(
@@ -61,6 +69,83 @@ const rankedPages = derived(() => {
   const max = Math.max(1, list[0]?.pageviews ?? 1)
   return list.slice(0, 8).map(p => ({ ...p, pct: Math.max(6, Math.round((p.pageviews / max) * 100)) }))
 })
+
+const rankedEntryPages = derived(() => {
+  const list = summary().entryPages
+  const max = Math.max(1, list[0]?.entries ?? 1)
+  return list.slice(0, 8).map(p => ({ ...p, pct: Math.max(6, Math.round((p.entries / max) * 100)) }))
+})
+
+const rankedExitPages = derived(() => {
+  const list = summary().exitPages
+  const max = Math.max(1, list[0]?.exits ?? 1)
+  return list.slice(0, 8).map(p => ({ ...p, pct: Math.max(6, Math.round((p.exits / max) * 100)) }))
+})
+
+const hasDeviceVitals = derived(() =>
+  Boolean((summary().vitalsByDevice.desktop?.length || 0) > 0 || (summary().vitalsByDevice.mobile?.length || 0) > 0),
+)
+
+const activeVitals = derived(() => {
+  const d = vitalsDevice()
+  if (d === 1)
+    return summary().vitalsByDevice.desktop || []
+  if (d === 2)
+    return summary().vitalsByDevice.mobile || []
+  return summary().vitals
+})
+
+const primaryVitalTip = derived(() => {
+  for (const v of activeVitals()) {
+    const tip = vitalOptimizationTip(v.metric, v.rating)
+    if (tip)
+      return `${v.metric}: ${tip}`
+  }
+  return ''
+})
+
+function handleChartModeChange(ev: unknown): void {
+  const raw = readEventText(ev)
+  triggerHaptic('selection')
+  if (raw === '1' || raw === 'Views' || raw === 'pageviews')
+    chartMode.set('pageviews')
+  else if (raw === '2' || raw === 'Visitors' || raw === 'visitors')
+    chartMode.set('visitors')
+  else
+    chartMode.set('both')
+}
+
+function handlePageTabChange(ev: unknown): void {
+  const raw = readEventText(ev)
+  const idx = Number(raw)
+  triggerHaptic('selection')
+  if (idx === 1 || raw === 'Entry')
+    pageTab.set(1)
+  else if (idx === 2 || raw === 'Exit')
+    pageTab.set(2)
+  else
+    pageTab.set(0)
+}
+
+function handleVitalsDeviceChange(ev: unknown): void {
+  const raw = readEventText(ev)
+  const idx = Number(raw)
+  triggerHaptic('selection')
+  if (idx === 1 || raw === 'Desktop')
+    vitalsDevice.set(1)
+  else if (idx === 2 || raw === 'Mobile')
+    vitalsDevice.set(2)
+  else
+    vitalsDevice.set(0)
+}
+
+function openPageInWeb(path: string): void {
+  const p = profile()
+  if (!p)
+    return
+  triggerHaptic('selection')
+  openExternalUrl(`${p.url}/dashboard?site=${encodeURIComponent(p.siteId)}&path=${encodeURIComponent(path)}`)
+}
 
 const topReferrersPreview = derived(() => {
   const list = summary().referrers
@@ -275,11 +360,24 @@ onMount(() => {
       </View>
 
       <!-- Labeled Native <Svg> Timeseries Chart -->
-      <View class="flex-col gap-2 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
+      <View class="flex-col gap-2.5 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
         <View class="flex-row items-center justify-between">
           <Text class="font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Traffic Trend (' + range() + ')'" />
-          <Text class="text-neutral-400 text-xs" :text="formatCountWithUnit(summary().sessions, 'session') + ' · ' + formatPagesPerSession(summary().pageviews, summary().sessions) + ' pg/sess'" />
+          <Pressable
+            :if="chart().hasPreviousSeries"
+            class="flex-row gap-1 items-center px-2 py-0.5 rounded-full"
+            :style="comparePrev() ? 'background-color: #a78bfa24' : 'background-color: #94a3b81c'"
+            @click="triggerHaptic('selection'); comparePrev.set(!comparePrev())"
+          >
+            <View class="h-1.5 w-1.5 rounded-full" :style="comparePrev() ? 'background-color: #8b5cf6' : 'background-color: #94a3b8'" />
+            <Text class="font-semibold text-[10px]" :style="comparePrev() ? 'color: #7c3aed' : 'color: #64748b'" :text="'Compare'" />
+          </Pressable>
         </View>
+        <NativeSegmentedControl
+          :segments="CHART_MODES"
+          :selectedIndex="chartMode() === 'pageviews' ? 1 : (chartMode() === 'visitors' ? 2 : 0)"
+          @change="handleChartModeChange($event)"
+        />
         <View :if="summary().timeseries.length > 0" class="h-[174px] w-full">
           <svg viewBox="0 0 340 174" class="h-[174px] w-full">
             <line
@@ -314,7 +412,7 @@ onMount(() => {
               dominant-baseline="middle"
             >{{ tick.label }}</text>
             <line
-              :if="chart().avgPageviews > 0"
+              :if="chart().avgPageviews > 0 && chartMode() !== 'visitors'"
               :x1="chart().plotLeft"
               :y1="chart().avgY"
               :x2="chart().plotRight"
@@ -325,29 +423,52 @@ onMount(() => {
               stroke-dasharray="5 3"
             />
             <path
-              :if="chart().hasPreviousSeries"
+              :if="comparePrev() && chart().hasPreviousSeries && chartMode() !== 'visitors'"
               :d="chart().previousLine"
               fill="none"
               stroke="#a78bfa"
-              stroke-opacity="0.55"
+              stroke-opacity="0.6"
               stroke-width="1.4"
               stroke-dasharray="4 3"
               stroke-linecap="round"
               stroke-linejoin="round"
             />
-            <path :d="chart().areaPath" fill="#2563eb" fill-opacity="0.16" />
-            <path :d="chart().viewsLine" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
-            <path :d="chart().visitorsLine" fill="none" stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            <path :if="chartMode() !== 'visitors'" :d="chart().areaPath" fill="#2563eb" fill-opacity="0.16" />
+            <path :if="chartMode() !== 'visitors'" :d="chart().viewsLine" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+            <path :if="chartMode() !== 'pageviews'" :d="chart().visitorsLine" fill="none" stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
+        </View>
+        <View :if="summary().timeseries.length > 0" class="flex-row items-center justify-between pt-1 border-neutral-100 border-t dark:border-neutral-800">
+          <View class="flex-row gap-3 items-center">
+            <View :if="chartMode() !== 'visitors'" class="flex-row gap-1 items-center">
+              <View class="h-2 w-2 bg-blue-600 rounded-full" />
+              <Text class="text-[10px] text-neutral-500 dark:text-neutral-400" :text="'Views'" />
+            </View>
+            <View :if="chartMode() !== 'pageviews'" class="flex-row gap-1 items-center">
+              <View class="h-2 w-2 bg-emerald-500 rounded-full" />
+              <Text class="text-[10px] text-neutral-500 dark:text-neutral-400" :text="'Visitors'" />
+            </View>
+            <Text :if="chart().peakPoint" class="text-[10px] text-neutral-500 dark:text-neutral-400" :text="'Peak ' + formatCount(chart().peakPoint!.pageviews)" />
+          </View>
+          <Text class="text-[10px] text-neutral-400" :text="formatCountWithUnit(summary().sessions, 'session') + ' · ' + formatPagesPerSession(summary().pageviews, summary().sessions) + ' pg/sess'" />
         </View>
         <Text :if="summary().timeseries.length === 0" class="py-6 text-center text-neutral-500 text-xs dark:text-neutral-400" :text="'No traffic buckets recorded in this range yet.'" />
       </View>
 
       <!-- Core Web Vitals Strip -->
       <View :if="summary().vitals.length > 0" class="flex-col gap-2.5 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
-        <Text class="font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Core Web Vitals (p75)'" />
+        <View class="flex-row items-center justify-between">
+          <Text class="font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Core Web Vitals (p75)'" />
+          <View :if="hasDeviceVitals()" class="w-[172px]">
+            <NativeSegmentedControl
+              :segments="VITALS_DEVICES"
+              :selectedIndex="vitalsDevice()"
+              @change="handleVitalsDeviceChange($event)"
+            />
+          </View>
+        </View>
         <View class="flex-row flex-wrap gap-2">
-          <View :for="v in summary().vitals.slice(0, 4)" :key="v.metric" class="flex-1 flex-col gap-1 p-2.5 min-w-[72px] bg-stone-100 dark:bg-neutral-800 rounded-xl">
+          <View :for="v in activeVitals().slice(0, 4)" :key="v.metric" class="flex-1 flex-col gap-1 p-2.5 min-w-[72px] bg-stone-100 dark:bg-neutral-800 rounded-xl">
             <View class="flex-row items-center justify-between">
               <Text class="font-bold text-[10px] text-neutral-500 dark:text-neutral-400" :text="v.metric" />
               <View class="h-2 w-2 rounded-full" :style="'background-color: ' + vitalDotColor(v.rating)" />
@@ -355,16 +476,24 @@ onMount(() => {
             <Text class="font-bold text-neutral-900 text-sm dark:text-white" :text="formatVitalValue(v.metric, v.value)" />
           </View>
         </View>
+        <View :if="primaryVitalTip()" class="flex-row gap-2 items-center px-3 py-2 bg-amber-500/10 rounded-xl">
+          <Icon symbol="lightbulb.fill" class="h-3.5 w-3.5" style="color: #d97706" />
+          <Text class="flex-1 text-[11px] text-neutral-700 dark:text-neutral-300" :text="primaryVitalTip()" />
+        </View>
       </View>
 
-      <!-- Top Pages -->
+      <!-- Top / Entry / Exit Pages -->
       <View class="flex-col gap-2">
-        <Text class="px-1 font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Top Pages'" />
-        <View class="overflow-hidden bg-white dark:bg-neutral-900 rounded-2xl">
+        <NativeSegmentedControl
+          :segments="PAGE_TABS"
+          :selectedIndex="pageTab()"
+          @change="handlePageTabChange($event)"
+        />
+        <View :if="pageTab() === 0" class="overflow-hidden bg-white dark:bg-neutral-900 rounded-2xl">
           <View :if="rankedPages().length === 0" class="p-4">
             <Text class="text-neutral-500 text-sm dark:text-neutral-400" :text="'No pageviews recorded yet.'" />
           </View>
-          <View :for="p in rankedPages()" :key="p.path" class="flex-col gap-1.5 px-4 py-3 border-b border-neutral-100 dark:border-neutral-800">
+          <Pressable :for="p in rankedPages()" :key="p.path" class="flex-col gap-1.5 px-4 py-3 border-b border-neutral-100 dark:border-neutral-800" @click="openPageInWeb(p.path)">
             <View class="flex-row gap-2 items-center justify-between">
               <Text class="flex-1 font-medium text-neutral-900 text-sm dark:text-white" :numberOfLines="1" :text="p.path" />
               <Text class="font-bold text-blue-600 text-xs dark:text-blue-400" :text="formatCountWithUnit(p.pageviews, 'view')" />
@@ -372,7 +501,35 @@ onMount(() => {
             <View class="overflow-hidden h-1.5 bg-stone-100 dark:bg-neutral-800 rounded-full">
               <View class="h-1.5 bg-blue-600 rounded-full" :style="'width: ' + p.pct + '%'" />
             </View>
+          </Pressable>
+        </View>
+        <View :if="pageTab() === 1" class="overflow-hidden bg-white dark:bg-neutral-900 rounded-2xl">
+          <View :if="rankedEntryPages().length === 0" class="p-4">
+            <Text class="text-neutral-500 text-sm dark:text-neutral-400" :text="'No session entry pages recorded yet.'" />
           </View>
+          <Pressable :for="p in rankedEntryPages()" :key="'en-' + p.path" class="flex-col gap-1.5 px-4 py-3 border-b border-neutral-100 dark:border-neutral-800" @click="openPageInWeb(p.path)">
+            <View class="flex-row gap-2 items-center justify-between">
+              <Text class="flex-1 font-medium text-neutral-900 text-sm dark:text-white" :numberOfLines="1" :text="p.path" />
+              <Text class="font-bold text-emerald-600 text-xs dark:text-emerald-400" :text="formatCountWithUnit(p.entries, 'entry', 'entries')" />
+            </View>
+            <View class="overflow-hidden h-1.5 bg-stone-100 dark:bg-neutral-800 rounded-full">
+              <View class="h-1.5 bg-emerald-600 rounded-full" :style="'width: ' + p.pct + '%'" />
+            </View>
+          </Pressable>
+        </View>
+        <View :if="pageTab() === 2" class="overflow-hidden bg-white dark:bg-neutral-900 rounded-2xl">
+          <View :if="rankedExitPages().length === 0" class="p-4">
+            <Text class="text-neutral-500 text-sm dark:text-neutral-400" :text="'No session exit pages recorded yet.'" />
+          </View>
+          <Pressable :for="p in rankedExitPages()" :key="'ex-' + p.path" class="flex-col gap-1.5 px-4 py-3 border-b border-neutral-100 dark:border-neutral-800" @click="openPageInWeb(p.path)">
+            <View class="flex-row gap-2 items-center justify-between">
+              <Text class="flex-1 font-medium text-neutral-900 text-sm dark:text-white" :numberOfLines="1" :text="p.path" />
+              <Text class="font-bold text-amber-600 text-xs dark:text-amber-400" :text="formatCountWithUnit(p.exits, 'exit')" />
+            </View>
+            <View class="overflow-hidden h-1.5 bg-stone-100 dark:bg-neutral-800 rounded-full">
+              <View class="h-1.5 bg-amber-500 rounded-full" :style="'width: ' + p.pct + '%'" />
+            </View>
+          </Pressable>
         </View>
       </View>
 

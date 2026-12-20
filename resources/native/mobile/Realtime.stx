@@ -2,6 +2,7 @@
 import type { AnalyticsLiveSnapshot, AnalyticsProfile } from '../analytics-client'
 import {
   activeProfile,
+  buildLiveSparkline,
   fetchAnalyticsDashboard,
   formatCount,
   hydrateSecureProfiles,
@@ -26,6 +27,7 @@ const streaming = state(false)
 const errorText = state('')
 const mapMode = state<'vector' | 'mapkit'>('vector')
 const mapRegion = state<'world' | 'na' | 'eu' | 'apac' | 'latam'>('world')
+const liveHistory = state<number[]>([])
 const live = state<AnalyticsLiveSnapshot>({
   activeVisitors: 0,
   topPages: [],
@@ -36,6 +38,11 @@ const live = state<AnalyticsLiveSnapshot>({
 const MAP_SEGMENTS = ['Vector', 'Apple Maps'] as const
 const activeMapRegion = derived(() => NATIVE_MAP_REGIONS.find(r => r.id === mapRegion()) ?? NATIVE_MAP_REGIONS[0])
 const mapZoomScale = derived(() => Math.round((activeMapRegion().vw / 800) * 1000) / 1000)
+const liveSpark = derived(() => buildLiveSparkline(liveHistory(), 132, 32))
+
+function recordLiveTick(count: number): void {
+  liveHistory.set([...liveHistory().slice(-19), Math.max(0, count)])
+}
 
 function handleMapSegment(ev: unknown): void {
   const raw = readEventText(ev)
@@ -78,6 +85,7 @@ function restartStream(): void {
   stopStream = subscribeLiveStream(current, (tick) => {
     streaming.set(true)
     live.set(tick)
+    recordLiveTick(tick.activeVisitors)
   })
 }
 
@@ -94,6 +102,7 @@ async function refresh(silent = false): Promise<void> {
   try {
     const data = await fetchAnalyticsDashboard(current, '24h')
     live.set(data.summary.live)
+    recordLiveTick(data.summary.live.activeVisitors)
     if (!silent)
       triggerHaptic('success')
   }
@@ -152,6 +161,19 @@ onMount(() => {
     </View>
 
     <View :if="profile()" class="flex-col gap-4">
+      <!-- Live Momentum Strip -->
+      <View :if="liveHistory().length > 1" class="flex-row items-center justify-between px-4 py-3 bg-white dark:bg-neutral-900 rounded-2xl">
+        <View class="flex-col gap-0.5">
+          <Text class="font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Live Momentum'" />
+          <Text class="text-[11px] text-neutral-400" :text="liveHistory().length + ' recent samples'" />
+        </View>
+        <svg viewBox="0 0 132 32" class="h-[32px] w-[132px]">
+          <path :if="liveSpark().areaPath" :d="liveSpark().areaPath" fill="#10b981" fill-opacity="0.18" />
+          <path :d="liveSpark().linePath" fill="none" stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          <circle :cx="liveSpark().lastX" :cy="liveSpark().lastY" r="3" fill="#10b981" stroke="#ffffff" stroke-width="1.2" />
+        </svg>
+      </View>
+
       <!-- Live World Map Card -->
       <View class="flex-col gap-2.5 p-3.5 bg-white dark:bg-neutral-900 rounded-2xl">
         <View class="flex-row items-center justify-between">
