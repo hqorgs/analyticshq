@@ -15,7 +15,7 @@
         "mmdb-lib": "^3.0.3",
         "stacks": "^0.75.832",
         "stripe": "23.0.1",
-        "ts-maps": "^0.3.15",
+        "ts-maps": "^0.7.4",
       },
       "devDependencies": {
         "better-dx": "^0.2.25",
@@ -493,7 +493,7 @@
 
     "ts-jpeg": ["ts-jpeg@0.3.4", "", {}, "sha512-yK5fhHcMVBoEs+qReAMrDsh4q1mDmheylyg1k30TKzLeZl4hkM5MIMIEy4ZuFtV3l276JomBSZKnlEYoA1/eeQ=="],
 
-    "ts-maps": ["ts-maps@0.3.15", "", {}, "sha512-B/oVR9GHSrBgT8f6SsNW6SEibaQGJJ8Ob8b4iimN/Up7RmrK5euElbfAoZqgeizjw0hFWntkFMr+CxIYry7lhQ=="],
+    "ts-maps": ["ts-maps@0.7.4", "", {}, "sha512-wK6lLZ1bEi+QK3AXliQA0SHKlC2P5HpNE4zDAHqKJNvqbVW3TPuhO5uJuAknIBgB9XtL/nTuKaMnuTheVBCS3A=="],
 
     "ts-medium-editor": ["ts-medium-editor@0.2.3", "", {}, "sha512-UyytkTUfLvRoP3aZkQU/jiMSZlpLTdnl0gHy4CzHKXKoKBsGHCQNA0ZZxbRG7QQbhiHPihneJQMYUuHWmeXqfA=="],
 
