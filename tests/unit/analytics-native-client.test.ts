@@ -8,9 +8,13 @@ import {
   deviceSymbol,
   emptyAnalyticsSummary,
   fetchAnalyticsDashboard,
+  formatCityLabel,
   formatCount,
   formatCountWithUnit,
+  formatCurrencyMinor,
+  formatDelta,
   formatQuotaLabel,
+  formatRegionLabel,
   friendlyCountryName,
   groupCountriesByRegion,
   maskAnalyticsKey,
@@ -73,6 +77,23 @@ describe('AnalyticsHQ native client', () => {
     expect(chart.avgPageviews).toBe(0.5)
     expect(chart.points[1]?.sharePct).toBe(50)
     expect(nearestBucketIndex(chart.points, chart.points[2].x)).toBe(2)
+
+    const prev = [
+      { bucket: '2026-12-18T00', pageviews: 0, visitors: 0 },
+      { bucket: '2026-12-18T06', pageviews: 2, visitors: 2 },
+      { bucket: '2026-12-18T12', pageviews: 0, visitors: 0 },
+      { bucket: '2026-12-18T18', pageviews: 1, visitors: 1 },
+    ]
+    const compared = buildTimeseriesChart(series, '24h', 880, 210, undefined, prev)
+    expect(compared.hasPreviousSeries).toBe(true)
+    expect(compared.previousLine.startsWith('M')).toBe(true)
+    expect(compared.points[1]?.prevPageviews).toBe(2)
+    expect(compared.points[1]?.prevDeltaLabel).toBe('-50%')
+    expect(formatDelta(40, 50, true)).toEqual({ label: '-20%', positive: true, neutral: false })
+    expect(formatDelta(60, 50, true)).toEqual({ label: '+20%', positive: false, neutral: false })
+    expect(formatRegionLabel('US-CA').name).toBe('CA, US')
+    expect(formatCityLabel('US-CA:San Diego').name).toBe('San Diego, CA')
+    expect(formatCurrencyMinor(1250)).toBe('$12.50')
   })
 
   it('builds Core Web Vitals metadata, browser/OS symbols, pairing links, and share summaries', () => {
@@ -137,16 +158,26 @@ describe('AnalyticsHQ native client', () => {
           avgDurationSeconds: 112,
           realtimeVisitors: 14,
           topPages: [{ path: '/', pageviews: 1500, visitors: 900 }],
+          entryPages: [{ path: '/', entries: 1200 }],
+          exitPages: [{ path: '/pricing', exits: 400 }],
           referrers: [{ source: 'github.com', pageviews: 600, visitors: 400 }],
           countries: [{ code: 'US', count: 800 }],
+          regions: [{ code: 'US-CA', count: 320, visitors: 210 }],
+          cities: [{ code: 'US-CA:San Diego', count: 140, visitors: 95 }],
+          utmMediums: [{ name: 'cpc', count: 120 }],
           devices: [{ name: 'desktop', count: 3100 }, { name: 'mobile', count: 1100 }],
           browsers: [{ name: 'Chrome', count: 2400 }, { name: 'Safari', count: 1200 }],
           operatingSystems: [{ name: 'macOS', count: 2200 }],
+          goals: [{ id: 'g1', name: 'Checkout', conversions: 18, revenueMinor: 49900 }],
           vitals: [
             { metric: 'CLS', value: 0.017, samples: 40 },
             { metric: 'FCP', value: 2100, samples: 40 },
             { metric: 'LCP', value: 4500, samples: 40 },
           ],
+          vitalsByDevice: {
+            desktop: [{ metric: 'LCP', value: 1900, samples: 25 }],
+            mobile: [{ metric: 'LCP', value: 4200, samples: 15 }],
+          },
         })
       }
       return new Response('Not found', { status: 404 })
@@ -164,5 +195,14 @@ describe('AnalyticsHQ native client', () => {
     expect(dash.summary.vitals[0]?.rating).toBe('good')
     expect(dash.summary.vitals[1]?.rating).toBe('needs-improvement')
     expect(dash.summary.vitals[2]?.rating).toBe('poor')
+    expect(dash.summary.entryPages[0]?.entries).toBe(1200)
+    expect(dash.summary.exitPages[0]?.exits).toBe(400)
+    expect(dash.summary.regions[0]?.name).toBe('CA, US')
+    expect(dash.summary.cities[0]?.name).toBe('San Diego, CA')
+    expect(dash.summary.utmMediums[0]?.medium).toBe('cpc')
+    expect(dash.summary.goals[0]?.revenueMinor).toBe(49900)
+    expect(dash.summary.goals[0]?.rate).toBe(1)
+    expect(dash.summary.vitalsByDevice.desktop?.[0]?.rating).toBe('good')
+    expect(dash.summary.vitalsByDevice.mobile?.[0]?.rating).toBe('poor')
   })
 })

@@ -75,6 +75,15 @@ export interface AnalyticsLiveSnapshot {
   updatedAt?: string
 }
 
+export interface AnalyticsGeoSubRow {
+  code: string
+  name: string
+  countryCode: string
+  flag: string
+  count: number
+  visitors: number
+}
+
 export interface AnalyticsSummary {
   pageviews: number
   visitors: number
@@ -84,17 +93,24 @@ export interface AnalyticsSummary {
   realtimeVisitors: number
   previous: AnalyticsPreviousKpis | null
   timeseries: AnalyticsSeriesPoint[]
+  previousSeries: AnalyticsSeriesPoint[]
   topPages: Array<{ path: string, pageviews: number, visitors: number }>
+  entryPages: Array<{ path: string, entries: number }>
+  exitPages: Array<{ path: string, exits: number }>
   referrers: Array<{ source: string, pageviews: number, visitors: number }>
   countries: AnalyticsCountryRow[]
+  regions: AnalyticsGeoSubRow[]
+  cities: AnalyticsGeoSubRow[]
   devices: Array<{ device: string, count: number }>
   browsers: Array<{ browser: string, count: number }>
   operatingSystems: Array<{ os: string, count: number }>
   utmSources: Array<{ source: string, count: number }>
+  utmMediums: Array<{ medium: string, count: number }>
   utmCampaigns: Array<{ campaign: string, count: number }>
   events: Array<{ name: string, count: number, visitors: number }>
-  goals: Array<{ name: string, conversions: number, rate: number }>
+  goals: Array<{ name: string, conversions: number, rate: number, revenueMinor: number }>
   vitals: AnalyticsVitalRow[]
+  vitalsByDevice: Record<string, AnalyticsVitalRow[]>
   live: AnalyticsLiveSnapshot
 }
 
@@ -154,17 +170,24 @@ export function emptyAnalyticsSummary(): AnalyticsSummary {
     realtimeVisitors: 0,
     previous: null,
     timeseries: [],
+    previousSeries: [],
     topPages: [],
+    entryPages: [],
+    exitPages: [],
     referrers: [],
     countries: [],
+    regions: [],
+    cities: [],
     devices: [],
     browsers: [],
     operatingSystems: [],
     utmSources: [],
+    utmMediums: [],
     utmCampaigns: [],
     events: [],
     goals: [],
     vitals: [],
+    vitalsByDevice: {},
     live: { activeVisitors: 0, topPages: [], locations: [], points: [] },
   }
 }
@@ -648,6 +671,40 @@ export function abbreviateLocalPath(raw: string): string {
   return trimmed.replace(/^\/Users\/[^/]+/, '~').replace(/^\/home\/[^/]+/, '~')
 }
 
+export function formatRegionLabel(code: string): { name: string, countryCode: string, flag: string } {
+  const raw = String(code || '').trim()
+  const parts = raw.split('-')
+  const countryCode = (parts[0] || '').toUpperCase()
+  const sub = parts.slice(1).join('-')
+  const flag = /^[A-Z]{2}$/.test(countryCode) ? countryFlagEmoji(countryCode) : ''
+  const name = sub && countryCode ? `${sub}, ${countryCode}` : (raw || 'Unknown')
+  return { name, countryCode, flag }
+}
+
+export function formatCityLabel(code: string): { name: string, countryCode: string, flag: string } {
+  const raw = String(code || '').trim()
+  const colonIdx = raw.indexOf(':')
+  if (colonIdx > 0) {
+    const prefix = raw.slice(0, colonIdx)
+    const cityName = raw.slice(colonIdx + 1).trim()
+    const countryCode = prefix.split('-')[0]?.toUpperCase() || ''
+    const flag = /^[A-Z]{2}$/.test(countryCode) ? countryFlagEmoji(countryCode) : ''
+    const regionSuffix = prefix.includes('-') ? prefix.split('-')[1] : ''
+    const label = regionSuffix ? `${cityName}, ${regionSuffix}` : (countryCode ? `${cityName}, ${countryCode}` : cityName)
+    return { name: label || raw, countryCode, flag }
+  }
+  return { name: raw || 'Unknown', countryCode: '', flag: '' }
+}
+
+export function formatCurrencyMinor(minor: number): string {
+  const amount = (Number(minor) || 0) / 100
+  if (amount <= 0)
+    return ''
+  return amount >= 1000
+    ? `$${Math.round(amount).toLocaleString('en-US')}`
+    : `$${amount.toFixed(amount % 1 === 0 ? 0 : 2)}`
+}
+
 function parseSummaryBody(raw: unknown): AnalyticsSummary {
   const s = asRecord(raw)
   const prevRaw = s.previous ? asRecord(s.previous) : null
@@ -674,6 +731,17 @@ function parseSummaryBody(raw: unknown): AnalyticsSummary {
       })
     : []
 
+  const previousSeries: AnalyticsSeriesPoint[] = Array.isArray(s.previousSeries)
+    ? s.previousSeries.map((item) => {
+        const r = asRecord(item)
+        return {
+          bucket: String(r.bucket ?? r.day ?? r.date ?? ''),
+          pageviews: Number(r.pageviews ?? r.views ?? 0) || 0,
+          visitors: Number(r.visitors ?? 0) || 0,
+        }
+      })
+    : []
+
   const topPages = Array.isArray(s.topPages)
     ? s.topPages.map((item) => {
         const r = asRecord(item)
@@ -681,6 +749,26 @@ function parseSummaryBody(raw: unknown): AnalyticsSummary {
           path: String(r.path ?? '/'),
           pageviews: Number(r.pageviews ?? r.views ?? 0) || 0,
           visitors: Number(r.visitors ?? 0) || 0,
+        }
+      })
+    : []
+
+  const entryPages = Array.isArray(s.entryPages)
+    ? s.entryPages.map((item) => {
+        const r = asRecord(item)
+        return {
+          path: String(r.path ?? '/'),
+          entries: Number(r.entries ?? r.count ?? 0) || 0,
+        }
+      })
+    : []
+
+  const exitPages = Array.isArray(s.exitPages)
+    ? s.exitPages.map((item) => {
+        const r = asRecord(item)
+        return {
+          path: String(r.path ?? '/'),
+          exits: Number(r.exits ?? r.count ?? 0) || 0,
         }
       })
     : []
@@ -711,6 +799,40 @@ function parseSummaryBody(raw: unknown): AnalyticsSummary {
       })
     : []
 
+  const regions: AnalyticsGeoSubRow[] = Array.isArray(s.regions)
+    ? s.regions.map((item) => {
+        const r = asRecord(item)
+        const code = String(r.code ?? r.region ?? '')
+        const parsed = formatRegionLabel(code)
+        const count = Number(r.count ?? r.views ?? 0) || 0
+        return {
+          code,
+          name: String(r.name ?? parsed.name),
+          countryCode: parsed.countryCode,
+          flag: parsed.flag,
+          count,
+          visitors: Number(r.visitors ?? count) || 0,
+        }
+      }).filter(r => r.code)
+    : []
+
+  const cities: AnalyticsGeoSubRow[] = Array.isArray(s.cities)
+    ? s.cities.map((item) => {
+        const r = asRecord(item)
+        const code = String(r.code ?? r.city ?? '')
+        const parsed = formatCityLabel(code)
+        const count = Number(r.count ?? r.views ?? 0) || 0
+        return {
+          code,
+          name: String(r.name ?? parsed.name),
+          countryCode: parsed.countryCode,
+          flag: parsed.flag,
+          count,
+          visitors: Number(r.visitors ?? count) || 0,
+        }
+      }).filter(r => r.code)
+    : []
+
   const devices = Array.isArray(s.devices)
     ? s.devices.map((item) => {
         const r = asRecord(item)
@@ -739,6 +861,13 @@ function parseSummaryBody(raw: unknown): AnalyticsSummary {
       }).filter(r => r.source)
     : []
 
+  const utmMediums = Array.isArray(s.utmMediums)
+    ? s.utmMediums.map((item) => {
+        const r = asRecord(item)
+        return { medium: String(r.medium ?? r.name ?? r.utm_medium ?? ''), count: Number(r.count ?? r.views ?? 0) || 0 }
+      }).filter(r => r.medium)
+    : []
+
   const utmCampaigns = Array.isArray(s.utmCampaigns)
     ? s.utmCampaigns.map((item) => {
         const r = asRecord(item)
@@ -757,31 +886,48 @@ function parseSummaryBody(raw: unknown): AnalyticsSummary {
       }).filter(r => r.name)
     : []
 
+  const totalVisitorsForGoals = Number(s.visitors ?? 0) || 0
   const goals = Array.isArray(s.goals)
     ? s.goals.map((item) => {
         const r = asRecord(item)
+        const conversions = Number(r.conversions ?? 0) || 0
+        const rawRate = Number(r.rate ?? 0) || 0
+        const computedRate = rawRate > 0 ? rawRate : (totalVisitorsForGoals > 0 ? Math.round((conversions / totalVisitorsForGoals) * 1000) / 10 : 0)
         return {
           name: String(r.name ?? ''),
-          conversions: Number(r.conversions ?? 0) || 0,
-          rate: Number(r.rate ?? 0) || 0,
+          conversions,
+          rate: computedRate,
+          revenueMinor: Number(r.revenueMinor ?? r.revenue_minor ?? 0) || 0,
         }
       }).filter(r => r.name)
     : []
 
+  const mapVitalItem = (item: unknown): AnalyticsVitalRow => {
+    const r = asRecord(item)
+    const metric = String(r.metric ?? '')
+    const value = r.value != null && Number.isFinite(Number(r.value)) ? Number(r.value) : null
+    const explicitRating = r.rating === 'good' || r.rating === 'needs-improvement' || r.rating === 'poor' ? r.rating : null
+    return {
+      metric,
+      value,
+      samples: Number(r.samples ?? 0) || 0,
+      rating: explicitRating ?? rateVital(metric, value),
+    }
+  }
+
   const vitals: AnalyticsVitalRow[] = Array.isArray(s.vitals)
-    ? s.vitals.map((item): AnalyticsVitalRow => {
-        const r = asRecord(item)
-        const metric = String(r.metric ?? '')
-        const value = r.value != null && Number.isFinite(Number(r.value)) ? Number(r.value) : null
-        const explicitRating = r.rating === 'good' || r.rating === 'needs-improvement' || r.rating === 'poor' ? r.rating : null
-        return {
-          metric,
-          value,
-          samples: Number(r.samples ?? 0) || 0,
-          rating: explicitRating ?? rateVital(metric, value),
-        }
-      }).filter(r => r.metric)
+    ? s.vitals.map(mapVitalItem).filter(r => r.metric)
     : []
+
+  const vitalsByDevice: Record<string, AnalyticsVitalRow[]> = {}
+  const rawVitalsByDevice = asRecord(s.vitalsByDevice)
+  for (const [dev, list] of Object.entries(rawVitalsByDevice)) {
+    if (Array.isArray(list)) {
+      const mapped = list.map(mapVitalItem).filter(r => r.metric)
+      if (mapped.length > 0)
+        vitalsByDevice[dev.toLowerCase()] = mapped
+    }
+  }
 
   const liveRec = asRecord(s.live)
   const livePoints: AnalyticsLivePoint[] = Array.isArray(liveRec.points)
@@ -810,17 +956,24 @@ function parseSummaryBody(raw: unknown): AnalyticsSummary {
     realtimeVisitors,
     previous,
     timeseries,
+    previousSeries,
     topPages,
+    entryPages,
+    exitPages,
     referrers,
     countries,
+    regions,
+    cities,
     devices,
     browsers,
     operatingSystems,
     utmSources,
+    utmMediums,
     utmCampaigns,
     events,
     goals,
     vitals,
+    vitalsByDevice,
     live: {
       activeVisitors: realtimeVisitors,
       topPages: Array.isArray(liveRec.topPages)
@@ -1027,9 +1180,27 @@ export async function exportSummaryCsv(profile: AnalyticsProfile, range: Analyti
     '',
     'Top Page,Pageviews,Visitors',
     ...summary.topPages.map(p => `${esc(p.path)},${p.pageviews},${p.visitors}`),
+    ...(summary.entryPages.length > 0
+      ? ['', 'Entry Page,Entries', ...summary.entryPages.map(p => `${esc(p.path)},${p.entries}`)]
+      : []),
+    ...(summary.exitPages.length > 0
+      ? ['', 'Exit Page,Exits', ...summary.exitPages.map(p => `${esc(p.path)},${p.exits}`)]
+      : []),
+    '',
+    'Referrer,Pageviews,Visitors',
+    ...summary.referrers.map(r => `${esc(r.source)},${r.pageviews},${r.visitors}`),
     '',
     'Country,Code,Pageviews,Visitors',
     ...summary.countries.map(c => `${esc(c.name)},${esc(c.code)},${c.count},${c.visitors}`),
+    ...(summary.regions.length > 0
+      ? ['', 'Region,Code,Pageviews,Visitors', ...summary.regions.map(r => `${esc(r.name)},${esc(r.code)},${r.count},${r.visitors}`)]
+      : []),
+    ...(summary.cities.length > 0
+      ? ['', 'City,Code,Pageviews,Visitors', ...summary.cities.map(c => `${esc(c.name)},${esc(c.code)},${c.count},${c.visitors}`)]
+      : []),
+    ...(summary.vitals.length > 0
+      ? ['', 'Core Web Vital,p75 Value,Samples,Rating', ...summary.vitals.map(v => `${esc(v.metric)},${esc(formatVitalValue(v.metric, v.value))},${v.samples},${v.rating}`)]
+      : []),
   ]
   return exportNativeFile(`analyticshq-${profile.siteId}-${range}.csv`, lines.join('\r\n'), 'text/csv')
 }
@@ -1187,13 +1358,21 @@ export function formatDuration(seconds: number): string {
   return min > 0 ? `${min}m ${rem}s` : `${rem}s`
 }
 
-export function formatDelta(current: number, previous: number | null | undefined): { label: string, positive: boolean, neutral: boolean } {
+export function formatDelta(
+  current: number,
+  previous: number | null | undefined,
+  invertPolarity = false,
+): { label: string, positive: boolean, neutral: boolean } {
   if (previous == null || previous <= 0)
     return { label: '', positive: true, neutral: true }
   const diff = Math.round(((current - previous) / previous) * 100)
   if (diff === 0)
     return { label: '0%', positive: true, neutral: true }
-  return { label: `${diff > 0 ? '+' : ''}${diff}%`, positive: diff > 0, neutral: false }
+  return {
+    label: `${diff > 0 ? '+' : ''}${diff}%`,
+    positive: invertPolarity ? diff < 0 : diff > 0,
+    neutral: false,
+  }
 }
 
 export function formatVitalValue(metric: string, value: number | null): string {
@@ -1496,10 +1675,13 @@ export interface ChartDataPoint {
   fullLabel: string
   pageviews: number
   visitors: number
+  prevPageviews: number | null
+  prevDeltaLabel: string
   sharePct: number
   x: number
   yViews: number
   yVisitors: number
+  yPrev: number | null
 }
 
 export interface TimeseriesChartModel {
@@ -1507,6 +1689,8 @@ export interface TimeseriesChartModel {
   visitorsAreaPath: string
   viewsLine: string
   visitorsLine: string
+  previousLine: string
+  hasPreviousSeries: boolean
   maxValue: number
   totalPageviews: number
   avgPageviews: number
@@ -1527,6 +1711,7 @@ export function buildTimeseriesChart(
   width = 880,
   height = 210,
   margins?: { left?: number, right?: number, top?: number, bottom?: number },
+  previousSeries?: readonly AnalyticsSeriesPoint[],
 ): TimeseriesChartModel {
   const plotLeft = margins?.left ?? 40
   const plotRight = width - (margins?.right ?? 14)
@@ -1541,6 +1726,8 @@ export function buildTimeseriesChart(
       visitorsAreaPath: '',
       viewsLine: '',
       visitorsLine: '',
+      previousLine: '',
+      hasPreviousSeries: false,
       maxValue: 0,
       totalPageviews: 0,
       avgPageviews: 0,
@@ -1556,7 +1743,22 @@ export function buildTimeseriesChart(
     }
   }
 
-  const rawMax = Math.max(1, ...series.map(p => Math.max(p.pageviews, p.visitors)))
+  const prevList = Array.isArray(previousSeries) && previousSeries.length > 0 ? previousSeries : []
+  const hasPreviousSeries = prevList.some(p => p.pageviews > 0)
+  const prevAligned = series.map((_, i) => {
+    if (!hasPreviousSeries)
+      return null
+    const mappedIdx = prevList.length === series.length
+      ? i
+      : Math.min(prevList.length - 1, Math.round((i / Math.max(1, series.length - 1)) * (prevList.length - 1)))
+    return prevList[mappedIdx]?.pageviews ?? 0
+  })
+
+  const rawMax = Math.max(
+    1,
+    ...series.map(p => Math.max(p.pageviews, p.visitors)),
+    ...(hasPreviousSeries ? prevAligned.map(v => v ?? 0) : []),
+  )
   const { max: maxVal, ticks: yValues } = niceAxisCeiling(rawMax)
   const totalPageviews = series.reduce((sum, p) => sum + p.pageviews, 0)
   const avgPageviews = series.length > 0 ? Math.round((totalPageviews / series.length) * 10) / 10 : 0
@@ -1564,23 +1766,32 @@ export function buildTimeseriesChart(
   const xFor = (i: number): number => series.length === 1 ? +(plotLeft + plotW / 2).toFixed(1) : +(plotLeft + i * stepX).toFixed(1)
   const yFor = (v: number): number => +(plotTop + (1 - Math.max(0, v) / maxVal) * plotH).toFixed(1)
 
-  const points: ChartDataPoint[] = series.map((p, i) => ({
-    index: i,
-    bucket: p.bucket,
-    label: formatBucketLabel(p.bucket, range, false),
-    fullLabel: formatBucketLabel(p.bucket, range, true),
-    pageviews: p.pageviews,
-    visitors: p.visitors,
-    sharePct: totalPageviews > 0 ? Math.round((p.pageviews / totalPageviews) * 1000) / 10 : 0,
-    x: xFor(i),
-    yViews: yFor(p.pageviews),
-    yVisitors: yFor(p.visitors),
-  }))
+  const points: ChartDataPoint[] = series.map((p, i) => {
+    const prevPv = prevAligned[i]
+    const prevDelta = prevPv != null ? formatDelta(p.pageviews, prevPv) : { label: '' }
+    return {
+      index: i,
+      bucket: p.bucket,
+      label: formatBucketLabel(p.bucket, range, false),
+      fullLabel: formatBucketLabel(p.bucket, range, true),
+      pageviews: p.pageviews,
+      visitors: p.visitors,
+      prevPageviews: prevPv,
+      prevDeltaLabel: prevDelta.label,
+      sharePct: totalPageviews > 0 ? Math.round((p.pageviews / totalPageviews) * 1000) / 10 : 0,
+      x: xFor(i),
+      yViews: yFor(p.pageviews),
+      yVisitors: yFor(p.visitors),
+      yPrev: prevPv != null ? yFor(prevPv) : null,
+    }
+  })
 
   const viewCoords = points.map(p => ({ x: p.x, y: p.yViews }))
   const visCoords = points.map(p => ({ x: p.x, y: p.yVisitors }))
+  const prevCoords = hasPreviousSeries ? points.map(p => ({ x: p.x, y: p.yPrev ?? plotBottom })) : []
   const viewsLine = buildSmoothLinePath(viewCoords, plotTop, plotBottom)
   const visitorsLine = buildSmoothLinePath(visCoords, plotTop, plotBottom)
+  const previousLine = hasPreviousSeries ? buildSmoothLinePath(prevCoords, plotTop, plotBottom) : ''
   const areaPath = points.length === 1
     ? `M${plotLeft} ${plotBottom} L${points[0].x} ${points[0].yViews} L${plotRight} ${plotBottom} Z`
     : `${viewsLine} L${points[points.length - 1].x} ${plotBottom} L${points[0].x} ${plotBottom} Z`
@@ -1625,6 +1836,8 @@ export function buildTimeseriesChart(
     visitorsAreaPath,
     viewsLine,
     visitorsLine,
+    previousLine,
+    hasPreviousSeries,
     maxValue: maxVal,
     totalPageviews,
     avgPageviews,
