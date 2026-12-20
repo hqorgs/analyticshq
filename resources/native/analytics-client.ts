@@ -1205,6 +1205,46 @@ export async function exportSummaryCsv(profile: AnalyticsProfile, range: Analyti
   return exportNativeFile(`analyticshq-${profile.siteId}-${range}.csv`, lines.join('\r\n'), 'text/csv')
 }
 
+export async function exportSummaryJson(profile: AnalyticsProfile, range: AnalyticsRange, summary: AnalyticsSummary): Promise<boolean> {
+  const payload = {
+    exportedAt: new Date().toISOString(),
+    site: { id: profile.siteId, name: profile.name, url: profile.url },
+    range,
+    summary,
+  }
+  return exportNativeFile(`analyticshq-${profile.siteId}-${range}.json`, JSON.stringify(payload, null, 2), 'application/json')
+}
+
+export function formatPagesPerSession(pageviews: number, sessions: number): string {
+  if (!sessions || sessions <= 0)
+    return '0'
+  const ratio = pageviews / sessions
+  return ratio >= 10 ? ratio.toFixed(0) : ratio.toFixed(1)
+}
+
+export function buildMarkdownReport(profile: AnalyticsProfile, range: AnalyticsRange, summary: AnalyticsSummary): string {
+  const lines: string[] = [
+    `## ${profile.name} (${range})`,
+    '',
+    `- **Pageviews**: ${formatCountWithUnit(summary.pageviews, 'pageview')}`,
+    `- **Unique Visitors**: ${formatCountWithUnit(summary.visitors, 'visitor')}`,
+    `- **Sessions**: ${formatCountWithUnit(summary.sessions, 'session')} (${formatPagesPerSession(summary.pageviews, summary.sessions)} pages/session)`,
+    `- **Bounce Rate**: ${Math.round(summary.bounceRate)}% · **Avg Duration**: ${formatDuration(summary.avgDurationSeconds)}`,
+  ]
+  if (summary.topPages.length > 0) {
+    lines.push('', '### Top Pages', '| Path | Pageviews | Visitors |', '| --- | ---: | ---: |')
+    for (const p of summary.topPages.slice(0, 5))
+      lines.push(`| \`${p.path}\` | ${formatCount(p.pageviews)} | ${formatCount(p.visitors)} |`)
+  }
+  if (summary.countries.length > 0) {
+    lines.push('', '### Top Countries')
+    for (const c of summary.countries.slice(0, 5))
+      lines.push(`- ${(c.flag ? `${c.flag} ` : '')}${friendlyCountryName(c.code, c.name)}: ${formatCountWithUnit(c.count, 'pageview')}`)
+  }
+  lines.push('', `Dashboard: ${profile.url}/dashboard?site=${encodeURIComponent(profile.siteId)}`)
+  return lines.join('\n')
+}
+
 export function formatCount(n: number): string {
   if (n >= 1_000_000)
     return `${(n / 1_000_000).toFixed(1)}M`

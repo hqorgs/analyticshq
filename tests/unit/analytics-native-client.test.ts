@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import {
   abbreviateLocalPath,
   browserSymbol,
+  buildMarkdownReport,
   buildPairingDeepLink,
   buildShareSummaryText,
   buildTimeseriesChart,
@@ -13,6 +14,7 @@ import {
   formatCountWithUnit,
   formatCurrencyMinor,
   formatDelta,
+  formatPagesPerSession,
   formatQuotaLabel,
   formatRegionLabel,
   friendlyCountryName,
@@ -129,6 +131,19 @@ describe('AnalyticsHQ native client', () => {
       sessions: 1,
     })
     expect(shareText).toContain('1 pageview · 1 visitor · 1 session')
+    expect(formatPagesPerSession(24, 10)).toBe('2.4')
+    expect(formatPagesPerSession(0, 0)).toBe('0')
+    const md = buildMarkdownReport(profile, '7d', {
+      ...emptyAnalyticsSummary(),
+      pageviews: 12,
+      visitors: 5,
+      sessions: 5,
+      topPages: [{ path: '/pricing', pageviews: 8, visitors: 4 }],
+      countries: [{ code: 'US', name: 'United States', flag: '🇺🇸', count: 12, visitors: 5 }],
+    })
+    expect(md).toContain('## Soulence Law (7d)')
+    expect(md).toContain('2.4 pages/session')
+    expect(md).toContain('| `/pricing` | 8 | 4 |')
   })
 
   it('groups countries into regional audience summaries', () => {

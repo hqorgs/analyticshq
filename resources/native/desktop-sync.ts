@@ -101,6 +101,10 @@ export interface CraftBridgeHandle {
     onModifiers?: (handler: (modifiers: DesktopModifiers) => void) => (() => void) | void
     onMessage?: (handler: (msg: unknown, from: string) => void) => (() => void) | void
     onOpenURL?: (handler: (url: string) => void) => (() => void) | void
+    appearance?: {
+      get?: () => Promise<string | null>
+      set?: (mode: 'system' | 'light' | 'dark') => Promise<string | null>
+    }
     launchAtLogin?: {
       get?: () => Promise<boolean | { enabled?: boolean }>
       set?: (enabled: boolean) => Promise<boolean | { enabled?: boolean }>
@@ -818,4 +822,44 @@ export async function generateNativeQrCode(text: string): Promise<string | null>
   }
   catch {}
   return null
+}
+
+export type NativeAppearanceMode = 'system' | 'light' | 'dark'
+
+export async function getNativeAppearance(): Promise<NativeAppearanceMode> {
+  try {
+    const fn = craftHandle()?.desktop?.appearance?.get
+    if (typeof fn === 'function') {
+      const val = await fn()
+      if (val === 'light' || val === 'dark' || val === 'system')
+        return val
+    }
+  }
+  catch {}
+  return 'system'
+}
+
+export async function setNativeAppearance(mode: NativeAppearanceMode): Promise<NativeAppearanceMode> {
+  try {
+    const fn = craftHandle()?.desktop?.appearance?.set
+    if (typeof fn === 'function') {
+      const val = await fn(mode)
+      if (val === 'light' || val === 'dark' || val === 'system')
+        return val
+    }
+  }
+  catch {}
+  return mode
+}
+
+export function focusNativeControl(testId: string): void {
+  const id = String(testId || '').trim()
+  if (!id)
+    return
+  try {
+    const fn = craftHandle()?.desktop?.focus
+    if (typeof fn === 'function')
+      void fn(id)
+  }
+  catch {}
 }
