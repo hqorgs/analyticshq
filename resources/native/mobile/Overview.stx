@@ -38,9 +38,17 @@ const switcherOpen = state(false)
 const switchNotice = state('')
 const summary = state<AnalyticsSummary>(emptyAnalyticsSummary())
 
-const chart = derived(() => buildTimeseriesChart(summary().timeseries, range(), 340, 174, { left: 32, right: 10, top: 12, bottom: 24 }))
+const chart = derived(() => buildTimeseriesChart(
+  summary().timeseries,
+  range(),
+  340,
+  174,
+  { left: 32, right: 10, top: 12, bottom: 24 },
+  summary().previousSeries,
+))
 const pvDelta = derived(() => formatDelta(summary().pageviews, summary().previous?.pageviews))
 const visDelta = derived(() => formatDelta(summary().visitors, summary().previous?.visitors))
+const bounceDelta = derived(() => formatDelta(summary().bounceRate, summary().previous?.bounceRate, true))
 const durDelta = derived(() => formatDelta(summary().avgDurationSeconds, summary().previous?.avgDurationSeconds))
 const siteColor = derived(() => {
   const p = profile()
@@ -229,7 +237,10 @@ onMount(() => {
 
       <View class="flex-row gap-2.5">
         <View class="flex-1 flex-col gap-1 p-3.5 bg-white dark:bg-neutral-900 rounded-2xl">
-          <Text class="font-medium text-neutral-500 text-xs dark:text-neutral-400" :text="'Bounce Rate'" />
+          <View class="flex-row items-center justify-between">
+            <Text class="font-medium text-neutral-500 text-xs dark:text-neutral-400" :text="'Bounce Rate'" />
+            <Text :if="!bounceDelta().neutral" class="font-semibold text-[11px]" :style="bounceDelta().positive ? 'color: #059669' : 'color: #dc2626'" :text="bounceDelta().label" />
+          </View>
           <Text class="font-bold text-2xl text-neutral-900 dark:text-white" :text="Math.round(summary().bounceRate) + '%'" />
         </View>
 
@@ -291,6 +302,17 @@ onMount(() => {
               stroke-opacity="0.45"
               stroke-width="1"
               stroke-dasharray="5 3"
+            />
+            <path
+              :if="chart().hasPreviousSeries"
+              :d="chart().previousLine"
+              fill="none"
+              stroke="#a78bfa"
+              stroke-opacity="0.55"
+              stroke-width="1.4"
+              stroke-dasharray="4 3"
+              stroke-linecap="round"
+              stroke-linejoin="round"
             />
             <path :d="chart().areaPath" fill="#2563eb" fill-opacity="0.16" />
             <path :d="chart().viewsLine" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />

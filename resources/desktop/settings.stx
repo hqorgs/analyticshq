@@ -88,6 +88,8 @@ const SHORTCUTS = [
   { label: 'Web Vitals', keys: `${MOD}4`, note: 'Inspect Core Web Vitals (p75)' },
   { label: 'Usage & Connect', keys: `${MOD}5`, note: 'View plan meters and connection' },
   { label: 'Switch Site', keys: `${MOD}K`, note: 'Toggle the quick site switcher' },
+  { label: 'Previous / Next Site', keys: `${MOD}[ / ${MOD}]`, note: 'Cycle directly between connected sites' },
+  { label: 'Peek Shortcut Badges', keys: `Hold ${MOD}`, note: 'Reveal sidebar keyboard hints while held' },
   { label: 'Refresh Now', keys: `${MOD}R`, note: 'Reload traffic and usage telemetry' },
   { label: 'Search Settings', keys: `${MOD}F`, note: 'Search settings in this window' },
 ]

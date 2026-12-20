@@ -144,7 +144,7 @@ const maxGeoVisitors = geoCountries[0].visitors
             <span class="ahq-map-legend">
               <span>Low</span>
               <span class="ahq-map-swatch" aria-hidden="true"></span>
-              <span>{{ maxGeoVisitors.toLocaleString() }} visitors</span>
+              <span>{{ maxGeoVisitors.toLocaleString() }} {{ maxGeoVisitors === 1 ? 'visitor' : 'visitors' }}</span>
             </span>
             <span>Powered by ts-maps. 100% first-party vector GeoJSON, zero third-party map tiles or geocoders.</span>
           </div>
