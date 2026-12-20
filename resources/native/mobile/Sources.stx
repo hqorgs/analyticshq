@@ -32,6 +32,7 @@ const range = state<AnalyticsRange>(getStoredRange())
 const loading = state(false)
 const errorText = state('')
 const selectedCountry = state('')
+const selectedRegion = state('')
 const mapMode = state<'vector' | 'mapkit'>('vector')
 const acqTab = state<0 | 1 | 2>(0)
 const summary = state<AnalyticsSummary>(emptyAnalyticsSummary())
@@ -59,6 +60,13 @@ const rankedCountries = derived(() => {
 })
 
 const regionSummaries = derived(() => groupCountriesByRegion(summary().countries))
+
+const visibleCountries = derived(() => {
+  const reg = selectedRegion()
+  if (!reg)
+    return rankedCountries()
+  return rankedCountries().filter(c => c.region === reg)
+})
 
 const selectedDetail = derived(() => {
   const code = selectedCountry()
@@ -284,7 +292,7 @@ onMount(() => {
           <Text class="font-semibold text-indigo-700 text-xs dark:text-indigo-300" :text="(selectedDetail()!.flag + ' ' + selectedDetail()!.displayName + ' · ' + formatCountWithUnit(selectedDetail()!.count, 'pageview') + ' (' + selectedDetail()!.sharePct + '%)').trim()" />
         </View>
 
-        <!-- Regional Share Bar -->
+        <!-- Regional Share Bar & Interactive Filter Chips -->
         <View :if="regionSummaries().length > 0" class="flex-col gap-2 pt-1">
           <View class="overflow-hidden flex-row gap-0.5 h-2 w-full bg-stone-100 dark:bg-neutral-800 rounded-full">
             <View
@@ -294,18 +302,24 @@ onMount(() => {
               :style="'background-color: ' + reg.color + '; flex: ' + Math.max(4, Math.round(reg.sharePct))"
             />
           </View>
-          <View class="flex-row flex-wrap gap-2">
-            <View :for="reg in regionSummaries()" :key="'mchip-' + reg.region" class="flex-row gap-1 items-center">
+          <View class="flex-row flex-wrap gap-1.5">
+            <Pressable
+              :for="reg in regionSummaries()"
+              :key="'mchip-' + reg.region"
+              class="flex-row gap-1 items-center px-2 py-1 border rounded-full"
+              :style="selectedRegion() === reg.region ? ('background-color: ' + reg.color + '20; border-color: ' + reg.color) : 'background-color: transparent; border-color: #94a3b840'"
+              @click="triggerHaptic('selection'); selectedRegion.set(selectedRegion() === reg.region ? '' : reg.region)"
+            >
               <View class="h-2 w-2 rounded-full" :style="'background-color: ' + reg.color" />
-              <Text class="text-[11px] text-neutral-600 dark:text-neutral-300" :text="reg.region + ' ' + reg.sharePct + '%'" />
-            </View>
+              <Text class="font-medium text-[11px] text-neutral-700 dark:text-neutral-200" :text="reg.region + ' ' + reg.sharePct + '%'" />
+            </Pressable>
           </View>
         </View>
 
         <!-- Ranked Countries -->
-        <View :if="rankedCountries().length > 0" class="flex-col gap-2 pt-1">
+        <View :if="visibleCountries().length > 0" class="flex-col gap-2 pt-1">
           <Pressable
-            :for="c in rankedCountries()"
+            :for="c in visibleCountries()"
             :key="c.code"
             class="flex-col gap-1 p-2 rounded-xl"
             :style="selectedCountry() === c.code ? 'background-color: #4f46e518' : 'background-color: transparent'"
@@ -320,7 +334,7 @@ onMount(() => {
             </View>
           </Pressable>
         </View>
-        <Text :if="rankedCountries().length === 0" class="text-neutral-500 text-xs dark:text-neutral-400" :text="'No country data recorded in this range yet.'" />
+        <Text :if="visibleCountries().length === 0" class="text-neutral-500 text-xs dark:text-neutral-400" :text="selectedRegion() ? ('No countries recorded in ' + selectedRegion() + '.') : 'No country data recorded in this range yet.'" />
       </View>
 
       <!-- Acquisition: Referrers / UTM Sources / Campaigns -->

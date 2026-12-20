@@ -1,8 +1,9 @@
 <script client>
-import type { AnalyticsProfile } from '../analytics-client'
+import type { AnalyticsProfile, AnalyticsRange } from '../analytics-client'
 import {
   activeProfile,
   DEFAULT_ANALYTICS_URL,
+  getStoredRange,
   hydrateSecureProfiles,
   loadProfiles,
   maskAnalyticsKey,
@@ -12,14 +13,19 @@ import {
   readEventText,
   removeProfile,
   selectProfile,
+  setStoredRange,
+  siteIdentityColor,
   startBrowserConnect,
   triggerHaptic,
   verifyAndSaveKey,
 } from '../analytics-client'
-import { hasSecureStorage, scanNativeQrCode } from '../desktop-sync'
+import { copyToClipboard, hasSecureStorage, scanNativeQrCode } from '../desktop-sync'
+
+const RANGES: readonly AnalyticsRange[] = ['24h', '7d', '30d', '90d']
 
 const profile = state<AnalyticsProfile | null>(activeProfile())
 const profiles = state<AnalyticsProfile[]>(loadProfiles().profiles)
+const defaultRange = state<AnalyticsRange>(getStoredRange())
 const hostUrl = state(profile()?.url || DEFAULT_ANALYTICS_URL)
 const siteId = state(profile()?.siteId || '')
 const readKey = state('')
@@ -127,9 +133,42 @@ async function scanQrToConnect(): Promise<void> {
 function useProfile(id: string): void {
   triggerHaptic('selection')
   confirmDeleteId.set('')
-  profile.set(selectProfile(id))
+  const picked = selectProfile(id)
+  profile.set(picked)
   profiles.set(loadProfiles().profiles)
-  notice.set('Switched active site.')
+  notice.set(picked ? `Switched to ${picked.name}.` : 'Switched active site.')
+}
+
+function handleDefaultRangeChange(ev: unknown): void {
+  const val = readEventText(ev)
+  const idx = Number(val)
+  const picked = (val === '24h' || val === '7d' || val === '30d' || val === '90d')
+    ? val
+    : (Number.isInteger(idx) && idx >= 0 && idx < RANGES.length ? RANGES[idx] : null)
+  if (!picked || picked === defaultRange())
+    return
+  triggerHaptic('selection')
+  defaultRange.set(picked)
+  setStoredRange(picked)
+  notice.set(`Default range set to ${picked}.`)
+}
+
+async function copyActiveSnippet(): Promise<void> {
+  const p = profile()
+  if (!p)
+    return
+  triggerHaptic('selection')
+  const endTag = '</' + 'script>'
+  const snippet = `<script defer src="${p.url}/script.js" data-site="${p.siteId}">${endTag}`
+  if (await copyToClipboard(snippet)) {
+    notice.set(`Copied tracking snippet for ${p.name}.`)
+    triggerHaptic('success')
+  }
+}
+
+function openActiveWeb(): void {
+  const p = profile()
+  openExternalUrl(p ? `${p.url}/dashboard?site=${encodeURIComponent(p.siteId)}` : `${DEFAULT_ANALYTICS_URL}/dashboard`)
 }
 
 function requestDeleteProfile(id: string): void {
@@ -209,13 +248,41 @@ onMount(() => {
       <Text class="text-blue-900 text-xs dark:text-blue-100" :text="notice()" />
     </View>
 
+    <!-- Active Site Quick Preferences -->
+    <View :if="profile()" class="flex-col gap-2 pt-5">
+      <Text class="px-1 font-medium text-neutral-500 text-xs tracking-wide uppercase dark:text-neutral-400" :text="'Preferences & Active Site'" />
+      <View class="flex-col gap-3 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
+        <View class="flex-col gap-1.5">
+          <Text class="font-medium text-neutral-500 text-xs dark:text-neutral-400" :text="'Default Time Range'" />
+          <NativeSegmentedControl
+            :segments="['24h', '7d', '30d', '90d']"
+            :selectedIndex="RANGES.indexOf(defaultRange())"
+            @change="handleDefaultRangeChange($event)"
+          />
+        </View>
+        <View class="flex-row gap-2">
+          <Pressable class="flex-1 flex-row gap-1.5 items-center justify-center py-2.5 bg-stone-100 dark:bg-neutral-800 rounded-xl" @click="copyActiveSnippet()">
+            <Icon symbol="doc.on.clipboard" class="h-4 w-4" style="color: #2563eb" />
+            <Text class="font-semibold text-neutral-900 text-xs dark:text-white" :text="'Copy Snippet'" />
+          </Pressable>
+          <Pressable class="flex-1 flex-row gap-1.5 items-center justify-center py-2.5 bg-stone-100 dark:bg-neutral-800 rounded-xl" @click="openActiveWeb()">
+            <Icon symbol="safari" class="h-4 w-4" style="color: #2563eb" />
+            <Text class="font-semibold text-neutral-900 text-xs dark:text-white" :text="'Web Dashboard'" />
+          </Pressable>
+        </View>
+      </View>
+    </View>
+
     <View :if="profiles().length > 0" class="flex-col gap-2 pb-8 pt-5">
-      <Text class="px-1 font-medium text-neutral-500 text-xs tracking-wide uppercase dark:text-neutral-400" :text="'Saved Sites'" />
+      <Text class="px-1 font-medium text-neutral-500 text-xs tracking-wide uppercase dark:text-neutral-400" :text="'Saved Sites (' + profiles().length + ')'" />
       <View class="overflow-hidden bg-white dark:bg-neutral-900 rounded-2xl">
         <View :for="item in profiles()" :key="item.id" class="flex-row items-center justify-between px-4 py-3 border-b border-neutral-100 dark:border-neutral-800">
-          <View class="flex-1 pr-3">
-            <Text class="font-semibold text-neutral-900 text-sm dark:text-white" :text="item.name" />
-            <Text class="text-neutral-500 text-xs dark:text-neutral-400" :text="item.siteId + ' · ' + maskAnalyticsKey(item.readKey)" />
+          <View class="flex-1 flex-row gap-2.5 items-center pr-3">
+            <View class="h-2.5 w-2.5 rounded-full" :style="'background-color: ' + siteIdentityColor(item.id || item.name)" />
+            <View class="flex-1">
+              <Text class="font-semibold text-neutral-900 text-sm dark:text-white" :numberOfLines="1" :text="item.name" />
+              <Text class="text-neutral-500 text-xs dark:text-neutral-400" :numberOfLines="1" :text="item.siteId + ' · ' + maskAnalyticsKey(item.readKey)" />
+            </View>
           </View>
           <View class="flex-row gap-2">
             <Pressable

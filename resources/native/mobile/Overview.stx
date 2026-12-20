@@ -2,6 +2,7 @@
 import type { AnalyticsProfile, AnalyticsRange, AnalyticsSummary } from '../analytics-client'
 import {
   activeProfile,
+  buildShareSummaryText,
   buildTimeseriesChart,
   DEFAULT_ANALYTICS_URL,
   emptyAnalyticsSummary,
@@ -137,7 +138,7 @@ async function shareSnapshot(): Promise<void> {
   triggerHaptic('selection')
   await shareNativeText({
     title: `${p.name} (${range()})`,
-    text: `${p.name} (${range()}): ${formatCountWithUnit(summary().visitors, 'visitor')}, ${formatCountWithUnit(summary().pageviews, 'pageview')}, ${formatCount(summary().realtimeVisitors)} online now.`,
+    text: buildShareSummaryText(p, range(), summary()),
     url: `${p.url}/dashboard?site=${encodeURIComponent(p.siteId)}`,
   })
 }
@@ -280,6 +281,17 @@ onMount(() => {
               :text-anchor="tick.anchor"
               dominant-baseline="middle"
             >{{ tick.label }}</text>
+            <line
+              :if="chart().avgPageviews > 0"
+              :x1="chart().plotLeft"
+              :y1="chart().avgY"
+              :x2="chart().plotRight"
+              :y2="chart().avgY"
+              stroke="#f59e0b"
+              stroke-opacity="0.45"
+              stroke-width="1"
+              stroke-dasharray="5 3"
+            />
             <path :d="chart().areaPath" fill="#2563eb" fill-opacity="0.16" />
             <path :d="chart().viewsLine" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
             <path :d="chart().visitorsLine" fill="none" stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />

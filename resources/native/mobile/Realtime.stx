@@ -145,7 +145,12 @@ onMount(() => {
       <!-- Live World Map Card -->
       <View class="flex-col gap-2.5 p-3.5 bg-white dark:bg-neutral-900 rounded-2xl">
         <View class="flex-row items-center justify-between">
-          <Text class="font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Live Global Pulse'" />
+          <View class="flex-row gap-2 items-center">
+            <Text class="font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Live Global Pulse'" />
+            <View class="px-2 py-0.5 rounded-full" :style="streaming() ? 'background-color: #10b9811c' : 'background-color: #94a3b820'">
+              <Text class="font-semibold text-[10px]" :style="streaming() ? 'color: #059669' : 'color: #64748b'" :text="streaming() ? 'SSE' : 'Poll'" />
+            </View>
+          </View>
           <View class="w-[168px]">
             <NativeSegmentedControl
               :segments="MAP_SEGMENTS"
@@ -157,6 +162,8 @@ onMount(() => {
 
         <View :if="mapMode() === 'vector'" class="overflow-hidden h-[200px] w-full bg-stone-100 dark:bg-neutral-950 rounded-xl">
           <svg :viewBox="NATIVE_MAP_VIEWBOX" class="h-[200px] w-full">
+            <line x1="0" y1="190" x2="800" y2="190" stroke="#94a3b8" stroke-opacity="0.16" stroke-width="0.8" stroke-dasharray="3 4" />
+            <line x1="400" y1="0" x2="400" y2="380" stroke="#94a3b8" stroke-opacity="0.14" stroke-width="0.8" stroke-dasharray="3 4" />
             <path
               :for="c in NATIVE_WORLD_COUNTRIES"
               :key="c.id"
@@ -169,12 +176,21 @@ onMount(() => {
             />
             <circle
               :for="pt in live().points"
+              :key="'mhalo-' + pt.country + '-' + pt.label"
+              :cx="(NATIVE_WORLD_COUNTRIES.find(w => w.id === pt.country)?.cx ?? NATIVE_MICRO_MARKERS.find(m => m.id === pt.country)?.cx ?? 400)"
+              :cy="(NATIVE_WORLD_COUNTRIES.find(w => w.id === pt.country)?.cy ?? NATIVE_MICRO_MARKERS.find(m => m.id === pt.country)?.cy ?? 190)"
+              :r="Math.min(20, Math.max(10, 9 + Math.sqrt(pt.visitors) * 2.5))"
+              fill="#10b981"
+              fill-opacity="0.22"
+            />
+            <circle
+              :for="pt in live().points"
               :key="pt.country + '-' + pt.label"
               :cx="(NATIVE_WORLD_COUNTRIES.find(w => w.id === pt.country)?.cx ?? NATIVE_MICRO_MARKERS.find(m => m.id === pt.country)?.cx ?? 400)"
               :cy="(NATIVE_WORLD_COUNTRIES.find(w => w.id === pt.country)?.cy ?? NATIVE_MICRO_MARKERS.find(m => m.id === pt.country)?.cy ?? 190)"
               :r="Math.min(12, Math.max(5, 4 + Math.sqrt(pt.visitors) * 2))"
               fill="#10b981"
-              fill-opacity="0.9"
+              fill-opacity="0.92"
               stroke="#ffffff"
               stroke-width="1.5"
             />
