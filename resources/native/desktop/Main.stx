@@ -19,6 +19,7 @@ import {
   fetchAnalyticsDashboard,
   formatCount,
   formatCountWithUnit,
+  formatCurrencyMinor,
   formatDelta,
   formatDuration,
   formatQuotaLabel,
@@ -75,9 +76,12 @@ import {
 } from '../world-paths'
 
 type Section = 'overview' | 'realtime' | 'pages' | 'audience' | 'vitals'
-type AcquisitionTab = 'referrers' | 'utm-sources' | 'utm-campaigns'
+type AcquisitionTab = 'referrers' | 'utm-sources' | 'utm-mediums' | 'utm-campaigns'
 type ChartMetricMode = 'both' | 'pageviews' | 'visitors'
 type PageSortMode = 'pageviews' | 'visitors' | 'engagement'
+type PagesViewTab = 'top' | 'entry' | 'exit'
+type GeoViewTab = 'countries' | 'regions' | 'cities'
+type VitalsDeviceFilter = 'all' | 'desktop' | 'mobile'
 
 interface SectionTheme {
   canvasFrom: string
@@ -170,6 +174,7 @@ const AUDIENCE_MAP_ITEMS = [
 const ACQUISITION_ITEMS = [
   { label: 'Referrers', value: 'referrers' },
   { label: 'UTM Sources', value: 'utm-sources' },
+  { label: 'Mediums', value: 'utm-mediums' },
   { label: 'Campaigns', value: 'utm-campaigns' },
 ]
 const CHART_METRIC_ITEMS = [
@@ -181,6 +186,21 @@ const PAGE_SORT_ITEMS = [
   { label: 'Pageviews', value: 'pageviews' },
   { label: 'Visitors', value: 'visitors' },
   { label: 'Views / Visitor', value: 'engagement' },
+]
+const PAGES_TAB_ITEMS = [
+  { label: 'Top Pages', value: 'top' },
+  { label: 'Entry Pages', value: 'entry' },
+  { label: 'Exit Pages', value: 'exit' },
+]
+const GEO_TAB_ITEMS = [
+  { label: 'Countries', value: 'countries' },
+  { label: 'Regions', value: 'regions' },
+  { label: 'Cities', value: 'cities' },
+]
+const VITALS_DEVICE_ITEMS = [
+  { label: 'All Devices', value: 'all' },
+  { label: 'Desktop', value: 'desktop' },
+  { label: 'Mobile', value: 'mobile' },
 ]
 
 const activeSection = state<Section>('overview')
@@ -208,9 +228,11 @@ const contentOpacity = state(1)
 
 const hoveredBucketIndex = state(-1)
 const chartMetricMode = state<ChartMetricMode>('both')
+const comparePrevious = state(true)
 const selectedCountry = state('')
 const hoveredCountry = state('')
 const selectedRegion = state('')
+const geoTab = state<GeoViewTab>('countries')
 const countrySearch = state('')
 const audienceMapMode = state<'vector' | 'mapkit'>('vector')
 const acquisitionTab = state<AcquisitionTab>('referrers')
@@ -219,6 +241,8 @@ const liveConnected = state(false)
 
 const pageSearch = state('')
 const pageSort = state<PageSortMode>('pageviews')
+const pagesTab = state<PagesViewTab>('top')
+const vitalsDevice = state<VitalsDeviceFilter>('all')
 const formUrl = state(profile()?.url || DEFAULT_ANALYTICS_URL)
 const formSite = state(profile()?.siteId || '')
 const formKey = state('')
@@ -272,7 +296,14 @@ const filteredProfiles = derived(() => {
   })
 })
 
-const chartModel = derived(() => buildTimeseriesChart(summary().timeseries, range(), 880, 214))
+const chartModel = derived(() => buildTimeseriesChart(
+  summary().timeseries,
+  range(),
+  880,
+  214,
+  undefined,
+  comparePrevious() ? summary().previousSeries : undefined,
+))
 
 const hoveredChartPoint = derived(() => {
   const idx = hoveredBucketIndex()
@@ -286,8 +317,9 @@ const chartTooltipBox = derived(() => {
   const pt = hoveredChartPoint()
   if (!pt)
     return null
-  const boxW = 192
-  const boxH = 54
+  const showPrev = comparePrevious() && chartModel().hasPreviousSeries && pt.prevPageviews != null
+  const boxW = 204
+  const boxH = showPrev ? 68 : 54
   const flipLeft = pt.x + boxW + 22 > chartModel().plotRight
   const x = flipLeft ? Math.max(chartModel().plotLeft + 4, pt.x - boxW - 12) : pt.x + 12
   const anchorY = chartMetricMode() === 'visitors' ? pt.yVisitors : Math.min(pt.yViews, pt.yVisitors)
@@ -301,6 +333,7 @@ const chartTooltipBox = derived(() => {
     header: pt.fullLabel,
     line1: `${formatCountWithUnit(pt.pageviews, 'pageview')}${pt.sharePct > 0 ? ` (${pt.sharePct}%)` : ''}`,
     line2: formatCountWithUnit(pt.visitors, 'visitor'),
+    line3: showPrev ? `Prev: ${formatCount(pt.prevPageviews ?? 0)}${pt.prevDeltaLabel ? ` (${pt.prevDeltaLabel})` : ''}` : '',
   }
 })
 
@@ -313,7 +346,7 @@ const chartSparseDots = derived(() => {
 
 const pvDelta = derived(() => formatDelta(summary().pageviews, summary().previous?.pageviews))
 const visDelta = derived(() => formatDelta(summary().visitors, summary().previous?.visitors))
-const sessDelta = derived(() => formatDelta(summary().sessions, summary().previous?.sessions))
+const bounceDelta = derived(() => formatDelta(summary().bounceRate, summary().previous?.bounceRate, true))
 const durDelta = derived(() => formatDelta(summary().avgDurationSeconds, summary().previous?.avgDurationSeconds))
 
 const rankedPages = derived(() => {
@@ -339,6 +372,30 @@ const rankedPages = derived(() => {
     const val = sortKey === 'visitors' ? p.visitors : (sortKey === 'engagement' ? p.viewsPerVisitor : p.pageviews)
     return { ...p, pct: Math.max(6, Math.round((val / maxVal) * 100)) }
   })
+})
+
+const rankedEntryPages = derived(() => {
+  const q = pageSearch().trim().toLowerCase()
+  const list = summary().entryPages.filter(p => !q || p.path.toLowerCase().includes(q))
+  const total = list.reduce((sum, p) => sum + p.entries, 0) || 1
+  const max = Math.max(1, list[0]?.entries ?? 1)
+  return list.map(p => ({
+    ...p,
+    sharePct: Math.round((p.entries / total) * 1000) / 10,
+    pct: Math.max(6, Math.round((p.entries / max) * 100)),
+  }))
+})
+
+const rankedExitPages = derived(() => {
+  const q = pageSearch().trim().toLowerCase()
+  const list = summary().exitPages.filter(p => !q || p.path.toLowerCase().includes(q))
+  const total = list.reduce((sum, p) => sum + p.exits, 0) || 1
+  const max = Math.max(1, list[0]?.exits ?? 1)
+  return list.map(p => ({
+    ...p,
+    sharePct: Math.round((p.exits / total) * 1000) / 10,
+    pct: Math.max(6, Math.round((p.exits / max) * 100)),
+  }))
 })
 
 const rankedEvents = derived(() => {
@@ -390,6 +447,17 @@ const rankedUtmSources = derived(() => {
   }))
 })
 
+const rankedUtmMediums = derived(() => {
+  const list = summary().utmMediums
+  const max = Math.max(1, list[0]?.count ?? 1)
+  const total = list.reduce((acc, u) => acc + u.count, 0) || 1
+  return list.map(u => ({
+    ...u,
+    sharePct: Math.round((u.count / total) * 1000) / 10,
+    pct: Math.max(6, Math.round((u.count / max) * 100)),
+  }))
+})
+
 const rankedUtmCampaigns = derived(() => {
   const list = summary().utmCampaigns
   const max = Math.max(1, list[0]?.count ?? 1)
@@ -428,6 +496,30 @@ const filteredCountries = derived(() => {
       || c.code.toLowerCase().includes(q)
       || c.region.toLowerCase().includes(q)
   })
+})
+
+const rankedRegions = derived(() => {
+  const q = countrySearch().trim().toLowerCase()
+  const list = summary().regions.filter(r => !q || `${r.name} ${r.code}`.toLowerCase().includes(q))
+  const max = Math.max(1, list[0]?.count ?? 1)
+  const total = list.reduce((acc, r) => acc + r.count, 0) || 1
+  return list.map(r => ({
+    ...r,
+    sharePct: Math.round((r.count / total) * 1000) / 10,
+    pct: Math.max(6, Math.round((r.count / max) * 100)),
+  }))
+})
+
+const rankedCities = derived(() => {
+  const q = countrySearch().trim().toLowerCase()
+  const list = summary().cities.filter(c => !q || `${c.name} ${c.code}`.toLowerCase().includes(q))
+  const max = Math.max(1, list[0]?.count ?? 1)
+  const total = list.reduce((acc, c) => acc + c.count, 0) || 1
+  return list.map(c => ({
+    ...c,
+    sharePct: Math.round((c.count / total) * 1000) / 10,
+    pct: Math.max(6, Math.round((c.count / max) * 100)),
+  }))
 })
 
 const topCountriesLeft = derived(() => filteredCountries().slice(0, 6))
@@ -551,13 +643,24 @@ const rankedOs = derived(() => {
   }))
 })
 
-const enrichedVitals = derived(() => summary().vitals.map(v => ({
+const activeVitalsRows = derived(() => {
+  const filter = vitalsDevice()
+  if (filter === 'all')
+    return summary().vitals
+  return summary().vitalsByDevice[filter] ?? []
+})
+
+const hasDeviceVitals = derived(() =>
+  Boolean((summary().vitalsByDevice.desktop?.length || 0) > 0 || (summary().vitalsByDevice.mobile?.length || 0) > 0),
+)
+
+const enrichedVitals = derived(() => activeVitalsRows().map(v => ({
   ...v,
   meta: vitalMeta(v.metric, v.value),
 })))
 
 const vitalsHealthSummary = derived(() => {
-  const list = summary().vitals.filter(v => v.value != null)
+  const list = activeVitalsRows().filter(v => v.value != null)
   const good = list.filter(v => v.rating === 'good').length
   const poor = list.filter(v => v.rating === 'poor').length
   const total = list.length
@@ -765,8 +868,26 @@ function handleAudienceMapChange(ev: unknown): void {
 
 function handleAcquisitionChange(ev: unknown): void {
   const val = readEventText(ev)
-  if (val === 'referrers' || val === 'utm-sources' || val === 'utm-campaigns')
+  if (val === 'referrers' || val === 'utm-sources' || val === 'utm-mediums' || val === 'utm-campaigns')
     acquisitionTab.set(val)
+}
+
+function handlePagesTabChange(ev: unknown): void {
+  const val = readEventText(ev)
+  if (val === 'top' || val === 'entry' || val === 'exit')
+    pagesTab.set(val)
+}
+
+function handleGeoTabChange(ev: unknown): void {
+  const val = readEventText(ev)
+  if (val === 'countries' || val === 'regions' || val === 'cities')
+    geoTab.set(val)
+}
+
+function handleVitalsDeviceChange(ev: unknown): void {
+  const val = readEventText(ev)
+  if (val === 'all' || val === 'desktop' || val === 'mobile')
+    vitalsDevice.set(val)
 }
 
 function handleChartMetricChange(ev: unknown): void {
@@ -1804,8 +1925,8 @@ onMount(() => {
                     </View>
                     <Text class="font-semibold text-[13px]" style="color: #ffffff" :text="'Bounce Rate'" />
                   </View>
-                  <View :if="!sessDelta().neutral" class="px-[8px] py-[3px] rounded-full" style="background-color: #ffffff22">
-                    <Text class="font-bold text-[10px]" style="color: #ffffff" :text="sessDelta().label + ' sess'" />
+                  <View :if="!bounceDelta().neutral" class="px-[8px] py-[3px] rounded-full" :style="bounceDelta().positive ? 'background-color: #10b98138' : 'background-color: #ef444438'">
+                    <Text class="font-bold text-[10px]" style="color: #ffffff" :text="bounceDelta().label" />
                   </View>
                 </View>
                 <View class="flex-row items-end justify-between pt-[14px]">
@@ -1858,7 +1979,17 @@ onMount(() => {
                 </View>
                 <Text :if="!hoveredChartPoint() && chartModel().peakPoint" class="text-[11px]" style="color: #ffffff88" :text="'Peak: ' + formatCountWithUnit(chartModel().peakPoint!.pageviews, 'pageview') + ' at ' + chartModel().peakPoint!.fullLabel + ' · Avg ' + chartModel().avgPageviews + '/bucket'" />
               </View>
-              <View class="flex-row gap-[10px] items-center">
+              <View class="flex-row gap-[8px] items-center">
+                <Pressable
+                  :if="summary().previousSeries.length > 0"
+                  class="flex-row gap-[5px] items-center px-[9px] h-[22px] border rounded-full"
+                  :style="comparePrevious() ? 'background-color: #a78bfa34; border-color: #c4b5fd66' : 'background-color: #ffffff12; border-color: #ffffff24'"
+                  tooltip="Toggle previous period dashed comparison overlay"
+                  @click="comparePrevious.set(!comparePrevious())"
+                >
+                  <View class="h-[6px] w-[6px] rounded-full" :style="comparePrevious() ? 'background-color: #c4b5fd' : 'background-color: #ffffff66'" />
+                  <Text class="font-semibold text-[10px]" style="color: #ffffff" :text="'Compare'" />
+                </Pressable>
                 <NativeSegmentedControl
                   :items="CHART_METRIC_ITEMS"
                   :value="chartMetricMode()"
@@ -1929,6 +2060,19 @@ onMount(() => {
                   :text-anchor="tick.anchor"
                   dominant-baseline="middle"
                 >{{ tick.label }}</text>
+
+                <!-- Previous Period Comparison Dashed Curve -->
+                <path
+                  :if="comparePrevious() && chartModel().hasPreviousSeries && chartMetricMode() !== 'visitors'"
+                  :d="chartModel().previousLine"
+                  fill="none"
+                  stroke="#c4b5fd"
+                  stroke-opacity="0.58"
+                  stroke-width="1.6"
+                  stroke-dasharray="4 4"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
 
                 <!-- Smooth Area & Curves -->
                 <path :if="chartMetricMode() !== 'visitors'" :d="chartModel().areaPath" fill="#7dd3fc" fill-opacity="0.18" />
@@ -2036,6 +2180,15 @@ onMount(() => {
                   font-weight="500"
                   dominant-baseline="middle"
                 >{{ chartTooltipBox()!.line2 }}</text>
+                <text
+                  :if="chartTooltipBox() && chartTooltipBox()!.line3"
+                  :x="chartTooltipBox()!.textX"
+                  :y="chartTooltipBox()!.y + 57"
+                  fill="#c4b5fd"
+                  font-size="9.5"
+                  font-weight="500"
+                  dominant-baseline="middle"
+                >{{ chartTooltipBox()!.line3 }}</text>
               </svg>
             </View>
             <View :if="summary().timeseries.length === 0" class="items-center justify-center h-[160px]">
@@ -2346,7 +2499,7 @@ onMount(() => {
             </View>
           </View>
 
-          <!-- Search + Native Sort Control -->
+          <!-- Search + Native Pages View & Sort Controls -->
           <View class="flex-row gap-[10px] items-center justify-between">
             <TextInput
               testID="pages-search-field"
@@ -2358,6 +2511,14 @@ onMount(() => {
             />
             <Button :if="pageSearch()" title="Clear" controlSize="small" @click="pageSearch.set('')" />
             <NativeSegmentedControl
+              :items="PAGES_TAB_ITEMS"
+              :value="pagesTab()"
+              controlSize="small"
+              accessibilityLabel="Pages report view"
+              @change="handlePagesTabChange($event)"
+            />
+            <NativeSegmentedControl
+              :if="pagesTab() === 'top'"
               :items="PAGE_SORT_ITEMS"
               :value="pageSort()"
               controlSize="small"
@@ -2366,7 +2527,7 @@ onMount(() => {
             />
           </View>
 
-          <View class="flex-col gap-[8px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+          <View :if="pagesTab() === 'top'" class="flex-col gap-[8px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
             <View class="flex-row items-center justify-between">
               <Text class="font-semibold text-[12px]" style="color: label" :text="'Top Pages (' + rankedPages().length + ')'" />
               <Text class="text-[11px]" style="color: secondaryLabel" :text="formatCountWithUnit(summary().pageviews, 'total pageview') + ' · Right-click any row for actions'" />
@@ -2390,6 +2551,54 @@ onMount(() => {
               </View>
             </Pressable>
             <Text :if="rankedPages().length === 0" class="py-[12px] text-[12px]" style="color: secondaryLabel" :text="'No matching pages in this range.'" />
+          </View>
+
+          <View :if="pagesTab() === 'entry'" class="flex-col gap-[8px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <View class="flex-row items-center justify-between">
+              <Text class="font-semibold text-[12px]" style="color: label" :text="'Entry Pages (' + rankedEntryPages().length + ')'" />
+              <Text class="text-[11px]" style="color: secondaryLabel" :text="'First page seen when a session starts'" />
+            </View>
+            <Pressable
+              :for="item in rankedEntryPages()"
+              :key="'en-' + item.path"
+              class="flex-col gap-[4px] py-[4px]"
+              tooltip="Right-click to copy path or open filtered in web dashboard"
+              @contextmenu="openPageContextMenu(item.path)"
+            >
+              <View class="flex-row gap-[10px] items-center justify-between">
+                <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="item.path" />
+                <Text class="w-[44px] text-[10px] text-right" style="color: secondaryLabel" :text="item.sharePct + '%'" />
+                <Text class="w-[82px] font-semibold text-[12px] text-right" style="color: #059669" :text="formatCountWithUnit(item.entries, 'entry', 'entries')" />
+              </View>
+              <View class="overflow-hidden h-[4px] rounded-full" style="background-color: separator">
+                <View class="h-[4px] rounded-full" :style="'background-color: #059669; width: ' + item.pct + '%'" />
+              </View>
+            </Pressable>
+            <Text :if="rankedEntryPages().length === 0" class="py-[12px] text-[12px]" style="color: secondaryLabel" :text="'No session entry pages recorded in this range yet.'" />
+          </View>
+
+          <View :if="pagesTab() === 'exit'" class="flex-col gap-[8px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <View class="flex-row items-center justify-between">
+              <Text class="font-semibold text-[12px]" style="color: label" :text="'Exit Pages (' + rankedExitPages().length + ')'" />
+              <Text class="text-[11px]" style="color: secondaryLabel" :text="'Last page visited before leaving'" />
+            </View>
+            <Pressable
+              :for="item in rankedExitPages()"
+              :key="'ex-' + item.path"
+              class="flex-col gap-[4px] py-[4px]"
+              tooltip="Right-click to copy path or open filtered in web dashboard"
+              @contextmenu="openPageContextMenu(item.path)"
+            >
+              <View class="flex-row gap-[10px] items-center justify-between">
+                <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="item.path" />
+                <Text class="w-[44px] text-[10px] text-right" style="color: secondaryLabel" :text="item.sharePct + '%'" />
+                <Text class="w-[82px] font-semibold text-[12px] text-right" style="color: #d97706" :text="formatCountWithUnit(item.exits, 'exit')" />
+              </View>
+              <View class="overflow-hidden h-[4px] rounded-full" style="background-color: separator">
+                <View class="h-[4px] rounded-full" :style="'background-color: #f59e0b; width: ' + item.pct + '%'" />
+              </View>
+            </Pressable>
+            <Text :if="rankedExitPages().length === 0" class="py-[12px] text-[12px]" style="color: secondaryLabel" :text="'No session exit pages recorded in this range yet.'" />
           </View>
 
           <View class="flex-row gap-[14px]">
@@ -2419,6 +2628,7 @@ onMount(() => {
               <View :for="g in rankedGoals()" :key="g.name" class="flex-col gap-[4px]">
                 <View class="flex-row gap-[8px] items-center justify-between">
                   <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="g.name" />
+                  <Text :if="g.revenueMinor > 0" class="font-semibold text-[11px]" style="color: #059669" :text="formatCurrencyMinor(g.revenueMinor)" />
                   <Text class="font-semibold text-[12px]" style="color: #059669" :text="formatCount(g.conversions) + ' (' + g.rate.toFixed(1) + '%)'" />
                 </View>
                 <View class="overflow-hidden h-[4px] rounded-full" style="background-color: separator">
@@ -2624,22 +2834,27 @@ onMount(() => {
               </View>
             </View>
 
-            <!-- Searchable Ranked Countries Breakdown (with Right-Click Native Context Menu) -->
-            <View :if="rankedCountries().length > 0" class="flex-col gap-[10px] pt-[6px] border-t" style="border-color: separator">
-              <View class="flex-row gap-[12px] items-center justify-between">
-                <Text class="font-semibold text-[12px]" style="color: label" :text="(selectedRegion() ? (selectedRegion() + ' Countries') : 'Top Countries') + ' (' + filteredCountries().length + ')'" />
+            <!-- Searchable Ranked Countries / Regions / Cities Breakdown -->
+            <View :if="rankedCountries().length > 0 || rankedRegions().length > 0 || rankedCities().length > 0" class="flex-col gap-[10px] pt-[6px] border-t" style="border-color: separator">
+              <View class="flex-row gap-[10px] items-center justify-between">
+                <NativeSegmentedControl
+                  :items="GEO_TAB_ITEMS"
+                  :value="geoTab()"
+                  controlSize="small"
+                  accessibilityLabel="Geographic breakdown level"
+                  @change="handleGeoTabChange($event)"
+                />
                 <TextInput
-                  :if="rankedCountries().length > 3"
                   testID="country-search-field"
                   type="search"
                   class="h-[26px] w-[220px] text-[11px]"
-                  placeholder="Search countries or regions..."
+                  placeholder="Search countries, regions, cities..."
                   :value="countrySearch()"
                   @input="countrySearch.set(readEventText($event))"
                 />
               </View>
 
-              <View :if="filteredCountries().length > 0" class="flex-row gap-[14px]">
+              <View :if="geoTab() === 'countries' && filteredCountries().length > 0" class="flex-row gap-[14px]">
                 <View class="flex-1 flex-col gap-[6px]">
                   <Pressable
                     :for="c in topCountriesLeft()"
@@ -2684,7 +2899,35 @@ onMount(() => {
                   </Pressable>
                 </View>
               </View>
-              <Text :if="filteredCountries().length === 0" class="py-[8px] text-[12px]" style="color: secondaryLabel" :text="'No countries match your filter.'" />
+              <Text :if="geoTab() === 'countries' && filteredCountries().length === 0" class="py-[8px] text-[12px]" style="color: secondaryLabel" :text="'No countries match your filter.'" />
+
+              <View :if="geoTab() === 'regions'" class="flex-col gap-[6px]">
+                <View :for="reg in rankedRegions()" :key="'sub-' + reg.code" class="flex-col gap-[4px] px-[10px] py-[8px] border rounded-[9px]" style="background-color: windowBackground; border-color: separator">
+                  <View class="flex-row gap-[8px] items-center justify-between">
+                    <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="(reg.flag + ' ' + reg.name).trim()" />
+                    <Text class="text-[10px]" style="color: secondaryLabel" :text="formatCountWithUnit(reg.visitors, 'visitor') + ' · ' + reg.sharePct + '%'" />
+                    <Text class="w-[46px] font-semibold text-[12px] text-right" style="color: label" :text="formatCount(reg.count)" />
+                  </View>
+                  <View class="overflow-hidden h-[3px] rounded-full" style="background-color: separator">
+                    <View class="h-[3px] rounded-full" :style="'background-color: #0ea5e9; width: ' + reg.pct + '%'" />
+                  </View>
+                </View>
+                <Text :if="rankedRegions().length === 0" class="py-[8px] text-[12px]" style="color: secondaryLabel" :text="'States and regions appear once region geo opt-in is enabled and visits pass the 5-visitor privacy floor.'" />
+              </View>
+
+              <View :if="geoTab() === 'cities'" class="flex-col gap-[6px]">
+                <View :for="city in rankedCities()" :key="'city-' + city.code" class="flex-col gap-[4px] px-[10px] py-[8px] border rounded-[9px]" style="background-color: windowBackground; border-color: separator">
+                  <View class="flex-row gap-[8px] items-center justify-between">
+                    <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="(city.flag + ' ' + city.name).trim()" />
+                    <Text class="text-[10px]" style="color: secondaryLabel" :text="formatCountWithUnit(city.visitors, 'visitor') + ' · ' + city.sharePct + '%'" />
+                    <Text class="w-[46px] font-semibold text-[12px] text-right" style="color: label" :text="formatCount(city.count)" />
+                  </View>
+                  <View class="overflow-hidden h-[3px] rounded-full" style="background-color: separator">
+                    <View class="h-[3px] rounded-full" :style="'background-color: #10b981; width: ' + city.pct + '%'" />
+                  </View>
+                </View>
+                <Text :if="rankedCities().length === 0" class="py-[8px] text-[12px]" style="color: secondaryLabel" :text="'Cities appear once city geo opt-in is enabled and visits pass the 5-visitor privacy floor.'" />
+              </View>
             </View>
           </View>
 
@@ -2730,6 +2973,20 @@ onMount(() => {
                 </View>
               </Pressable>
               <Text :if="rankedUtmSources().length === 0" class="py-[6px] text-[12px]" style="color: secondaryLabel" :text="'No UTM sources recorded in this range yet.'" />
+            </View>
+
+            <View :if="acquisitionTab() === 'utm-mediums'" class="flex-col gap-[7px]">
+              <Pressable :for="u in rankedUtmMediums().slice(0, 8)" :key="u.medium" class="flex-col gap-[3px] py-[2px]" @contextmenu="openSourceContextMenu(u.medium)">
+                <View class="flex-row gap-[8px] items-center justify-between">
+                  <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="u.medium" />
+                  <Text class="text-[11px]" style="color: secondaryLabel" :text="u.sharePct + '%'" />
+                  <Text class="w-[82px] font-semibold text-[12px] text-right" style="color: label" :text="formatCountWithUnit(u.count, 'view')" />
+                </View>
+                <View class="overflow-hidden h-[4px] rounded-full" style="background-color: separator">
+                  <View class="h-[4px] rounded-full" :style="'background-color: #0ea5e9; width: ' + u.pct + '%'" />
+                </View>
+              </Pressable>
+              <Text :if="rankedUtmMediums().length === 0" class="py-[6px] text-[12px]" style="color: secondaryLabel" :text="'No UTM mediums recorded in this range yet.'" />
             </View>
 
             <View :if="acquisitionTab() === 'utm-campaigns'" class="flex-col gap-[7px]">
@@ -2829,18 +3086,28 @@ onMount(() => {
           <View class="flex-col gap-[12px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
             <View class="flex-row items-center justify-between">
               <Text class="font-semibold text-[13px]" style="color: label" :text="'Core Web Vitals Breakdown'" />
-              <View class="flex-row gap-[10px] items-center">
-                <View class="flex-row gap-[4px] items-center">
-                  <View class="h-[7px] w-[7px] rounded-full" style="background-color: #10b981" />
-                  <Text class="text-[10px]" style="color: secondaryLabel" :text="'Good'" />
-                </View>
-                <View class="flex-row gap-[4px] items-center">
-                  <View class="h-[7px] w-[7px] rounded-full" style="background-color: #f59e0b" />
-                  <Text class="text-[10px]" style="color: secondaryLabel" :text="'Needs Work'" />
-                </View>
-                <View class="flex-row gap-[4px] items-center">
-                  <View class="h-[7px] w-[7px] rounded-full" style="background-color: #ef4444" />
-                  <Text class="text-[10px]" style="color: secondaryLabel" :text="'Poor'" />
+              <View class="flex-row gap-[12px] items-center">
+                <NativeSegmentedControl
+                  :if="hasDeviceVitals()"
+                  :items="VITALS_DEVICE_ITEMS"
+                  :value="vitalsDevice()"
+                  controlSize="small"
+                  accessibilityLabel="Filter Core Web Vitals by device"
+                  @change="handleVitalsDeviceChange($event)"
+                />
+                <View class="flex-row gap-[10px] items-center">
+                  <View class="flex-row gap-[4px] items-center">
+                    <View class="h-[7px] w-[7px] rounded-full" style="background-color: #10b981" />
+                    <Text class="text-[10px]" style="color: secondaryLabel" :text="'Good'" />
+                  </View>
+                  <View class="flex-row gap-[4px] items-center">
+                    <View class="h-[7px] w-[7px] rounded-full" style="background-color: #f59e0b" />
+                    <Text class="text-[10px]" style="color: secondaryLabel" :text="'Needs Work'" />
+                  </View>
+                  <View class="flex-row gap-[4px] items-center">
+                    <View class="h-[7px] w-[7px] rounded-full" style="background-color: #ef4444" />
+                    <Text class="text-[10px]" style="color: secondaryLabel" :text="'Poor'" />
+                  </View>
                 </View>
               </View>
             </View>
