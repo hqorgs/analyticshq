@@ -47,7 +47,8 @@ export async function sendAnalyticsDigest(options: AnalyticsDigestOptions): Prom
   const appName = config.app?.name || 'analyticshq'
   const appUrl = normalizeOrigin(String(config.app?.url || 'https://analyticshq.org'))
   const periodLabel = cadence === 'monthly' ? 'Last month' : 'Last week'
-  const subject = `${periodLabel} on ${siteName}: ${num(summary.current.visitors)} visitors`
+  const visitorWord = summary.current.visitors === 1 ? 'visitor' : 'visitors'
+  const subject = `${periodLabel} on ${siteName}: ${num(summary.current.visitors)} ${visitorWord}`
 
   const { html, text } = await template('analytics-digest', {
     variables: {

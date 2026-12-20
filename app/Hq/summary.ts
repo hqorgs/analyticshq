@@ -37,11 +37,15 @@ export interface AnalyticsSummaryPayload {
   browsers: Array<{ name: string, count: number }>
   operatingSystems?: Array<{ name: string, count: number }>
   countries: Array<{ code: string, name?: string, flag?: string, count: number, pageviews?: number, visitors?: number }>
+  regions?: Array<{ code: string, count: number, visitors: number }>
+  cities?: Array<{ code: string, count: number, visitors: number }>
   utmSources?: Array<{ name: string, count: number }>
+  utmMediums?: Array<{ name: string, count: number }>
   utmCampaigns?: Array<{ name: string, count: number }>
   events?: Array<{ name: string, count: number, visitors: number }>
   goals?: Array<{ id: string, name: string, conversions: number, revenueMinor: number }>
   timeseries: Array<{ bucket: string, pageviews: number, visitors: number }>
+  previousSeries?: Array<{ bucket: string, pageviews: number, visitors: number }>
   vitals: Array<{ metric: string, value: number, samples: number }>
   vitalsByDevice?: Record<string, Array<{ metric: string, value: number, samples: number }>>
   live?: {
@@ -129,7 +133,8 @@ export async function querySiteSummary(site: HqSite, from: Date, to: Date): Prom
   const fromIso = from.toISOString()
   const toIso = to.toISOString()
   const spanMs = to.getTime() - from.getTime()
-  const prevFromIso = new Date(from.getTime() - spanMs).toISOString()
+  const prevFrom = new Date(from.getTime() - spanMs)
+  const prevFromIso = prevFrom.toISOString()
   const spanHours = spanMs / 3_600_000
   const granularity: 'hour' | 'day' = spanHours <= 48 ? 'hour' : 'day'
   const bucketExpr = granularity === 'hour'
@@ -143,16 +148,22 @@ export async function querySiteSummary(site: HqSite, from: Date, to: Date): Prom
     sessionRows,
     prevSessionRows,
     topPageRows,
+    entryPageRows,
+    exitPageRows,
     referrerRows,
     deviceRows,
     browserRows,
     osRows,
     countryRows,
+    regionRows,
+    cityRows,
     utmSourceRows,
+    utmMediumRows,
     utmCampaignRows,
     eventRows,
     goalRows,
     seriesRows,
+    prevSeriesRows,
     vitalRows,
     vitalDeviceRows,
     liveSnap,
@@ -178,6 +189,14 @@ export async function querySiteSummary(site: HqSite, from: Date, to: Date): Prom
       [site.id, fromIso, toIso],
     ),
     query(
+      'SELECT entry_path AS path, COUNT(*) AS entries FROM sessions WHERE site_id = ? AND started_at >= ? AND started_at <= ? AND entry_path IS NOT NULL AND entry_path <> \'\' GROUP BY entry_path ORDER BY entries DESC LIMIT 15',
+      [site.id, fromIso, toIso],
+    ).catch(() => []),
+    query(
+      'SELECT exit_path AS path, COUNT(*) AS exits FROM sessions WHERE site_id = ? AND started_at >= ? AND started_at <= ? AND exit_path IS NOT NULL AND exit_path <> \'\' GROUP BY exit_path ORDER BY exits DESC LIMIT 15',
+      [site.id, fromIso, toIso],
+    ).catch(() => []),
+    query(
       'SELECT COALESCE(NULLIF(referrer_source, \'\'), \'Direct\') AS source, COUNT(*) AS pageviews, COUNT(DISTINCT visitor_id) AS visitors FROM page_views WHERE site_id = ? AND timestamp >= ? AND timestamp <= ? GROUP BY source ORDER BY pageviews DESC LIMIT 15',
       [site.id, fromIso, toIso],
     ),
@@ -198,7 +217,19 @@ export async function querySiteSummary(site: HqSite, from: Date, to: Date): Prom
       [site.id, fromIso, toIso],
     ),
     query(
+      'SELECT region AS code, COUNT(*) AS count, COUNT(DISTINCT visitor_id) AS visitors FROM page_views WHERE site_id = ? AND timestamp >= ? AND timestamp <= ? AND region IS NOT NULL AND region <> \'\' GROUP BY region HAVING COUNT(DISTINCT visitor_id) >= 5 ORDER BY count DESC LIMIT 20',
+      [site.id, fromIso, toIso],
+    ).catch(() => []),
+    query(
+      'SELECT city AS code, COUNT(*) AS count, COUNT(DISTINCT visitor_id) AS visitors FROM page_views WHERE site_id = ? AND timestamp >= ? AND timestamp <= ? AND city IS NOT NULL AND city <> \'\' GROUP BY city HAVING COUNT(DISTINCT visitor_id) >= 5 ORDER BY count DESC LIMIT 20',
+      [site.id, fromIso, toIso],
+    ).catch(() => []),
+    query(
       'SELECT utm_source AS name, COUNT(*) AS count FROM page_views WHERE site_id = ? AND timestamp >= ? AND timestamp <= ? AND utm_source IS NOT NULL AND utm_source <> \'\' GROUP BY utm_source ORDER BY count DESC LIMIT 10',
+      [site.id, fromIso, toIso],
+    ).catch(() => []),
+    query(
+      'SELECT utm_medium AS name, COUNT(*) AS count FROM page_views WHERE site_id = ? AND timestamp >= ? AND timestamp <= ? AND utm_medium IS NOT NULL AND utm_medium <> \'\' GROUP BY utm_medium ORDER BY count DESC LIMIT 10',
       [site.id, fromIso, toIso],
     ).catch(() => []),
     query(
@@ -223,6 +254,10 @@ export async function querySiteSummary(site: HqSite, from: Date, to: Date): Prom
       `SELECT ${bucketExpr} AS bucket, COUNT(*) AS pageviews, COUNT(DISTINCT visitor_id) AS visitors FROM page_views WHERE site_id = ? AND timestamp >= ? AND timestamp <= ? GROUP BY bucket ORDER BY bucket ASC`,
       [site.id, fromIso, toIso],
     ),
+    query(
+      `SELECT ${bucketExpr} AS bucket, COUNT(*) AS pageviews, COUNT(DISTINCT visitor_id) AS visitors FROM page_views WHERE site_id = ? AND timestamp >= ? AND timestamp < ? GROUP BY bucket ORDER BY bucket ASC`,
+      [site.id, prevFromIso, fromIso],
+    ).catch(() => []),
     query(
       `SELECT metric, ${vitalAgg} AS p75_value, COUNT(*) AS samples FROM web_vitals WHERE site_id = ? AND timestamp >= ? AND timestamp <= ? GROUP BY metric ORDER BY metric ASC`,
       [site.id, fromIso, toIso],
@@ -269,6 +304,11 @@ export async function querySiteSummary(site: HqSite, from: Date, to: Date): Prom
     pageviews: num(r.pageviews),
     visitors: num(r.visitors),
   }))
+  const rawPrevSeries = prevSeriesRows.map(r => ({
+    bucket: text(r.bucket) ?? '',
+    pageviews: num(r.pageviews),
+    visitors: num(r.visitors),
+  }))
 
   return {
     site: { id: site.id, name: site.name },
@@ -284,6 +324,14 @@ export async function querySiteSummary(site: HqSite, from: Date, to: Date): Prom
       path: text(r.path) ?? '/',
       pageviews: num(r.pageviews),
       visitors: num(r.visitors),
+    })),
+    entryPages: entryPageRows.map(r => ({
+      path: text(r.path) ?? '/',
+      entries: num(r.entries),
+    })),
+    exitPages: exitPageRows.map(r => ({
+      path: text(r.path) ?? '/',
+      exits: num(r.exits),
     })),
     referrers: referrerRows.map(r => ({
       source: text(r.source) ?? 'Direct',
@@ -316,7 +364,18 @@ export async function querySiteSummary(site: HqSite, from: Date, to: Date): Prom
         visitors: num(r.visitors),
       }
     }),
+    regions: regionRows.map(r => ({
+      code: text(r.code) ?? '',
+      count: num(r.count),
+      visitors: num(r.visitors),
+    })),
+    cities: cityRows.map(r => ({
+      code: text(r.code) ?? '',
+      count: num(r.count),
+      visitors: num(r.visitors),
+    })),
     utmSources: utmSourceRows.map(r => ({ name: text(r.name) ?? '', count: num(r.count) })),
+    utmMediums: utmMediumRows.map(r => ({ name: text(r.name) ?? '', count: num(r.count) })),
     utmCampaigns: utmCampaignRows.map(r => ({ name: text(r.name) ?? '', count: num(r.count) })),
     events: eventRows.map(r => ({
       name: text(r.name) ?? '',
@@ -330,6 +389,7 @@ export async function querySiteSummary(site: HqSite, from: Date, to: Date): Prom
       revenueMinor: num(r.revenue_minor),
     })),
     timeseries: densifySeries(rawSeries, from, to, granularity),
+    previousSeries: densifySeries(rawPrevSeries, prevFrom, new Date(from.getTime() - 1000), granularity),
     vitals: vitalRows.map(r => ({
       metric: text(r.metric) ?? '',
       value: Math.round(num(r.p75_value) * 1000) / 1000,
