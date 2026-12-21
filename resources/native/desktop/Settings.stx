@@ -24,6 +24,7 @@ import type { AlertSettings, DesktopUpdateStatus, NativeAppearanceMode } from '.
 import {
   checkDesktopUpdate,
   copyToClipboard,
+  desktopScheme,
   generateNativeQrCode,
   getAlertSettings,
   getAppVersionLabel,
@@ -37,6 +38,7 @@ import {
   installDesktopUpdate,
   notifyOtherWindows,
   onDesktopMessage,
+  onDesktopScheme,
   onDesktopUpdateChange,
   pickLocalDirectory,
   relaunchDesktopForUpdate,
@@ -48,6 +50,14 @@ import {
   setRefreshIntervalSec,
   sourceLabel,
 } from '../desktop-sync'
+import { desktopTheme, selectedTheme, selectTheme, themeOptions } from './appearance'
+
+const lightThemes = themeOptions('light')
+const darkThemes = themeOptions('dark')
+const lightId = state(selectedTheme('light'))
+const darkId = state(selectedTheme('dark'))
+const scheme = state(desktopScheme())
+const theme = derived(() => desktopTheme(scheme(), scheme() === 'dark' ? darkId() : lightId()))
 
 const APPEARANCE_ITEMS = [
   { label: 'System', value: 'system' },
@@ -493,10 +503,15 @@ onMount(() => {
   void getNativeAppearance().then(val => appearanceMode.set(val))
   void getLaunchAtLogin().then(val => launchAtLogin.set(val))
   void getDesktopUpdateStatus().then(val => updateStatus.set(val))
+  const stopScheme = onDesktopScheme(next => scheme.set(next))
   const stopUpdates = onDesktopUpdateChange(next => updateStatus.set(next))
   const stopMessages = onDesktopMessage((msg) => {
     if (msg.type === 'hq:settings-pane' && typeof msg.pane === 'string' && msg.pane)
       currentPane.set(msg.pane)
+    if (msg.type === 'analyticshq:theme' && typeof msg.id === 'string') {
+      if (msg.scheme === 'light') lightId.set(msg.id)
+      else if (msg.scheme === 'dark') darkId.set(msg.id)
+    }
     if (msg.type === 'hq:sync') {
       profiles.set(loadProfiles().profiles)
       profile.set(activeProfile())
@@ -504,13 +519,14 @@ onMount(() => {
   })
   return () => {
     connectPoll.pause()
+    stopScheme()
     stopUpdates()
     stopMessages()
   }
 })
 </script>
 
-<SettingsWindow title="AnalyticsHQ Settings" :pane="currentPane()" initialPane="workspaces" storageKey="analyticshq-settings">
+<SettingsWindow title="AnalyticsHQ Settings" :pane="currentPane()" initialPane="workspaces" storageKey="analyticshq-settings" :theme="theme()">
   <template #sidebar>
     <SettingsSidebarGroup>
       <SettingsSidebarItem id="workspaces" label="Workspaces" symbol="folder.fill" tone="blue" keywords="sites projects switch local env stacks" />
@@ -764,6 +780,12 @@ onMount(() => {
           accessibilityLabel="App appearance"
           @change="handleAppearanceChange($event)"
         />
+      </SettingsRow>
+      <SettingsRow label="Light theme" symbol="sun.max" tone="orange" setting="light-theme" keywords="appearance colors rex theme light">
+        <Picker testID="light-theme" accessibilityLabel="Light theme" class="h-[26px] w-[180px]" :options="lightThemes" :value="lightId()" @change="lightId.set(selectTheme('light', readEventText($event)))" />
+      </SettingsRow>
+      <SettingsRow label="Dark theme" symbol="moon" tone="indigo" setting="dark-theme" keywords="appearance colors rex theme dark">
+        <Picker testID="dark-theme" accessibilityLabel="Dark theme" class="h-[26px] w-[180px]" :options="darkThemes" :value="darkId()" @change="darkId.set(selectTheme('dark', readEventText($event)))" />
       </SettingsRow>
       <SettingsRow label="Show live visitors in Menu Bar" description="Display the live visitor count and quick-glance popover in your macOS menu bar." setting="menubar-item" keywords="menubar status item live">
         <Switch variant="mac" :checked="menuBarEnabled()" @change="toggleMenuBar($event)" />

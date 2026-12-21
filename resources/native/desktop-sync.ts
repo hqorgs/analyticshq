@@ -1030,3 +1030,25 @@ export async function endRealtimeLiveActivity(id: string): Promise<void> {
   }
   catch {}
 }
+
+export function desktopScheme(): 'light' | 'dark' {
+  try {
+    return craftHandle()?.appearance?.colorScheme?.() === 'dark' ? 'dark' : 'light'
+  }
+  catch {
+    return 'light'
+  }
+}
+
+export function onDesktopScheme(handler: (scheme: 'light' | 'dark') => void): () => void {
+  try {
+    const register = craftHandle()?.appearance?.onChange
+    if (typeof register === 'function') {
+      const stop = register((next: string) => handler(next === 'dark' ? 'dark' : 'light'))
+      if (typeof stop === 'function')
+        return stop
+    }
+  }
+  catch {}
+  return () => {}
+}
