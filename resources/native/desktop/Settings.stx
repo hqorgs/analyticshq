@@ -20,11 +20,12 @@ import {
   updateAnalyticsDiscoverySettings,
   verifyAndSaveKey,
 } from '../analytics-client'
-import type { DesktopUpdateStatus, NativeAppearanceMode } from '../desktop-sync'
+import type { AlertSettings, DesktopUpdateStatus, NativeAppearanceMode } from '../desktop-sync'
 import {
   checkDesktopUpdate,
   copyToClipboard,
   generateNativeQrCode,
+  getAlertSettings,
   getAppVersionLabel,
   getDesktopUpdateStatus,
   getInitialWindowParam,
@@ -37,7 +38,10 @@ import {
   notifyOtherWindows,
   onDesktopMessage,
   onDesktopUpdateChange,
+  pickLocalDirectory,
   relaunchDesktopForUpdate,
+  sendNativeNotification,
+  setAlertSettings,
   setLaunchAtLogin,
   setMenuBarEnabled,
   setNativeAppearance,
@@ -63,6 +67,13 @@ const DEFAULT_RANGE_ITEMS = [
   { label: '7d', value: '7d' },
   { label: '30d', value: '30d' },
   { label: '90d', value: '90d' },
+]
+
+const SPIKE_THRESHOLD_ITEMS = [
+  { label: '5', value: '5' },
+  { label: '15', value: '15' },
+  { label: '50', value: '50' },
+  { label: '100', value: '100' },
 ]
 
 const initialPaneParam = getInitialWindowParam('pane') || 'workspaces'
@@ -92,6 +103,9 @@ const appearanceMode = state<NativeAppearanceMode>('system')
 const refreshIntervalSec = state(getRefreshIntervalSec())
 const launchAtLogin = state(false)
 const menuBarEnabled = state(getMenuBarEnabled())
+const alertConfig = state<AlertSettings>(getAlertSettings())
+const alertTestStatus = state('')
+const pickingFolder = state(false)
 const keychainReady = state(hasSecureStorage())
 const appVersion = getAppVersionLabel()
 const updateStatus = state<DesktopUpdateStatus | null>(null)
@@ -292,6 +306,31 @@ async function addScanRoot(): Promise<void> {
   statusNotice.set(`Added folder ${candidate}.`)
 }
 
+async function browseForScanRoot(): Promise<void> {
+  if (pickingFolder())
+    return
+  pickingFolder.set(true)
+  try {
+    const picked = await pickLocalDirectory()
+    if (!picked)
+      return
+    const existing = scanRoots()
+    if (existing.includes(picked)) {
+      statusNotice.set(`Folder ${picked} is already watched.`)
+      return
+    }
+    const { store, snapshot } = await updateAnalyticsDiscoverySettings({ scanRoots: [...existing, picked] })
+    profiles.set(store.profiles)
+    profile.set(activeProfile())
+    scanRoots.set(snapshot.scanRoots)
+    statusNotice.set(`Added folder ${picked}.`)
+    notifyOtherWindows({ type: 'hq:sync', reason: 'roots' })
+  }
+  finally {
+    pickingFolder.set(false)
+  }
+}
+
 async function removeScanRoot(root: string): Promise<void> {
   const nextRoots = scanRoots().filter(r => r !== root)
   const { store, snapshot } = await updateAnalyticsDiscoverySettings({
@@ -359,6 +398,36 @@ async function toggleLaunchAtLogin(nextVal: boolean): Promise<void> {
 function toggleMenuBar(nextVal: boolean): void {
   menuBarEnabled.set(nextVal)
   setMenuBarEnabled(nextVal)
+}
+
+function toggleAlertsEnabled(nextVal: boolean): void {
+  const saved = setAlertSettings({ ...alertConfig(), enabled: nextVal })
+  alertConfig.set(saved)
+}
+
+function toggleQuietAlert(nextVal: boolean): void {
+  const saved = setAlertSettings({ ...alertConfig(), quietAlert: nextVal })
+  alertConfig.set(saved)
+}
+
+function handleSpikeThresholdChange(ev: unknown): void {
+  const next = Number(readEventText(ev))
+  if (Number.isFinite(next) && next >= 1) {
+    const saved = setAlertSettings({ ...alertConfig(), spikeThreshold: next })
+    alertConfig.set(saved)
+  }
+}
+
+async function sendTestAlertAction(): Promise<void> {
+  alertTestStatus.set('Sending...')
+  const site = profile()?.name || 'AnalyticsHQ'
+  const ok = await sendNativeNotification({
+    id: `ahq-test-${Date.now()}`,
+    title: `Test Alert for ${site}`,
+    subtitle: 'Traffic alerts are active',
+    body: `You will be notified when live visitors reach ${alertConfig().spikeThreshold}+.`,
+  })
+  alertTestStatus.set(ok ? 'Test notification sent!' : 'Enable macOS notifications for AnalyticsHQ in System Settings.')
 }
 
 async function handleAppearanceChange(ev: unknown): Promise<void> {
@@ -666,16 +735,17 @@ onMount(() => {
       >
         <Button variant="danger" title="Remove" controlSize="small" @click="removeScanRoot(root)" />
       </SettingsRow>
-      <SettingsRow label="Add folder" description="Path such as ~/Code or ~/Work" setting="add-root" keywords="add folder path">
+      <SettingsRow label="Add folder" description="Browse with Finder or enter a path such as ~/Code" setting="add-root" keywords="add folder path browse picker">
         <View class="flex-row gap-[6px] items-center">
           <TextInput
-            class="px-[8px] h-[26px] w-[180px] text-[12px] border rounded-[6px]"
+            class="px-[8px] h-[26px] w-[156px] text-[12px] border rounded-[6px]"
             style="border-color: separator"
             placeholder="~/Code/Clients"
             :value="newRootInput()"
             @input="newRootInput.set(readEventText($event))"
           />
           <Button variant="primary" title="Add" controlSize="small" @click="addScanRoot()" />
+          <Button :if="agentAvailable()" symbol="folder.badge.plus" :title="pickingFolder() ? 'Opening...' : 'Choose...'" controlSize="small" @click="browseForScanRoot()" />
         </View>
       </SettingsRow>
       <SettingsRow label="Reset default folders" setting="reset-roots">
@@ -721,6 +791,49 @@ onMount(() => {
       </SettingsRow>
     </SettingsGroup>
 
+    <SettingsGroup header="Traffic Alerts" :footer="alertTestStatus() || 'Native macOS alerts use a 15-minute cooldown per site so sudden surges stay actionable.'">
+      <SettingsRow
+        label="Enable live traffic alerts"
+        description="Send a macOS notification when a site crosses your live visitor spike threshold."
+        symbol="bell.badge.fill"
+        tone="orange"
+        setting="alerts-enabled"
+        keywords="notifications alerts spike bell"
+      >
+        <Switch variant="mac" :checked="alertConfig().enabled" @change="toggleAlertsEnabled($event)" />
+      </SettingsRow>
+      <SettingsRow
+        label="Live visitor spike threshold"
+        description="Alert when active online visitors reach or exceed this count."
+        setting="alerts-threshold"
+        keywords="threshold visitors spike count"
+      >
+        <NativeSegmentedControl
+          :items="SPIKE_THRESHOLD_ITEMS"
+          :value="String(alertConfig().spikeThreshold)"
+          controlSize="small"
+          accessibilityLabel="Live visitor spike threshold"
+          @change="handleSpikeThresholdChange($event)"
+        />
+      </SettingsRow>
+      <SettingsRow
+        label="Quiet / traffic drop alert"
+        description="Alert when an active site drops to 0 live visitors across consecutive checks."
+        setting="alerts-quiet"
+        keywords="quiet drop outage zero visitors"
+      >
+        <Switch variant="mac" :checked="alertConfig().quietAlert" @change="toggleQuietAlert($event)" />
+      </SettingsRow>
+      <SettingsRow
+        label="Verify macOS notifications"
+        description="Send a sample alert right now to confirm notification delivery."
+        setting="alerts-test"
+        keywords="test notification alert"
+      >
+        <Button symbol="bell" title="Send Test Alert" controlSize="small" @click="sendTestAlertAction()" />
+      </SettingsRow>
+    </SettingsGroup>
+
     <SettingsGroup :if="canSelfUpdate()" header="Software Update">
       <SettingsUpdateRow
         appName="AnalyticsHQ"
@@ -734,6 +847,9 @@ onMount(() => {
     </SettingsGroup>
 
     <SettingsGroup header="Keyboard Shortcuts">
+      <SettingsRow label="All Sites portfolio" description="Compare live visitors, pageviews, deltas, and Web Vitals across every connected site." setting="shortcut-portfolio" keywords="keyboard shortcut portfolio all sites">
+        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘0'" />
+      </SettingsRow>
       <SettingsRow label="Switch sections" description="Jump between Overview, Realtime, Pages & Events, Audience & Geo, and Web Vitals." setting="shortcut-sections" keywords="keyboard shortcut cmd">
         <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘1 - ⌘5'" />
       </SettingsRow>

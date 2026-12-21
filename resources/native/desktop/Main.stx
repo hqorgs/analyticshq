@@ -5,14 +5,18 @@ import type {
   AnalyticsRange,
   AnalyticsSummary,
   AnalyticsUsageMeter,
+  CustomDateWindow,
+  PortfolioSiteRow,
 } from '../analytics-client'
 import {
   abbreviateLocalPath,
   activeProfile,
   browserSymbol,
+  buildCustomWindowPreset,
   buildLiveSparkline,
   buildMarkdownReport,
   buildPairingDeepLink,
+  buildPortfolioMarkdownReport,
   buildTimeseriesChart,
   buildVitalsMarkdownReport,
   DEFAULT_ANALYTICS_URL,
@@ -20,7 +24,9 @@ import {
   emptyAnalyticsSummary,
   exportSummaryCsv,
   exportSummaryJson,
+  extractReferrerDomain,
   fetchAnalyticsDashboard,
+  fetchPortfolioSummaries,
   formatCount,
   formatCountWithUnit,
   formatCurrencyMinor,
@@ -39,10 +45,14 @@ import {
   openAnalyticsSettings,
   openExternalUrl,
   osSymbol,
+  parseCustomDateWindow,
   parseDeepLinkOrQr,
   pluralize,
   pollBrowserConnect,
   readEventText,
+  referrerBrandColor,
+  referrerFaviconUrl,
+  referrerInitial,
   regionForCountry,
   selectProfile,
   setStoredRange,
@@ -55,11 +65,13 @@ import {
   vitalMeta,
   vitalOptimizationTip,
 } from '../analytics-client'
+import type { AlertSettings } from '../desktop-sync'
 import {
   copyToClipboard,
   focusNativeControl,
   focusNativeMainWindow,
   generateNativeQrCode,
+  getAlertSettings,
   getDesktopUpdateStatus,
   getMenuBarEnabled,
   getRefreshIntervalSec,
@@ -68,6 +80,8 @@ import {
   onDesktopMessage,
   onDesktopModifiers,
   onDesktopUpdateChange,
+  saveWidgetSnapshot,
+  sendNativeNotification,
   setNativeAppMenus,
   setNativeDockBadge,
   showNativeContextMenu,
@@ -84,9 +98,11 @@ import {
   NATIVE_WORLD_COUNTRIES,
 } from '../world-paths'
 
-type Section = 'overview' | 'realtime' | 'pages' | 'audience' | 'vitals'
+type Section = 'portfolio' | 'overview' | 'realtime' | 'pages' | 'audience' | 'vitals'
 type AcquisitionTab = 'referrers' | 'utm-sources' | 'utm-mediums' | 'utm-campaigns'
 type ChartMetricMode = 'both' | 'pageviews' | 'visitors'
+type ChartStyleMode = 'area' | 'bars'
+type PortfolioSortMode = 'pageviews' | 'live' | 'visitors' | 'name'
 type PageSortMode = 'pageviews' | 'visitors' | 'engagement'
 type PagesViewTab = 'top' | 'entry' | 'exit'
 type GeoViewTab = 'countries' | 'regions' | 'cities'
@@ -123,6 +139,14 @@ interface PointerEventPayload {
  * - vitals: Harbor dawn (05/20: #263953 -> #17263B -> #0F1A30)
  */
 const SECTION_THEMES: Record<Section, SectionTheme> = {
+  portfolio: {
+    canvasFrom: '#273A5E',
+    canvasVia: '#182744',
+    canvasTo: '#0B152A',
+    accent: '#0284c7',
+    accentSoft: '#0284c71e',
+    badgeText: '#182744',
+  },
   overview: {
     canvasFrom: '#2B4872',
     canvasVia: '#1B3255',
@@ -192,6 +216,16 @@ const CHART_METRIC_ITEMS = [
   { label: 'Pageviews', value: 'pageviews' },
   { label: 'Visitors', value: 'visitors' },
 ]
+const CHART_STYLE_ITEMS = [
+  { label: 'Area', value: 'area' },
+  { label: 'Bars', value: 'bars' },
+]
+const PORTFOLIO_SORT_ITEMS = [
+  { label: 'Pageviews', value: 'pageviews' },
+  { label: 'Live Now', value: 'live' },
+  { label: 'Visitors', value: 'visitors' },
+  { label: 'Name', value: 'name' },
+]
 const PAGE_SORT_ITEMS = [
   { label: 'Pageviews', value: 'pageviews' },
   { label: 'Visitors', value: 'visitors' },
@@ -239,7 +273,22 @@ const contentOpacity = state(1)
 const hoveredBucketIndex = state(-1)
 const pinnedBucketIndex = state(-1)
 const chartMetricMode = state<ChartMetricMode>('both')
+const chartStyle = state<ChartStyleMode>('area')
 const comparePrevious = state(true)
+const customWindow = state<CustomDateWindow | null>(null)
+const customPickerOpen = state(false)
+const defaultCustomPreset = buildCustomWindowPreset('14d')
+const customFromInput = state(defaultCustomPreset.from)
+const customToInput = state(defaultCustomPreset.to)
+const customPickerError = state('')
+const portfolioRows = state<PortfolioSiteRow[]>([])
+const portfolioLoading = state(false)
+const portfolioSort = state<PortfolioSortMode>('pageviews')
+const alertSettings = state<AlertSettings>(getAlertSettings())
+const alertCooldowns = new Map<string, number>()
+const lastLiveBySite = new Map<string, number>()
+const zeroStreakBySite = new Map<string, number>()
+const ALERT_COOLDOWN_MS = 15 * 60_000
 const selectedCountry = state('')
 const hoveredCountry = state('')
 const selectedRegion = state('')
@@ -449,15 +498,65 @@ const rankedGoals = derived(() => {
   }))
 })
 
+const activeRangeLabel = derived(() => customWindow()?.label || range())
+
+const sortedPortfolioRows = derived(() => {
+  const list = [...portfolioRows()]
+  const mode = portfolioSort()
+  list.sort((a, b) => {
+    if (mode === 'live')
+      return b.summary.realtimeVisitors - a.summary.realtimeVisitors || b.summary.pageviews - a.summary.pageviews
+    if (mode === 'visitors')
+      return b.summary.visitors - a.summary.visitors || b.summary.pageviews - a.summary.pageviews
+    if (mode === 'name')
+      return a.profile.name.localeCompare(b.profile.name)
+    return b.summary.pageviews - a.summary.pageviews || b.summary.realtimeVisitors - a.summary.realtimeVisitors
+  })
+  return list
+})
+
+const portfolioTotals = derived(() => {
+  const list = portfolioRows()
+  let live = 0
+  let pageviews = 0
+  let visitors = 0
+  let sessions = 0
+  let vitalsPassing = 0
+  let vitalsTotal = 0
+  for (const r of list) {
+    live += r.summary.realtimeVisitors
+    pageviews += r.summary.pageviews
+    visitors += r.summary.visitors
+    sessions += r.summary.sessions
+    vitalsPassing += r.vitalsPassing
+    vitalsTotal += r.vitalsTotal
+  }
+  return {
+    sites: list.length || profiles().length,
+    live,
+    pageviews,
+    visitors,
+    sessions,
+    vitalsPassing,
+    vitalsTotal,
+  }
+})
+
 const rankedReferrers = derived(() => {
   const list = summary().referrers
+  const siteUrl = profile()?.url
   const max = Math.max(1, list[0]?.visitors ?? list[0]?.pageviews ?? 1)
   const total = list.reduce((acc, r) => acc + (r.visitors || r.pageviews), 0) || 1
   return list.map((r) => {
     const metric = r.visitors || r.pageviews
+    const domain = extractReferrerDomain(r.source)
     return {
       ...r,
       metric,
+      domain,
+      faviconUrl: domain ? referrerFaviconUrl(siteUrl, r.source) : '',
+      brandColor: referrerBrandColor(r.source),
+      initial: referrerInitial(r.source),
       sharePct: Math.round((metric / total) * 1000) / 10,
       pct: Math.max(6, Math.round((metric / max) * 100)),
     }
@@ -835,9 +934,12 @@ const overviewRingBorderColor = derived(() => {
   return '#7C9FC4'
 })
 
-const overviewHeroHeadline = derived(() =>
-  `${formatCountWithUnit(summary().pageviews, 'pageview')} in the last ${range()}`,
-)
+const overviewHeroHeadline = derived(() => {
+  const cw = customWindow()
+  if (cw)
+    return `${formatCountWithUnit(summary().pageviews, 'pageview')} (${cw.label})`
+  return `${formatCountWithUnit(summary().pageviews, 'pageview')} in the last ${range()}`
+})
 
 const overviewVitalsSubtitle = derived(() => {
   const n = summary().vitals.length
@@ -856,6 +958,7 @@ const cmdHintStyle = derived(() =>
 
 function sectionHeading(): string {
   const s = activeSection()
+  if (s === 'portfolio') return 'All Sites Portfolio'
   if (s === 'overview') return 'Overview'
   if (s === 'realtime') return 'Realtime'
   if (s === 'pages') return 'Pages & Events'
@@ -1065,6 +1168,116 @@ function handleChartMetricChange(ev: unknown): void {
     chartMetricMode.set(val)
 }
 
+function handleChartStyleChange(ev: unknown): void {
+  const val = readEventText(ev)
+  if (val === 'area' || val === 'bars')
+    chartStyle.set(val)
+}
+
+function handlePortfolioSortChange(ev: unknown): void {
+  const val = readEventText(ev)
+  if (val === 'pageviews' || val === 'live' || val === 'visitors' || val === 'name')
+    portfolioSort.set(val)
+}
+
+function toggleCustomPicker(): void {
+  customPickerError.set('')
+  const cw = customWindow()
+  if (cw) {
+    customFromInput.set(cw.from)
+    customToInput.set(cw.to)
+  }
+  customPickerOpen.set(!customPickerOpen())
+}
+
+function applyCustomPreset(preset: '14d' | '60d' | 'month'): void {
+  const win = buildCustomWindowPreset(preset)
+  customFromInput.set(win.from)
+  customToInput.set(win.to)
+  customPickerError.set('')
+  customWindow.set(win)
+  customPickerOpen.set(false)
+  hoveredBucketIndex.set(-1)
+  pinnedBucketIndex.set(-1)
+  if (activeSection() === 'portfolio')
+    void refreshPortfolio()
+  else
+    void refresh()
+}
+
+function applyCustomDates(): void {
+  const parsed = parseCustomDateWindow(customFromInput(), customToInput())
+  if (!parsed) {
+    customPickerError.set('Use YYYY-MM-DD dates with From earlier than To.')
+    return
+  }
+  customPickerError.set('')
+  customWindow.set(parsed)
+  customPickerOpen.set(false)
+  hoveredBucketIndex.set(-1)
+  pinnedBucketIndex.set(-1)
+  if (activeSection() === 'portfolio')
+    void refreshPortfolio()
+  else
+    void refresh()
+}
+
+function clearCustomWindow(): void {
+  customPickerError.set('')
+  customWindow.set(null)
+  customPickerOpen.set(false)
+  hoveredBucketIndex.set(-1)
+  pinnedBucketIndex.set(-1)
+  if (activeSection() === 'portfolio')
+    void refreshPortfolio()
+  else
+    void refresh()
+}
+
+async function refreshPortfolio(): Promise<void> {
+  const list = profiles()
+  if (list.length === 0) {
+    portfolioRows.set([])
+    return
+  }
+  portfolioLoading.set(true)
+  try {
+    const rows = await fetchPortfolioSummaries(list, range(), globalThis.fetch, customWindow(), 3)
+    portfolioRows.set(rows)
+  }
+  finally {
+    portfolioLoading.set(false)
+  }
+}
+
+function openPortfolioSite(id: string): void {
+  activeSection.set('overview')
+  if (profile()?.id === id) {
+    syncNativeMenus()
+    return
+  }
+  chooseProfile(id)
+}
+
+async function copyPortfolioMarkdownAction(): Promise<void> {
+  const rows = sortedPortfolioRows()
+  if (rows.length === 0)
+    return
+  const md = buildPortfolioMarkdownReport(rows, activeRangeLabel())
+  if (await copyToClipboard(md)) {
+    noticeBanner.set(`Copied portfolio Markdown report (${activeRangeLabel()}).`)
+    noticeReset.start()
+  }
+}
+
+function openSection(next: Section): void {
+  switcherOpen.set(false)
+  activeSection.set(next)
+  syncNativeMenus()
+  if (next === 'portfolio' && (portfolioRows().length === 0 || portfolioRows().length !== profiles().length))
+    void refreshPortfolio()
+}
+
 function handlePageSortChange(ev: unknown): void {
   const val = readEventText(ev)
   if (val === 'pageviews' || val === 'visitors' || val === 'engagement')
@@ -1272,6 +1485,7 @@ function syncNativeMenus(): void {
     {
       label: 'Go',
       items: [
+        ...(list.length > 1 ? [{ id: 'nav-portfolio', label: 'All Sites Portfolio', shortcut: 'cmd+0', icon: 'square.grid.2x2.fill', checked: activeSection() === 'portfolio' }] : []),
         { id: 'nav-overview', label: 'Overview', shortcut: 'cmd+1', icon: 'chart.xyaxis.line', checked: activeSection() === 'overview' },
         { id: 'nav-realtime', label: 'Realtime', shortcut: 'cmd+2', icon: 'waveform.path.ecg', checked: activeSection() === 'realtime' },
         { id: 'nav-pages', label: 'Pages & Events', shortcut: 'cmd+3', icon: 'doc.richtext.fill', checked: activeSection() === 'pages' },
@@ -1372,6 +1586,74 @@ function recordLiveSample(visitors: number): void {
   liveHistory.set(next)
 }
 
+function syncWidgetSnapshot(): void {
+  const p = profile()
+  if (!p)
+    return
+  const s = summary()
+  const delta = formatDelta(s.pageviews, s.previous?.pageviews)
+  saveWidgetSnapshot({
+    siteId: p.siteId,
+    siteName: p.name,
+    siteColor: siteIdentityColor(p.id || p.name),
+    range: activeRangeLabel(),
+    liveVisitors: s.realtimeVisitors,
+    pageviews: s.pageviews,
+    visitors: s.visitors,
+    pvDeltaLabel: delta.neutral ? '' : delta.label,
+    topPage: s.topPages[0]?.path || '',
+    topReferrer: s.referrers[0]?.source || '',
+    sparkline: s.timeseries.slice(-24).map(pt => pt.pageviews),
+    updatedAt: new Date().toISOString(),
+  })
+}
+
+function evaluateTrafficAlerts(currentSite: AnalyticsProfile, liveVisitors: number): void {
+  const cfg = alertSettings()
+  const prev = lastLiveBySite.get(currentSite.id)
+  lastLiveBySite.set(currentSite.id, liveVisitors)
+  if (!cfg.enabled) {
+    zeroStreakBySite.set(currentSite.id, 0)
+    return
+  }
+  const now = Date.now()
+  const spikeKey = `${currentSite.id}:spike`
+  if (liveVisitors >= cfg.spikeThreshold) {
+    zeroStreakBySite.set(currentSite.id, 0)
+    const lastFired = alertCooldowns.get(spikeKey) ?? 0
+    if (now - lastFired >= ALERT_COOLDOWN_MS) {
+      alertCooldowns.set(spikeKey, now)
+      void sendNativeNotification({
+        id: `ahq-spike-${currentSite.id}-${now}`,
+        title: `Traffic spike on ${currentSite.name}`,
+        subtitle: `${formatCount(liveVisitors)} live visitors right now`,
+        body: `Crossed your ${cfg.spikeThreshold} live visitor alert threshold.`,
+      })
+    }
+    return
+  }
+  if (cfg.quietAlert) {
+    if (liveVisitors === 0) {
+      const streak = (zeroStreakBySite.get(currentSite.id) ?? 0) + 1
+      zeroStreakBySite.set(currentSite.id, streak)
+      const quietKey = `${currentSite.id}:quiet`
+      const lastQuiet = alertCooldowns.get(quietKey) ?? 0
+      if (prev != null && prev > 0 && streak >= 2 && now - lastQuiet >= ALERT_COOLDOWN_MS) {
+        alertCooldowns.set(quietKey, now)
+        void sendNativeNotification({
+          id: `ahq-quiet-${currentSite.id}-${now}`,
+          title: `${currentSite.name} went quiet`,
+          subtitle: '0 active visitors detected',
+          body: 'Live visitor count dropped to zero across consecutive checks.',
+        })
+      }
+    }
+    else {
+      zeroStreakBySite.set(currentSite.id, 0)
+    }
+  }
+}
+
 function applyLiveTick(live: AnalyticsLiveSnapshot): void {
   liveConnected.set(true)
   recordLiveSample(live.activeVisitors)
@@ -1382,6 +1664,10 @@ function applyLiveTick(live: AnalyticsLiveSnapshot): void {
     live,
   })
   syncMenuBar()
+  syncWidgetSnapshot()
+  const p = profile()
+  if (p)
+    evaluateTrafficAlerts(p, live.activeVisitors)
 }
 
 function restartLiveStream(): void {
@@ -1424,7 +1710,8 @@ async function refresh(fromSwitch = false): Promise<void> {
     return
   }
   const activeRange = range()
-  if (fromSwitch || (summary().pageviews === 0 && summary().timeseries.length === 0)) {
+  const cw = customWindow()
+  if (!cw && (fromSwitch || (summary().pageviews === 0 && summary().timeseries.length === 0))) {
     const cached = loadCachedSnapshot(current.id, activeRange)
     if (cached) {
       summary.set(cached.summary)
@@ -1442,7 +1729,7 @@ async function refresh(fromSwitch = false): Promise<void> {
   loading.set(true)
   errorText.set('')
   try {
-    const data = await fetchAnalyticsDashboard(current, activeRange)
+    const data = await fetchAnalyticsDashboard(current, activeRange, globalThis.fetch, cw)
     if (seq !== refreshSeq)
       return
     summary.set(data.summary)
@@ -1452,6 +1739,8 @@ async function refresh(fromSwitch = false): Promise<void> {
     lastRefreshAtMs = Date.now()
     isCached.set(false)
     syncMenuBar()
+    syncWidgetSnapshot()
+    evaluateTrafficAlerts(current, data.summary.realtimeVisitors)
   }
   catch (err) {
     if (seq !== refreshSeq)
@@ -1467,14 +1756,21 @@ async function refresh(fromSwitch = false): Promise<void> {
 }
 
 function switchRange(next: AnalyticsRange): void {
-  if (range() === next)
+  const hadCustom = customWindow() !== null
+  if (range() === next && !hadCustom)
     return
+  customWindow.set(null)
+  customPickerOpen.set(false)
+  customPickerError.set('')
   hoveredBucketIndex.set(-1)
   pinnedBucketIndex.set(-1)
   range.set(next)
   setStoredRange(next)
   syncNativeMenus()
-  void refresh()
+  if (activeSection() === 'portfolio')
+    void refreshPortfolio()
+  else
+    void refresh()
 }
 
 const connectPoll = useInterval(async () => {
@@ -1702,6 +1998,9 @@ onMount(() => {
       if (qrModalOpen()) {
         qrModalOpen.set(false)
       }
+      else if (customPickerOpen()) {
+        customPickerOpen.set(false)
+      }
       else if (switcherOpen()) {
         switcherOpen.set(false)
         projectSearch.set('')
@@ -1722,7 +2021,12 @@ onMount(() => {
     }
     else if (id === 'settings') openSettings(hasPendingUpdate() ? 'general' : 'workspaces')
     else if (id === 'find') focusActiveSearch()
-    else if (id === 'refresh') void refresh()
+    else if (id === 'refresh') {
+      if (activeSection() === 'portfolio')
+        void refreshPortfolio()
+      else
+        void refresh()
+    }
     else if (id === 'switcher') toggleSwitcher()
     else if (id === 'site-prev') cycleProfile(-1)
     else if (id === 'site-next') cycleProfile(1)
@@ -1732,11 +2036,12 @@ onMount(() => {
     else if (id === 'export-csv') void exportCsvAction()
     else if (id === 'export-json') void exportJsonAction()
     else if (id === 'open-web') openExternalUrl(profileDashboardUrl())
-    else if (id === 'nav-overview') { switcherOpen.set(false); activeSection.set('overview'); syncNativeMenus() }
-    else if (id === 'nav-realtime') { switcherOpen.set(false); activeSection.set('realtime'); syncNativeMenus() }
-    else if (id === 'nav-pages') { switcherOpen.set(false); activeSection.set('pages'); syncNativeMenus() }
-    else if (id === 'nav-audience') { switcherOpen.set(false); activeSection.set('audience'); syncNativeMenus() }
-    else if (id === 'nav-vitals') { switcherOpen.set(false); activeSection.set('vitals'); syncNativeMenus() }
+    else if (id === 'nav-portfolio') openSection('portfolio')
+    else if (id === 'nav-overview') openSection('overview')
+    else if (id === 'nav-realtime') openSection('realtime')
+    else if (id === 'nav-pages') openSection('pages')
+    else if (id === 'nav-audience') openSection('audience')
+    else if (id === 'nav-vitals') openSection('vitals')
     else if (id.startsWith('site:')) chooseProfile(id.slice(5))
     else if (id === 'range:24h' || id === 'range:7d' || id === 'range:30d' || id === 'range:90d') switchRange(id.slice(6) as AnalyticsRange)
   })
@@ -1757,6 +2062,9 @@ onMount(() => {
     if (msg.type === 'hq:menubar' && typeof msg.enabled === 'boolean') {
       menuBarEnabled.set(msg.enabled)
       syncMenuBar()
+    }
+    if (msg.type === 'hq:alerts') {
+      alertSettings.set(getAlertSettings())
     }
     if (msg.type === 'hq:focus') {
       focusNativeMainWindow()
@@ -1861,12 +2169,30 @@ onMount(() => {
         </View>
       </View>
 
+      <!-- All Sites Portfolio Navigation Item (Multi-Site) -->
+      <Pressable
+        :if="profiles().length > 1"
+        testID="nav-portfolio"
+        class="flex-row gap-[10px] items-center mb-[3px] px-[10px] h-[36px] rounded-[10px]"
+        :style="activeSection() === 'portfolio' ? 'background-color: #ffffff2e' : 'background-color: transparent'"
+        @click="openSection('portfolio')"
+      >
+        <View class="items-center justify-center h-[26px] w-[26px] bg-gradient-to-br from-[#38bdf8] to-[#0284c7] rounded-[8px] shadow-sm">
+          <Icon symbol="square.grid.2x2.fill" class="h-[13px] w-[13px]" style="color: #ffffff" />
+        </View>
+        <Text class="flex-1 font-semibold text-[13px]" style="color: #ffffff" :text="'All Sites'" />
+        <View class="items-center justify-center px-[6px] h-[18px] min-w-[18px] rounded-full" style="background-color: #ffffff24">
+          <Text class="font-bold text-[10px] text-center" style="color: #ffffff" :text="String(profiles().length)" />
+        </View>
+        <Text :if="cmdPressed()" class="font-semibold text-[10px]" :style="cmdHintStyle()" :text="'⌘0'" />
+      </Pressable>
+
       <!-- Overview Navigation Item -->
       <Pressable
         testID="nav-overview"
         class="flex-row gap-[10px] items-center px-[10px] h-[38px] rounded-[10px]"
         :style="activeSection() === 'overview' ? 'background-color: #ffffff2e' : 'background-color: transparent'"
-        @click="switcherOpen.set(false); activeSection.set('overview')"
+        @click="openSection('overview')"
       >
         <View class="items-center justify-center h-[26px] w-[26px] bg-gradient-to-br from-[#60a5fa] to-[#2563eb] rounded-[8px] shadow-sm">
           <Icon symbol="chart.xyaxis.line" class="h-[13px] w-[13px]" style="color: #ffffff" />
@@ -1993,7 +2319,7 @@ onMount(() => {
       </View>
 
       <View class="flex-row gap-[8px] items-center">
-        <!-- Native macOS Segmented Control for Range Selection -->
+        <!-- Native macOS Segmented Control for Range Selection + Custom Date Range -->
         <View :if="profile()" testID="range-switcher-overview" appearance="dark">
           <NativeSegmentedControl
             :items="RANGE_ITEMS"
@@ -2002,6 +2328,17 @@ onMount(() => {
             @change="handleRangeSegmentChange($event)"
           />
         </View>
+        <Pressable
+          :if="profile()"
+          testID="custom-range-toggle-overview"
+          class="flex-row gap-[5px] items-center justify-center px-[10px] h-[26px] border rounded-[7px]"
+          :style="customWindow() || customPickerOpen() ? 'background-color: #ffffff; border-color: #ffffff' : 'background-color: #ffffff18; border-color: #ffffff26'"
+          tooltip="Choose a custom date range or preset (14d, 60d, This Month)"
+          @click="toggleCustomPicker()"
+        >
+          <Icon symbol="calendar" class="h-[11px] w-[11px]" :style="customWindow() || customPickerOpen() ? 'color: #1B3255' : 'color: #ffffff'" />
+          <Text class="font-medium text-[11px]" :style="customWindow() || customPickerOpen() ? 'color: #1B3255' : 'color: #ffffff'" :text="customWindow() ? customWindow()!.label : 'Custom'" />
+        </Pressable>
         <Pressable :if="profile()" class="flex-row gap-[5px] items-center justify-center px-[11px] h-[26px] border rounded-[7px]" style="background-color: #ffffff18; border-color: #ffffff26" tooltip="Refresh telemetry (Cmd+R)" @click="refresh()">
           <Icon symbol="arrow.clockwise" class="h-[11px] w-[11px]" style="color: #ffffff" />
           <Text class="font-medium text-[12px] text-center" style="color: #ffffff" :text="loading() ? 'Syncing' : 'Refresh'" />
@@ -2033,6 +2370,40 @@ onMount(() => {
         <View :if="noticeBanner()" class="flex-row gap-[8px] items-center px-[14px] py-[10px] border rounded-[12px]" style="background-color: #ffffff1c; border-color: #ffffff30">
           <Icon symbol="checkmark.circle.fill" class="h-[13px] w-[13px]" style="color: #5eead4" />
           <Text class="font-medium text-[12px]" style="color: #ffffff" :text="noticeBanner()" />
+        </View>
+
+        <!-- Custom Date Range Bar (Overview) -->
+        <View :if="profile() && customPickerOpen()" testID="custom-range-panel-overview" class="flex-col gap-[10px] p-[14px] border rounded-[14px]" style="background-color: #0b1324cc; border-color: #ffffff30">
+          <View class="flex-row items-center justify-between">
+            <View class="flex-row gap-[6px] items-center">
+              <Icon symbol="calendar" class="h-[12px] w-[12px]" style="color: #7dd3fc" />
+              <Text class="font-semibold text-[12px]" style="color: #ffffff" :text="'Custom Date Window'" />
+            </View>
+            <View class="flex-row gap-[6px] items-center">
+              <Pressable class="px-[9px] py-[3px] rounded-full" style="background-color: #ffffff1c" @click="applyCustomPreset('14d')">
+                <Text class="font-semibold text-[11px]" style="color: #ffffff" :text="'Last 14d'" />
+              </Pressable>
+              <Pressable class="px-[9px] py-[3px] rounded-full" style="background-color: #ffffff1c" @click="applyCustomPreset('60d')">
+                <Text class="font-semibold text-[11px]" style="color: #ffffff" :text="'Last 60d'" />
+              </Pressable>
+              <Pressable class="px-[9px] py-[3px] rounded-full" style="background-color: #ffffff1c" @click="applyCustomPreset('month')">
+                <Text class="font-semibold text-[11px]" style="color: #ffffff" :text="'This Month'" />
+              </Pressable>
+            </View>
+          </View>
+          <View class="flex-row gap-[10px] items-center">
+            <Text class="text-[11px]" style="color: #ffffffb8" :text="'From'" />
+            <TextInput class="px-[8px] h-[28px] w-[124px] text-[12px] rounded-[7px]" style="background-color: windowBackground" placeholder="YYYY-MM-DD" :value="customFromInput()" @input="customFromInput.set(readEventText($event))" />
+            <Text class="text-[11px]" style="color: #ffffffb8" :text="'To'" />
+            <TextInput class="px-[8px] h-[28px] w-[124px] text-[12px] rounded-[7px]" style="background-color: windowBackground" placeholder="YYYY-MM-DD" :value="customToInput()" @input="customToInput.set(readEventText($event))" />
+            <Pressable class="items-center justify-center px-[12px] h-[28px] rounded-[7px]" style="background-color: #ffffff" @click="applyCustomDates()">
+              <Text class="font-bold text-[11px]" style="color: #1B3255" :text="'Apply'" />
+            </Pressable>
+            <Pressable :if="customWindow()" class="items-center justify-center px-[10px] h-[28px] rounded-[7px]" style="background-color: #ffffff1c" @click="clearCustomWindow()">
+              <Text class="font-medium text-[11px]" style="color: #ffffff" :text="'Reset'" />
+            </Pressable>
+            <Text :if="customPickerError()" class="flex-1 text-[11px]" style="color: #fca5a5" :text="customPickerError()" />
+          </View>
         </View>
 
         <!-- Unconnected Hero Stage -->
@@ -2238,7 +2609,7 @@ onMount(() => {
           <View class="flex-col gap-[10px] p-[18px] border rounded-[18px]" style="background-color: #ffffff12; border-color: #ffffff22">
             <View class="flex-row items-center justify-between">
               <View class="flex-row gap-[10px] items-center">
-                <Text class="font-semibold text-[13px]" style="color: #ffffff" :text="'Traffic Trend (' + range() + ')'" />
+                <Text class="font-semibold text-[13px]" style="color: #ffffff" :text="'Traffic Trend (' + activeRangeLabel() + ')'" />
                 <View :if="hoveredChartPoint()" testID="chart-hover-readout" class="flex-row gap-[8px] items-center px-[10px] h-[22px] border rounded-full" style="background-color: #0b1324b8; border-color: #7dd3fc55">
                   <Icon :if="pinnedBucketIndex() >= 0 && hoveredBucketIndex() < 0" symbol="pin.fill" class="h-[9px] w-[9px]" style="color: #fbbf24" />
                   <Text class="font-semibold text-[11px]" style="color: #ffffff" :text="hoveredChartPoint()!.fullLabel" />
@@ -2263,6 +2634,13 @@ onMount(() => {
                   <View class="h-[6px] w-[6px] rounded-full" :style="comparePrevious() ? 'background-color: #c4b5fd' : 'background-color: #ffffff66'" />
                   <Text class="font-semibold text-[10px]" style="color: #ffffff" :text="'Compare'" />
                 </Pressable>
+                <NativeSegmentedControl
+                  :items="CHART_STYLE_ITEMS"
+                  :value="chartStyle()"
+                  controlSize="mini"
+                  accessibilityLabel="Chart style"
+                  @change="handleChartStyleChange($event)"
+                />
                 <NativeSegmentedControl
                   :items="CHART_METRIC_ITEMS"
                   :value="chartMetricMode()"
@@ -2335,9 +2713,9 @@ onMount(() => {
                   dominant-baseline="middle"
                 >{{ tick.label }}</text>
 
-                <!-- Previous Period Comparison Dashed Curve -->
+                <!-- Previous Period Comparison Dashed Curve (Area Mode) -->
                 <path
-                  :if="comparePrevious() && chartModel().hasPreviousSeries && chartMetricMode() !== 'visitors'"
+                  :if="chartStyle() === 'area' && comparePrevious() && chartModel().hasPreviousSeries && chartMetricMode() !== 'visitors'"
                   :d="chartModel().previousLine"
                   fill="none"
                   stroke="#c4b5fd"
@@ -2348,15 +2726,53 @@ onMount(() => {
                   stroke-linejoin="round"
                 />
 
-                <!-- Smooth Area & Curves -->
-                <path :if="chartMetricMode() !== 'visitors'" :d="chartModel().areaPath" fill="#7dd3fc" fill-opacity="0.18" />
-                <path :if="chartMetricMode() === 'visitors'" :d="chartModel().visitorsAreaPath" fill="#5eead4" fill-opacity="0.18" />
-                <path :if="chartMetricMode() !== 'visitors'" :d="chartModel().viewsLine" fill="none" stroke="#7dd3fc" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
-                <path :if="chartMetricMode() !== 'pageviews'" :d="chartModel().visitorsLine" fill="none" stroke="#5eead4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                <!-- Smooth Area & Curves (Area Mode) -->
+                <path :if="chartStyle() === 'area' && chartMetricMode() !== 'visitors'" :d="chartModel().areaPath" fill="#7dd3fc" fill-opacity="0.18" />
+                <path :if="chartStyle() === 'area' && chartMetricMode() === 'visitors'" :d="chartModel().visitorsAreaPath" fill="#5eead4" fill-opacity="0.18" />
+                <path :if="chartStyle() === 'area' && chartMetricMode() !== 'visitors'" :d="chartModel().viewsLine" fill="none" stroke="#7dd3fc" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                <path :if="chartStyle() === 'area' && chartMetricMode() !== 'pageviews'" :d="chartModel().visitorsLine" fill="none" stroke="#5eead4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
 
-                <!-- Subtle Non-Zero Data Markers on Sparse Ranges -->
+                <!-- Crisp Vertical Bars (Bars Mode) -->
+                <rect
+                  :for="pt in (chartStyle() === 'bars' && comparePrevious() && chartModel().hasPreviousSeries && chartMetricMode() !== 'visitors' ? chartModel().points : [])"
+                  :key="'pbar-' + pt.index"
+                  :if="pt.prevBarH > 0"
+                  :x="pt.barX"
+                  :y="chartModel().plotBottom - pt.prevBarH"
+                  :width="pt.barW"
+                  :height="pt.prevBarH"
+                  rx="2.5"
+                  fill="#c4b5fd"
+                  fill-opacity="0.24"
+                />
+                <rect
+                  :for="pt in (chartStyle() === 'bars' && chartMetricMode() !== 'visitors' ? chartModel().points : [])"
+                  :key="'vbar-' + pt.index"
+                  :if="pt.viewsBarH > 0"
+                  :x="pt.barX"
+                  :y="chartModel().plotBottom - pt.viewsBarH"
+                  :width="pt.barW"
+                  :height="pt.viewsBarH"
+                  rx="2.5"
+                  fill="#7dd3fc"
+                  :fill-opacity="activeChartBucketIndex() === pt.index ? 0.96 : 0.72"
+                />
+                <rect
+                  :for="pt in (chartStyle() === 'bars' && chartMetricMode() !== 'pageviews' ? chartModel().points : [])"
+                  :key="'visbar-' + pt.index"
+                  :if="pt.visitorsBarH > 0"
+                  :x="chartMetricMode() === 'both' ? (pt.barX + Math.round(pt.barW * 0.16 * 10) / 10) : pt.barX"
+                  :y="chartModel().plotBottom - pt.visitorsBarH"
+                  :width="chartMetricMode() === 'both' ? Math.max(2, Math.round(pt.barW * 0.68 * 10) / 10) : pt.barW"
+                  :height="pt.visitorsBarH"
+                  rx="2"
+                  fill="#5eead4"
+                  :fill-opacity="activeChartBucketIndex() === pt.index ? 0.98 : 0.82"
+                />
+
+                <!-- Subtle Non-Zero Data Markers on Sparse Ranges (Area Mode) -->
                 <circle
-                  :for="pt in chartSparseDots()"
+                  :for="pt in (chartStyle() === 'area' ? chartSparseDots() : [])"
                   :key="'dot-' + pt.index"
                   :cx="pt.x"
                   :cy="chartMetricMode() === 'visitors' ? pt.yVisitors : pt.yViews"
@@ -2559,6 +2975,17 @@ onMount(() => {
                 @contextmenu="openSourceContextMenu(item.source)"
               >
                 <View class="flex-row gap-[8px] items-center justify-between">
+                  <View
+                    :if="item.domain"
+                    class="overflow-hidden relative items-center justify-center shrink-0 h-[18px] w-[18px] rounded-[5px]"
+                    :style="'background-color: ' + item.brandColor"
+                  >
+                    <Text class="font-bold text-[10px] text-center" style="color: #ffffff" :text="item.initial" />
+                    <Image :if="item.faviconUrl" :src="item.faviconUrl" class="h-[18px] w-[18px] rounded-[5px]" style="position: absolute; top: 0; left: 0" />
+                  </View>
+                  <View :if="!item.domain" class="items-center justify-center shrink-0 h-[18px] w-[18px] rounded-[5px]" style="background-color: #ffffff24">
+                    <Icon symbol="safari" class="h-[10px] w-[10px]" style="color: #ffffffd8" />
+                  </View>
                   <Text class="flex-1 font-medium text-[12px]" style="color: #ffffff" :numberOfLines="1" :text="item.source" />
                   <Text class="text-[10px]" style="color: #ffffff88" :text="item.sharePct + '%'" />
                   <Text class="font-semibold text-[12px]" style="color: #ffffffcc" :text="formatCount(item.metric)" />
@@ -2597,7 +3024,7 @@ onMount(() => {
       <View class="flex-row gap-[8px] items-center">
         <ActivityIndicator :if="loading()" class="h-[14px] w-[14px]" />
         <Text :if="fetchedAt()" class="text-[11px]" style="color: secondaryLabel" :text="(isCached() ? 'Cached · ' : 'Synced ') + fetchedAt()" />
-        <!-- Native AppKit NSSegmentedControl -->
+        <!-- Native AppKit NSSegmentedControl + Custom Date Range -->
         <NativeSegmentedControl
           :if="profile()"
           testID="range-switcher-sheet"
@@ -2607,7 +3034,16 @@ onMount(() => {
           accessibilityLabel="Time range"
           @change="handleRangeSegmentChange($event)"
         />
-        <Button :if="profile()" symbol="arrow.clockwise" :title="loading() ? 'Syncing' : 'Refresh'" controlSize="small" tooltip="Refresh telemetry (Cmd+R)" @click="refresh()" />
+        <Button
+          :if="profile()"
+          symbol="calendar"
+          :title="customWindow() ? customWindow()!.label : 'Custom'"
+          :variant="customWindow() || customPickerOpen() ? 'primary' : 'default'"
+          controlSize="small"
+          tooltip="Choose a custom date range or preset"
+          @click="toggleCustomPicker()"
+        />
+        <Button :if="profile()" symbol="arrow.clockwise" :title="(loading() || portfolioLoading()) ? 'Syncing' : 'Refresh'" controlSize="small" tooltip="Refresh telemetry (Cmd+R)" @click="activeSection() === 'portfolio' ? refreshPortfolio() : refresh()" />
         <Button :if="profile()" symbol="square.and.arrow.up" title="CSV" controlSize="small" tooltip="Export CSV report (Cmd+E)" @click="exportCsvAction()" />
         <Button symbol="safari" title="Web" controlSize="small" tooltip="Open web dashboard (Cmd+Shift+O)" @click="openExternalUrl(profileDashboardUrl())" />
       </View>
@@ -2624,6 +3060,147 @@ onMount(() => {
         <View :if="noticeBanner()" class="flex-row gap-[8px] items-center px-[14px] py-[9px] border rounded-[10px]" :style="'background-color: ' + activeTheme().accentSoft + '; border-color: separator'">
           <Icon symbol="checkmark.circle.fill" class="h-[13px] w-[13px]" :style="'color: ' + activeTheme().accent" />
           <Text class="font-medium text-[12px]" style="color: label" :text="noticeBanner()" />
+        </View>
+
+        <!-- Custom Date Range Bar (Sheet) -->
+        <View :if="profile() && customPickerOpen()" testID="custom-range-panel-sheet" class="flex-col gap-[10px] p-[14px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+          <View class="flex-row items-center justify-between">
+            <View class="flex-row gap-[6px] items-center">
+              <Icon symbol="calendar" class="h-[12px] w-[12px]" style="color: #2563eb" />
+              <Text class="font-semibold text-[12px]" style="color: label" :text="'Custom Date Window'" />
+            </View>
+            <View class="flex-row gap-[6px] items-center">
+              <Button title="Last 14d" controlSize="mini" @click="applyCustomPreset('14d')" />
+              <Button title="Last 60d" controlSize="mini" @click="applyCustomPreset('60d')" />
+              <Button title="This Month" controlSize="mini" @click="applyCustomPreset('month')" />
+            </View>
+          </View>
+          <View class="flex-row gap-[10px] items-center">
+            <Text class="text-[11px]" style="color: secondaryLabel" :text="'From'" />
+            <TextInput class="px-[8px] h-[26px] w-[120px] text-[12px] border rounded-[6px]" style="border-color: separator" placeholder="YYYY-MM-DD" :value="customFromInput()" @input="customFromInput.set(readEventText($event))" />
+            <Text class="text-[11px]" style="color: secondaryLabel" :text="'To'" />
+            <TextInput class="px-[8px] h-[26px] w-[120px] text-[12px] border rounded-[6px]" style="border-color: separator" placeholder="YYYY-MM-DD" :value="customToInput()" @input="customToInput.set(readEventText($event))" />
+            <Button variant="primary" title="Apply" controlSize="small" @click="applyCustomDates()" />
+            <Button :if="customWindow()" title="Reset" controlSize="small" @click="clearCustomWindow()" />
+            <Text :if="customPickerError()" class="flex-1 text-[11px]" style="color: #dc2626" :text="customPickerError()" />
+          </View>
+        </View>
+
+        <!-- SECTION 0: MULTI-SITE PORTFOLIO OVERVIEW -->
+        <View :if="activeSection() === 'portfolio'" testID="portfolio-section" class="flex-col gap-[16px]">
+          <!-- Combined Portfolio KPI Strip -->
+          <View class="flex-row gap-[12px]">
+            <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+              <View class="flex-row items-center justify-between">
+                <Text class="font-medium text-[11px]" style="color: secondaryLabel" :text="'Live Across All Sites'" />
+                <Icon symbol="waveform.path.ecg" class="h-[12px] w-[12px]" style="color: #0d9488" />
+              </View>
+              <Text class="font-bold text-[22px]" style="color: #0d9488" :text="formatCount(portfolioTotals().live)" />
+              <Text class="text-[11px]" style="color: secondaryLabel" :text="formatCountWithUnit(portfolioTotals().sites, 'connected site')" />
+            </View>
+
+            <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+              <View class="flex-row items-center justify-between">
+                <Text class="font-medium text-[11px]" style="color: secondaryLabel" :text="'Total Pageviews'" />
+                <Icon symbol="chart.xyaxis.line" class="h-[12px] w-[12px]" style="color: #2563eb" />
+              </View>
+              <Text class="font-bold text-[22px]" style="color: label" :text="formatCount(portfolioTotals().pageviews)" />
+              <Text class="text-[11px]" style="color: secondaryLabel" :text="'Window: ' + activeRangeLabel()" />
+            </View>
+
+            <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+              <View class="flex-row items-center justify-between">
+                <Text class="font-medium text-[11px]" style="color: secondaryLabel" :text="'Total Visitors'" />
+                <Icon symbol="person.2.fill" class="h-[12px] w-[12px]" style="color: #4f46e5" />
+              </View>
+              <Text class="font-bold text-[22px]" style="color: label" :text="formatCount(portfolioTotals().visitors)" />
+              <Text class="text-[11px]" style="color: secondaryLabel" :text="formatCountWithUnit(portfolioTotals().sessions, 'session')" />
+            </View>
+
+            <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+              <View class="flex-row items-center justify-between">
+                <Text class="font-medium text-[11px]" style="color: secondaryLabel" :text="'Core Web Vitals'" />
+                <Icon symbol="gauge.with.dots.needle.67percent" class="h-[12px] w-[12px]" style="color: #059669" />
+              </View>
+              <Text class="font-bold text-[22px]" style="color: label" :text="portfolioTotals().vitalsTotal > 0 ? (portfolioTotals().vitalsPassing + '/' + portfolioTotals().vitalsTotal) : '0'" />
+              <Text class="text-[11px]" style="color: secondaryLabel" :text="portfolioTotals().vitalsTotal > 0 ? 'Vitals passing p75' : 'Awaiting samples'" />
+            </View>
+          </View>
+
+          <!-- Portfolio Controls & Comparison Rows -->
+          <View class="flex-col gap-[12px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <View class="flex-row items-center justify-between">
+              <View class="flex-row gap-[8px] items-center">
+                <Text class="font-semibold text-[13px]" style="color: label" :text="'Connected Sites (' + profiles().length + ')'" />
+                <ActivityIndicator :if="portfolioLoading()" class="h-[13px] w-[13px]" />
+              </View>
+              <View class="flex-row gap-[8px] items-center">
+                <NativeSegmentedControl
+                  :items="PORTFOLIO_SORT_ITEMS"
+                  :value="portfolioSort()"
+                  controlSize="small"
+                  accessibilityLabel="Sort portfolio sites"
+                  @change="handlePortfolioSortChange($event)"
+                />
+                <Button symbol="doc.on.clipboard" title="Copy Markdown" controlSize="small" @click="copyPortfolioMarkdownAction()" />
+                <Button variant="primary" symbol="arrow.clockwise" :title="portfolioLoading() ? 'Syncing...' : 'Refresh All'" controlSize="small" @click="refreshPortfolio()" />
+              </View>
+            </View>
+
+            <View class="flex-col gap-[8px]">
+              <Pressable
+                :for="row in sortedPortfolioRows()"
+                :key="row.profile.id"
+                class="flex-row gap-[14px] items-center justify-between p-[12px] border rounded-[10px]"
+                :style="profile()?.id === row.profile.id ? 'background-color: #0284c714; border-color: #0284c755' : 'background-color: windowBackground; border-color: separator'"
+                tooltip="Click to open this site in Overview"
+                @click="openPortfolioSite(row.profile.id)"
+              >
+                <View class="flex-1 flex-row gap-[10px] items-center min-w-0">
+                  <View class="shrink-0 h-[10px] w-[10px] rounded-full" :style="'background-color: ' + row.color" />
+                  <View class="flex-1 flex-col gap-[2px] min-w-0">
+                    <View class="flex-row gap-[6px] items-center">
+                      <Text class="font-bold text-[13px]" style="color: label" :numberOfLines="1" :text="row.profile.name" />
+                      <View :if="row.summary.realtimeVisitors > 0" class="flex-row gap-[4px] items-center px-[7px] py-[1px] rounded-full" style="background-color: #10b9811f">
+                        <View class="h-[5px] w-[5px] rounded-full" style="background-color: #10b981" />
+                        <Text class="font-semibold text-[10px]" style="color: #059669" :text="formatCount(row.summary.realtimeVisitors) + ' live'" />
+                      </View>
+                      <View :if="row.vitalsTotal > 0" class="px-[6px] py-[1px] rounded-full" :style="row.vitalsPassing === row.vitalsTotal ? 'background-color: #10b9811c' : 'background-color: #f59e0b1c'">
+                        <Text class="font-semibold text-[10px]" :style="row.vitalsPassing === row.vitalsTotal ? 'color: #059669' : 'color: #d97706'" :text="'CWV ' + row.vitalsPassing + '/' + row.vitalsTotal" />
+                      </View>
+                    </View>
+                    <Text class="text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="row.error ? row.error : (row.profile.localPath ? abbreviateLocalPath(row.profile.localPath) : row.profile.url.replace(/^https?:\/\//, ''))" />
+                  </View>
+                </View>
+
+                <View :if="row.sparkLine" class="shrink-0 h-[28px] w-[108px]">
+                  <svg viewBox="0 0 108 28" class="h-[28px] w-[108px]">
+                    <path :if="row.sparkArea" :d="row.sparkArea" :fill="row.color" fill-opacity="0.16" />
+                    <path :d="row.sparkLine" fill="none" :stroke="row.color" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </View>
+
+                <View class="flex-row gap-[14px] items-center shrink-0">
+                  <View class="flex-col items-end w-[72px]">
+                    <Text class="font-bold text-[14px]" style="color: label" :text="formatCount(row.summary.pageviews)" />
+                    <Text class="text-[10px]" style="color: secondaryLabel" :text="'pageviews'" />
+                  </View>
+                  <View class="flex-col items-end w-[64px]">
+                    <Text class="font-semibold text-[13px]" style="color: label" :text="formatCount(row.summary.visitors)" />
+                    <Text class="text-[10px]" style="color: secondaryLabel" :text="'visitors'" />
+                  </View>
+                  <View class="items-end w-[54px]">
+                    <View :if="!row.pvDelta.neutral" class="px-[7px] py-[2px] rounded-full" :style="row.pvDelta.positive ? 'background-color: #10b9811c' : 'background-color: #ef44441c'">
+                      <Text class="font-bold text-[10px]" :style="row.pvDelta.positive ? 'color: #059669' : 'color: #dc2626'" :text="row.pvDelta.label" />
+                    </View>
+                    <Text :if="row.pvDelta.neutral" class="text-[10px]" style="color: secondaryLabel" :text="Math.round(row.summary.bounceRate) + '% bnc'" />
+                  </View>
+                  <Icon symbol="chevron.right" class="h-[11px] w-[11px]" style="color: secondaryLabel" />
+                </View>
+              </Pressable>
+            </View>
+            <Text :if="sortedPortfolioRows().length === 0 && !portfolioLoading()" class="py-[12px] text-[12px]" style="color: secondaryLabel" :text="'Click Refresh All to load side-by-side metrics across your connected sites.'" />
+          </View>
         </View>
 
         <!-- Empty State when no site connected -->
@@ -3440,6 +4017,17 @@ onMount(() => {
             <View :if="acquisitionTab() === 'referrers'" class="flex-col gap-[7px]">
               <Pressable :for="ref in rankedReferrers().slice(0, 8)" :key="ref.source" class="flex-col gap-[3px] py-[2px]" tooltip="Right-click to copy or open referrer" @contextmenu="openSourceContextMenu(ref.source)">
                 <View class="flex-row gap-[8px] items-center justify-between">
+                  <View
+                    :if="ref.domain"
+                    class="overflow-hidden relative items-center justify-center shrink-0 h-[18px] w-[18px] rounded-[5px]"
+                    :style="'background-color: ' + ref.brandColor"
+                  >
+                    <Text class="font-bold text-[10px] text-center" style="color: #ffffff" :text="ref.initial" />
+                    <Image :if="ref.faviconUrl" :src="ref.faviconUrl" class="h-[18px] w-[18px] rounded-[5px]" style="position: absolute; top: 0; left: 0" />
+                  </View>
+                  <View :if="!ref.domain" class="items-center justify-center shrink-0 h-[18px] w-[18px] rounded-[5px]" style="background-color: separator">
+                    <Icon symbol="safari" class="h-[10px] w-[10px]" style="color: secondaryLabel" />
+                  </View>
                   <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="ref.source" />
                   <Text class="text-[11px]" style="color: secondaryLabel" :text="ref.sharePct + '%'" />
                   <Text class="w-[82px] font-semibold text-[12px] text-right" style="color: label" :text="formatCountWithUnit(ref.metric, 'visitor')" />
