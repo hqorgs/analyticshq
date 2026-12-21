@@ -4,6 +4,7 @@ import {
   activeProfile,
   deviceSymbol,
   emptyAnalyticsSummary,
+  extractReferrerDomain,
   fetchAnalyticsDashboard,
   formatCount,
   formatCountWithUnit,
@@ -13,6 +14,9 @@ import {
   hydrateSecureProfiles,
   loadCachedSnapshot,
   readEventText,
+  referrerBrandColor,
+  referrerFaviconUrl,
+  referrerInitial,
   regionForCountry,
   triggerHaptic,
 } from '../analytics-client'
@@ -153,8 +157,21 @@ const mapMarkers = derived(() => {
 
 const rankedReferrers = derived(() => {
   const list = summary().referrers
+  const siteUrl = profile()?.url
   const max = Math.max(1, list[0]?.visitors ?? list[0]?.pageviews ?? 1)
-  return list.slice(0, 8).map(r => ({ ...r, metric: r.visitors || r.pageviews, pct: Math.max(6, Math.round(((r.visitors || r.pageviews) / max) * 100)) }))
+  return list.slice(0, 8).map((r) => {
+    const metric = r.visitors || r.pageviews
+    const domain = extractReferrerDomain(r.source)
+    return {
+      ...r,
+      metric,
+      domain,
+      faviconUrl: domain ? referrerFaviconUrl(siteUrl, r.source) : '',
+      brandColor: referrerBrandColor(r.source),
+      initial: referrerInitial(r.source),
+      pct: Math.max(6, Math.round((metric / max) * 100)),
+    }
+  })
 })
 
 const rankedUtmSources = derived(() => {
@@ -493,8 +510,19 @@ onMount(() => {
         <View :if="acqTab() === 0" class="flex-col gap-2.5 pt-1">
           <Text :if="rankedReferrers().length === 0" class="text-neutral-500 text-xs dark:text-neutral-400" :text="'No referrers recorded yet.'" />
           <View :for="ref in rankedReferrers()" :key="ref.source" class="flex-col gap-1">
-            <View class="flex-row items-center justify-between">
-              <Text class="flex-1 pr-3 font-medium text-neutral-900 text-sm dark:text-white" :text="ref.source" />
+            <View class="flex-row gap-2 items-center justify-between">
+              <View
+                :if="ref.domain"
+                class="overflow-hidden relative items-center justify-center shrink-0 h-5 w-5 rounded-[5px]"
+                :style="'background-color: ' + ref.brandColor"
+              >
+                <Text class="font-bold text-[10px] text-center text-white" :text="ref.initial" />
+                <Image :if="ref.faviconUrl" :src="ref.faviconUrl" class="h-5 w-5 rounded-[5px]" style="position: absolute; top: 0; left: 0" />
+              </View>
+              <View :if="!ref.domain" class="items-center justify-center shrink-0 h-5 w-5 bg-stone-100 dark:bg-neutral-800 rounded-[5px]">
+                <Icon symbol="safari" class="h-3 w-3" style="color: #64748b" />
+              </View>
+              <Text class="flex-1 pr-2 font-medium text-neutral-900 text-sm dark:text-white" :numberOfLines="1" :text="ref.source" />
               <Text class="font-bold text-blue-600 text-xs dark:text-blue-400" :text="formatCountWithUnit(ref.metric, 'visitor')" />
             </View>
             <View class="overflow-hidden h-1.5 bg-stone-100 dark:bg-neutral-800 rounded-full">

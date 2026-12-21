@@ -19,9 +19,18 @@ import {
   triggerHaptic,
   verifyAndSaveKey,
 } from '../analytics-client'
-import { copyToClipboard, hasSecureStorage, scanNativeQrCode } from '../desktop-sync'
+import type { AlertSettings } from '../desktop-sync'
+import {
+  copyToClipboard,
+  getAlertSettings,
+  hasSecureStorage,
+  scanNativeQrCode,
+  sendNativeNotification,
+  setAlertSettings,
+} from '../desktop-sync'
 
 const RANGES: readonly AnalyticsRange[] = ['24h', '7d', '30d', '90d']
+const SPIKE_THRESHOLDS = [5, 15, 50, 100] as const
 
 const profile = state<AnalyticsProfile | null>(activeProfile())
 const profiles = state<AnalyticsProfile[]>(loadProfiles().profiles)
@@ -34,6 +43,7 @@ const notice = state('')
 const showManual = state(false)
 const confirmDeleteId = state('')
 const keychainReady = state(hasSecureStorage())
+const alertConfig = state<AlertSettings>(getAlertSettings())
 const activeSession = state<{ host: string, code: string, confirmCode?: string, approveUrl: string } | null>(null)
 
 const connectPoll = useInterval(async () => {
@@ -182,6 +192,37 @@ function openActiveWeb(): void {
   openExternalUrl(p ? `${p.url}/dashboard?site=${encodeURIComponent(p.siteId)}` : `${DEFAULT_ANALYTICS_URL}/dashboard`)
 }
 
+function toggleAlertsEnabled(): void {
+  triggerHaptic('selection')
+  const saved = setAlertSettings({ ...alertConfig(), enabled: !alertConfig().enabled })
+  alertConfig.set(saved)
+}
+
+function toggleQuietAlert(): void {
+  triggerHaptic('selection')
+  const saved = setAlertSettings({ ...alertConfig(), quietAlert: !alertConfig().quietAlert })
+  alertConfig.set(saved)
+}
+
+function pickSpikeThreshold(val: number): void {
+  triggerHaptic('selection')
+  const saved = setAlertSettings({ ...alertConfig(), spikeThreshold: val })
+  alertConfig.set(saved)
+}
+
+async function sendTestAlert(): Promise<void> {
+  triggerHaptic('selection')
+  const site = profile()?.name || 'AnalyticsHQ'
+  const ok = await sendNativeNotification({
+    id: `ahq-mobile-test-${Date.now()}`,
+    title: `Test Alert for ${site}`,
+    subtitle: 'Traffic alerts are active',
+    body: `Threshold set to ${alertConfig().spikeThreshold}+ live visitors.`,
+  })
+  notice.set(ok ? 'Test notification scheduled.' : 'Allow notifications for AnalyticsHQ in system settings.')
+  triggerHaptic(ok ? 'success' : 'error')
+}
+
 function requestDeleteProfile(id: string): void {
   triggerHaptic('selection')
   if (confirmDeleteId() !== id) {
@@ -285,6 +326,52 @@ onMount(() => {
             <Text class="font-semibold text-neutral-900 text-xs dark:text-white" :text="'Web'" />
           </Pressable>
         </View>
+      </View>
+    </View>
+
+    <!-- Traffic Alerts Preferences -->
+    <View class="flex-col gap-2 pt-5">
+      <Text class="px-1 font-medium text-neutral-500 text-xs tracking-wide uppercase dark:text-neutral-400" :text="'Traffic Alerts'" />
+      <View class="flex-col gap-3 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
+        <Pressable class="flex-row items-center justify-between" @click="toggleAlertsEnabled()">
+          <View class="flex-1 flex-col pr-3">
+            <Text class="font-semibold text-neutral-900 text-sm dark:text-white" :text="'Live Traffic Spike Alerts'" />
+            <Text class="text-neutral-500 text-xs dark:text-neutral-400" :text="'Notify when online visitors exceed threshold'" />
+          </View>
+          <View class="px-2.5 py-1 rounded-full" :style="alertConfig().enabled ? 'background-color: #10b98122' : 'background-color: #94a3b820'">
+            <Text class="font-semibold text-xs" :style="alertConfig().enabled ? 'color: #059669' : 'color: #64748b'" :text="alertConfig().enabled ? 'On' : 'Off'" />
+          </View>
+        </Pressable>
+
+        <View class="flex-col gap-1.5 pt-1 border-neutral-100 border-t dark:border-neutral-800">
+          <Text class="font-medium text-neutral-500 text-xs dark:text-neutral-400" :text="'Spike Threshold (live visitors)'" />
+          <View class="flex-row gap-2">
+            <Pressable
+              :for="th in SPIKE_THRESHOLDS"
+              :key="'th-' + th"
+              class="flex-1 items-center py-2 rounded-xl"
+              :style="alertConfig().spikeThreshold === th ? 'background-color: #2563eb' : 'background-color: #94a3b81c'"
+              @click="pickSpikeThreshold(th)"
+            >
+              <Text class="font-semibold text-xs" :style="alertConfig().spikeThreshold === th ? 'color: #ffffff' : 'color: #64748b'" :text="th + '+'" />
+            </Pressable>
+          </View>
+        </View>
+
+        <Pressable class="flex-row items-center justify-between pt-2 border-neutral-100 border-t dark:border-neutral-800" @click="toggleQuietAlert()">
+          <View class="flex-1 flex-col pr-3">
+            <Text class="font-semibold text-neutral-900 text-sm dark:text-white" :text="'Quiet / Drop Alerts'" />
+            <Text class="text-neutral-500 text-xs dark:text-neutral-400" :text="'Notify if active visitors drop to zero'" />
+          </View>
+          <View class="px-2.5 py-1 rounded-full" :style="alertConfig().quietAlert ? 'background-color: #10b98122' : 'background-color: #94a3b820'">
+            <Text class="font-semibold text-xs" :style="alertConfig().quietAlert ? 'color: #059669' : 'color: #64748b'" :text="alertConfig().quietAlert ? 'On' : 'Off'" />
+          </View>
+        </Pressable>
+
+        <Pressable class="flex-row gap-1.5 items-center justify-center py-2.5 bg-stone-100 dark:bg-neutral-800 rounded-xl" @click="sendTestAlert()">
+          <Icon symbol="bell.badge" class="h-4 w-4" style="color: #2563eb" />
+          <Text class="font-semibold text-neutral-900 text-xs dark:text-white" :text="'Send Test Alert'" />
+        </Pressable>
       </View>
     </View>
 

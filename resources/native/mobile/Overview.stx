@@ -1,12 +1,14 @@
 <script client>
-import type { AnalyticsProfile, AnalyticsRange, AnalyticsSummary } from '../analytics-client'
+import type { AnalyticsProfile, AnalyticsRange, AnalyticsSummary, PortfolioSiteRow } from '../analytics-client'
 import {
   activeProfile,
   buildShareSummaryText,
   buildTimeseriesChart,
   DEFAULT_ANALYTICS_URL,
   emptyAnalyticsSummary,
+  extractReferrerDomain,
   fetchAnalyticsDashboard,
+  fetchPortfolioSummaries,
   formatCount,
   formatCountWithUnit,
   formatDelta,
@@ -19,13 +21,16 @@ import {
   loadProfiles,
   openExternalUrl,
   readEventText,
+  referrerBrandColor,
+  referrerFaviconUrl,
+  referrerInitial,
   selectProfile,
   setStoredRange,
   siteIdentityColor,
   triggerHaptic,
   vitalOptimizationTip,
 } from '../analytics-client'
-import { onMobileAppear, shareNativeText } from '../desktop-sync'
+import { onMobileAppear, saveWidgetSnapshot, shareNativeText } from '../desktop-sync'
 
 const RANGES: readonly AnalyticsRange[] = ['24h', '7d', '30d', '90d']
 const CHART_MODES = ['Both', 'Views', 'Visitors'] as const
@@ -42,9 +47,12 @@ const isCached = state(false)
 const switcherOpen = state(false)
 const switchNotice = state('')
 const chartMode = state<'both' | 'pageviews' | 'visitors'>('both')
+const chartStyle = state<'area' | 'bars'>('area')
 const comparePrev = state(true)
 const pageTab = state<0 | 1 | 2>(0)
 const vitalsDevice = state<0 | 1 | 2>(0)
+const portfolioRows = state<PortfolioSiteRow[]>([])
+const portfolioLoading = state(false)
 const summary = state<AnalyticsSummary>(emptyAnalyticsSummary())
 
 const chart = derived(() => buildTimeseriesChart(
@@ -149,23 +157,83 @@ function openPageInWeb(path: string): void {
 
 const topReferrersPreview = derived(() => {
   const list = summary().referrers
+  const siteUrl = profile()?.url
   const max = Math.max(1, list[0]?.visitors ?? list[0]?.pageviews ?? 1)
   return list.slice(0, 4).map((r) => {
     const metric = r.visitors || r.pageviews
-    return { ...r, metric, pct: Math.max(6, Math.round((metric / max) * 100)) }
+    const domain = extractReferrerDomain(r.source)
+    return {
+      ...r,
+      metric,
+      domain,
+      faviconUrl: domain ? referrerFaviconUrl(siteUrl, r.source) : '',
+      brandColor: referrerBrandColor(r.source),
+      initial: referrerInitial(r.source),
+      pct: Math.max(6, Math.round((metric / max) * 100)),
+    }
   })
 })
 
 const switcherProfiles = derived(() => {
   const r = range()
+  const liveMap = new Map(portfolioRows().map(row => [row.profile.id, row]))
   return profiles().map((item) => {
-    const cached = loadCachedSnapshot(item.id, r)
+    const liveRow = liveMap.get(item.id)
+    const cached = !liveRow ? loadCachedSnapshot(item.id, r) : null
+    const views = liveRow ? liveRow.summary.pageviews : cached?.summary.pageviews
+    const liveCount = liveRow ? liveRow.summary.realtimeVisitors : (cached?.summary.realtimeVisitors ?? 0)
+    const delta = liveRow ? liveRow.pvDelta : { label: '', positive: true, neutral: true }
     return {
       ...item,
-      cachedViews: cached ? formatCountWithUnit(cached.summary.pageviews, 'view') : '',
+      liveCount,
+      delta,
+      cachedViews: views != null ? formatCountWithUnit(views, 'view') : '',
     }
   })
 })
+
+const portfolioTotals = derived(() => {
+  const r = range()
+  const liveMap = new Map(portfolioRows().map(row => [row.profile.id, row]))
+  let live = 0
+  let pageviews = 0
+  let visitors = 0
+  for (const item of profiles()) {
+    const row = liveMap.get(item.id)
+    const snap = row?.summary ?? loadCachedSnapshot(item.id, r)?.summary
+    if (!snap)
+      continue
+    live += snap.realtimeVisitors
+    pageviews += snap.pageviews
+    visitors += snap.visitors
+  }
+  return { live, pageviews, visitors }
+})
+
+async function refreshPortfolioAll(): Promise<void> {
+  const list = profiles()
+  if (list.length === 0 || portfolioLoading())
+    return
+  triggerHaptic('selection')
+  portfolioLoading.set(true)
+  try {
+    const rows = await fetchPortfolioSummaries(list, range(), globalThis.fetch, null, 3)
+    portfolioRows.set(rows)
+    triggerHaptic('success')
+  }
+  finally {
+    portfolioLoading.set(false)
+  }
+}
+
+function openPortfolioSheet(): void {
+  if (profiles().length <= 1)
+    return
+  triggerHaptic('selection')
+  switcherOpen.set(true)
+  if (portfolioRows().length === 0)
+    void refreshPortfolioAll()
+}
 
 const switchNoticeClear = useTimeout(() => switchNotice.set(''), 2200)
 
@@ -205,6 +273,21 @@ async function refresh(silent = false, fromSwitch = false): Promise<void> {
     summary.set(data.summary)
     fetchedAt.set(data.fetchedAt)
     isCached.set(false)
+    const delta = formatDelta(data.summary.pageviews, data.summary.previous?.pageviews)
+    saveWidgetSnapshot({
+      siteId: current.siteId,
+      siteName: current.name,
+      siteColor: siteIdentityColor(current.id || current.name),
+      range: range(),
+      liveVisitors: data.summary.realtimeVisitors,
+      pageviews: data.summary.pageviews,
+      visitors: data.summary.visitors,
+      pvDeltaLabel: delta.neutral ? '' : delta.label,
+      topPage: data.summary.topPages[0]?.path || '',
+      topReferrer: data.summary.referrers[0]?.source || '',
+      sparkline: data.summary.timeseries.slice(-24).map(pt => pt.pageviews),
+      updatedAt: new Date().toISOString(),
+    })
     if (!silent)
       triggerHaptic('success')
   }
@@ -273,7 +356,7 @@ onMount(() => {
   <View class="flex-col gap-4 pb-8 pt-4 px-4">
     <!-- Top Bar: Site Switcher + Live Pill + Share -->
     <View class="flex-row gap-2 items-center justify-between">
-      <Pressable class="flex-1 flex-row gap-2 items-center" @click="profiles().length > 1 ? switcherOpen.set(true) : undefined">
+      <Pressable class="flex-1 flex-row gap-2 items-center" @click="openPortfolioSheet()">
         <View class="items-center justify-center h-8 w-8 rounded-lg" :style="'background-color: ' + siteColor() + '24'">
           <View class="h-2.5 w-2.5 rounded-full" :style="'background-color: ' + siteColor()" />
         </View>
@@ -363,15 +446,24 @@ onMount(() => {
       <View class="flex-col gap-2.5 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
         <View class="flex-row items-center justify-between">
           <Text class="font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Traffic Trend (' + range() + ')'" />
-          <Pressable
-            :if="chart().hasPreviousSeries"
-            class="flex-row gap-1 items-center px-2 py-0.5 rounded-full"
-            :style="comparePrev() ? 'background-color: #a78bfa24' : 'background-color: #94a3b81c'"
-            @click="triggerHaptic('selection'); comparePrev.set(!comparePrev())"
-          >
-            <View class="h-1.5 w-1.5 rounded-full" :style="comparePrev() ? 'background-color: #8b5cf6' : 'background-color: #94a3b8'" />
-            <Text class="font-semibold text-[10px]" :style="comparePrev() ? 'color: #7c3aed' : 'color: #64748b'" :text="'Compare'" />
-          </Pressable>
+          <View class="flex-row gap-1.5 items-center">
+            <Pressable
+              class="flex-row gap-1 items-center px-2 py-0.5 rounded-full"
+              :style="chartStyle() === 'bars' ? 'background-color: #2563eb22' : 'background-color: #94a3b81c'"
+              @click="triggerHaptic('selection'); chartStyle.set(chartStyle() === 'area' ? 'bars' : 'area')"
+            >
+              <Text class="font-semibold text-[10px]" :style="chartStyle() === 'bars' ? 'color: #2563eb' : 'color: #64748b'" :text="chartStyle() === 'area' ? 'Area' : 'Bars'" />
+            </Pressable>
+            <Pressable
+              :if="chart().hasPreviousSeries"
+              class="flex-row gap-1 items-center px-2 py-0.5 rounded-full"
+              :style="comparePrev() ? 'background-color: #a78bfa24' : 'background-color: #94a3b81c'"
+              @click="triggerHaptic('selection'); comparePrev.set(!comparePrev())"
+            >
+              <View class="h-1.5 w-1.5 rounded-full" :style="comparePrev() ? 'background-color: #8b5cf6' : 'background-color: #94a3b8'" />
+              <Text class="font-semibold text-[10px]" :style="comparePrev() ? 'color: #7c3aed' : 'color: #64748b'" :text="'Compare'" />
+            </Pressable>
+          </View>
         </View>
         <NativeSegmentedControl
           :segments="CHART_MODES"
@@ -423,7 +515,7 @@ onMount(() => {
               stroke-dasharray="5 3"
             />
             <path
-              :if="comparePrev() && chart().hasPreviousSeries && chartMode() !== 'visitors'"
+              :if="chartStyle() === 'area' && comparePrev() && chart().hasPreviousSeries && chartMode() !== 'visitors'"
               :d="chart().previousLine"
               fill="none"
               stroke="#a78bfa"
@@ -433,9 +525,45 @@ onMount(() => {
               stroke-linecap="round"
               stroke-linejoin="round"
             />
-            <path :if="chartMode() !== 'visitors'" :d="chart().areaPath" fill="#2563eb" fill-opacity="0.16" />
-            <path :if="chartMode() !== 'visitors'" :d="chart().viewsLine" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
-            <path :if="chartMode() !== 'pageviews'" :d="chart().visitorsLine" fill="none" stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            <path :if="chartStyle() === 'area' && chartMode() !== 'visitors'" :d="chart().areaPath" fill="#2563eb" fill-opacity="0.16" />
+            <path :if="chartStyle() === 'area' && chartMode() !== 'visitors'" :d="chart().viewsLine" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+            <path :if="chartStyle() === 'area' && chartMode() !== 'pageviews'" :d="chart().visitorsLine" fill="none" stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            <rect
+              :for="pt in (chartStyle() === 'bars' && comparePrev() && chart().hasPreviousSeries && chartMode() !== 'visitors' ? chart().points : [])"
+              :key="'mpbar-' + pt.index"
+              :if="pt.prevBarH > 0"
+              :x="pt.barX"
+              :y="chart().plotBottom - pt.prevBarH"
+              :width="pt.barW"
+              :height="pt.prevBarH"
+              rx="2"
+              fill="#a78bfa"
+              fill-opacity="0.24"
+            />
+            <rect
+              :for="pt in (chartStyle() === 'bars' && chartMode() !== 'visitors' ? chart().points : [])"
+              :key="'mvbar-' + pt.index"
+              :if="pt.viewsBarH > 0"
+              :x="pt.barX"
+              :y="chart().plotBottom - pt.viewsBarH"
+              :width="pt.barW"
+              :height="pt.viewsBarH"
+              rx="2"
+              fill="#2563eb"
+              fill-opacity="0.78"
+            />
+            <rect
+              :for="pt in (chartStyle() === 'bars' && chartMode() !== 'pageviews' ? chart().points : [])"
+              :key="'mvisbar-' + pt.index"
+              :if="pt.visitorsBarH > 0"
+              :x="chartMode() === 'both' ? (pt.barX + Math.round(pt.barW * 0.16 * 10) / 10) : pt.barX"
+              :y="chart().plotBottom - pt.visitorsBarH"
+              :width="chartMode() === 'both' ? Math.max(2, Math.round(pt.barW * 0.68 * 10) / 10) : pt.barW"
+              :height="pt.visitorsBarH"
+              rx="1.5"
+              fill="#10b981"
+              fill-opacity="0.86"
+            />
           </svg>
         </View>
         <View :if="summary().timeseries.length > 0" class="flex-row items-center justify-between pt-1 border-neutral-100 border-t dark:border-neutral-800">
@@ -539,6 +667,17 @@ onMount(() => {
         <View class="overflow-hidden bg-white dark:bg-neutral-900 rounded-2xl">
           <View :for="ref in topReferrersPreview()" :key="ref.source" class="flex-col gap-1.5 px-4 py-3 border-b border-neutral-100 dark:border-neutral-800">
             <View class="flex-row gap-2 items-center justify-between">
+              <View
+                :if="ref.domain"
+                class="overflow-hidden relative items-center justify-center shrink-0 h-5 w-5 rounded-[5px]"
+                :style="'background-color: ' + ref.brandColor"
+              >
+                <Text class="font-bold text-[10px] text-center text-white" :text="ref.initial" />
+                <Image :if="ref.faviconUrl" :src="ref.faviconUrl" class="h-5 w-5 rounded-[5px]" style="position: absolute; top: 0; left: 0" />
+              </View>
+              <View :if="!ref.domain" class="items-center justify-center shrink-0 h-5 w-5 bg-stone-100 dark:bg-neutral-800 rounded-[5px]">
+                <Icon symbol="safari" class="h-3 w-3" style="color: #64748b" />
+              </View>
               <Text class="flex-1 font-medium text-neutral-900 text-sm dark:text-white" :numberOfLines="1" :text="ref.source" />
               <Text class="font-bold text-emerald-600 text-xs dark:text-emerald-400" :text="formatCountWithUnit(ref.metric, 'visitor')" />
             </View>
@@ -551,10 +690,36 @@ onMount(() => {
     </View>
   </View>
 
-  <!-- Native iOS Sheet Site Switcher with Cached Portfolio Counts -->
+  <!-- Native iOS Sheet Portfolio Overview & Site Switcher -->
   <Modal :visible="switcherOpen()" presentationStyle="pageSheet" :sheetDetents="['medium', 'large']" :grabberVisible="true" @close="switcherOpen.set(false)">
     <View class="flex-1 flex-col gap-3 p-4 bg-stone-100 dark:bg-neutral-950">
-      <Text class="font-bold text-lg text-neutral-900 dark:text-white" :text="'Switch Site (' + range() + ')'" />
+      <View class="flex-row items-center justify-between">
+        <View class="flex-col">
+          <Text class="font-bold text-lg text-neutral-900 dark:text-white" :text="'All Sites (' + range() + ')'" />
+          <Text class="text-neutral-500 text-xs dark:text-neutral-400" :text="formatCountWithUnit(profiles().length, 'connected site')" />
+        </View>
+        <Pressable class="flex-row gap-1.5 items-center px-3 py-1.5 bg-blue-600 rounded-xl" @click="refreshPortfolioAll()">
+          <Icon symbol="arrow.clockwise" class="h-3.5 w-3.5" style="color: #ffffff" />
+          <Text class="font-semibold text-white text-xs" :text="portfolioLoading() ? 'Syncing...' : 'Refresh All'" />
+        </Pressable>
+      </View>
+
+      <!-- Aggregate Portfolio Totals Strip -->
+      <View class="flex-row gap-2">
+        <View class="flex-1 flex-col gap-0.5 p-3 bg-white dark:bg-neutral-900 rounded-xl">
+          <Text class="text-[10px] text-neutral-500 uppercase dark:text-neutral-400" :text="'Live'" />
+          <Text class="font-bold text-emerald-600 text-lg dark:text-emerald-400" :text="formatCount(portfolioTotals().live)" />
+        </View>
+        <View class="flex-1 flex-col gap-0.5 p-3 bg-white dark:bg-neutral-900 rounded-xl">
+          <Text class="text-[10px] text-neutral-500 uppercase dark:text-neutral-400" :text="'Views'" />
+          <Text class="font-bold text-lg text-neutral-900 dark:text-white" :text="formatCount(portfolioTotals().pageviews)" />
+        </View>
+        <View class="flex-1 flex-col gap-0.5 p-3 bg-white dark:bg-neutral-900 rounded-xl">
+          <Text class="text-[10px] text-neutral-500 uppercase dark:text-neutral-400" :text="'Visitors'" />
+          <Text class="font-bold text-lg text-neutral-900 dark:text-white" :text="formatCount(portfolioTotals().visitors)" />
+        </View>
+      </View>
+
       <View class="overflow-hidden bg-white dark:bg-neutral-900 rounded-2xl">
         <Pressable
           :for="item in switcherProfiles()"
@@ -563,10 +728,16 @@ onMount(() => {
           @click="pickSite(item.id)"
         >
           <View class="h-2.5 w-2.5 rounded-full" :style="'background-color: ' + siteIdentityColor(item.id || item.name)" />
-          <View class="flex-1 flex-col pr-3">
-            <Text class="font-semibold text-neutral-900 text-sm dark:text-white" :text="item.name" />
-            <Text class="text-neutral-500 text-xs dark:text-neutral-400" :text="item.cachedViews ? (item.siteId + ' · ' + item.cachedViews) : item.siteId" />
+          <View class="flex-1 flex-col pr-2">
+            <View class="flex-row gap-1.5 items-center">
+              <Text class="font-semibold text-neutral-900 text-sm dark:text-white" :numberOfLines="1" :text="item.name" />
+              <View :if="item.liveCount > 0" class="px-1.5 py-0.5 bg-emerald-500/15 rounded-full">
+                <Text class="font-bold text-[10px] text-emerald-700 dark:text-emerald-300" :text="formatCount(item.liveCount) + ' live'" />
+              </View>
+            </View>
+            <Text class="text-neutral-500 text-xs dark:text-neutral-400" :numberOfLines="1" :text="item.cachedViews ? (item.siteId + ' · ' + item.cachedViews) : item.siteId" />
           </View>
+          <Text :if="!item.delta.neutral" class="font-semibold text-[11px]" :style="item.delta.positive ? 'color: #059669' : 'color: #dc2626'" :text="item.delta.label" />
           <Icon :if="profile()?.id === item.id" symbol="checkmark.circle.fill" class="h-5 w-5" style="color: #2563eb" />
         </Pressable>
       </View>

@@ -10,7 +10,12 @@ import {
   subscribeLiveStream,
   triggerHaptic,
 } from '../analytics-client'
-import { onMobileAppear } from '../desktop-sync'
+import {
+  endRealtimeLiveActivity,
+  onMobileAppear,
+  startRealtimeLiveActivity,
+  updateRealtimeLiveActivity,
+} from '../desktop-sync'
 import {
   countryFlagEmoji,
   NATIVE_COUNTRY_CENTROIDS,
@@ -28,6 +33,9 @@ const errorText = state('')
 const mapMode = state<'vector' | 'mapkit'>('vector')
 const mapRegion = state<'world' | 'na' | 'eu' | 'apac' | 'latam'>('world')
 const liveHistory = state<number[]>([])
+const liveActivityId = state('')
+const liveActivityBusy = state(false)
+const liveActivityNotice = state('')
 const live = state<AnalyticsLiveSnapshot>({
   activeVisitors: 0,
   topPages: [],
@@ -42,6 +50,54 @@ const liveSpark = derived(() => buildLiveSparkline(liveHistory(), 132, 32))
 
 function recordLiveTick(count: number): void {
   liveHistory.set([...liveHistory().slice(-19), Math.max(0, count)])
+}
+
+function syncLiveActivity(snap: AnalyticsLiveSnapshot): void {
+  const id = liveActivityId()
+  if (!id)
+    return
+  void updateRealtimeLiveActivity(id, {
+    activeVisitors: snap.activeVisitors,
+    topPage: snap.topPages[0]?.path || '/',
+    updatedAt: snap.updatedAt || new Date().toLocaleTimeString(),
+  })
+}
+
+async function toggleLiveActivity(): Promise<void> {
+  const current = profile()
+  if (!current || liveActivityBusy())
+    return
+  triggerHaptic('selection')
+  liveActivityBusy.set(true)
+  liveActivityNotice.set('')
+  try {
+    const existing = liveActivityId()
+    if (existing) {
+      await endRealtimeLiveActivity(existing)
+      liveActivityId.set('')
+      liveActivityNotice.set('Live Activity ended.')
+      return
+    }
+    const snap = live()
+    const started = await startRealtimeLiveActivity({
+      siteName: current.name,
+      siteId: current.siteId,
+      activeVisitors: snap.activeVisitors,
+      topPage: snap.topPages[0]?.path || '/',
+      updatedAt: snap.updatedAt || new Date().toLocaleTimeString(),
+    })
+    if (started) {
+      liveActivityId.set(started)
+      liveActivityNotice.set('Live Activity pinned to Lock Screen & Dynamic Island.')
+      triggerHaptic('success')
+    }
+    else {
+      liveActivityNotice.set('Live Activities require iOS 16.2+ with Live Activities enabled.')
+    }
+  }
+  finally {
+    liveActivityBusy.set(false)
+  }
 }
 
 function handleMapSegment(ev: unknown): void {
@@ -86,6 +142,7 @@ function restartStream(): void {
     streaming.set(true)
     live.set(tick)
     recordLiveTick(tick.activeVisitors)
+    syncLiveActivity(tick)
   })
 }
 
@@ -103,6 +160,7 @@ async function refresh(silent = false): Promise<void> {
     const data = await fetchAnalyticsDashboard(current, '24h')
     live.set(data.summary.live)
     recordLiveTick(data.summary.live.activeVisitors)
+    syncLiveActivity(data.summary.live)
     if (!silent)
       triggerHaptic('success')
   }
@@ -161,6 +219,25 @@ onMount(() => {
     </View>
 
     <View :if="profile()" class="flex-col gap-4">
+      <!-- Live Activity Lock Screen / Dynamic Island Control -->
+      <View class="flex-col gap-2 px-4 py-3 bg-white dark:bg-neutral-900 rounded-2xl">
+        <View class="flex-row items-center justify-between">
+          <View class="flex-1 flex-col gap-0.5 pr-3">
+            <Text class="font-semibold text-neutral-900 text-sm dark:text-white" :text="'Live Activity'" />
+            <Text class="text-neutral-500 text-xs dark:text-neutral-400" :text="liveActivityId() ? 'Updating Lock Screen and Dynamic Island live' : 'Pin active visitors to Lock Screen & Dynamic Island'" />
+          </View>
+          <Pressable
+            class="flex-row gap-1.5 items-center px-3 py-2 rounded-xl"
+            :style="liveActivityId() ? 'background-color: #ef44441c' : 'background-color: #0d94881f'"
+            @click="toggleLiveActivity()"
+          >
+            <Icon :symbol="liveActivityId() ? 'stop.circle.fill' : 'dot.radiowaves.left.and.right'" class="h-3.5 w-3.5" :style="liveActivityId() ? 'color: #dc2626' : 'color: #0d9488'" />
+            <Text class="font-semibold text-xs" :style="liveActivityId() ? 'color: #dc2626' : 'color: #0d9488'" :text="liveActivityBusy() ? 'Updating...' : (liveActivityId() ? 'End' : 'Start')" />
+          </Pressable>
+        </View>
+        <Text :if="liveActivityNotice()" class="text-[11px] text-neutral-500 dark:text-neutral-400" :text="liveActivityNotice()" />
+      </View>
+
       <!-- Live Momentum Strip -->
       <View :if="liveHistory().length > 1" class="flex-row items-center justify-between px-4 py-3 bg-white dark:bg-neutral-900 rounded-2xl">
         <View class="flex-col gap-0.5">
