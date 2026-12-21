@@ -192,13 +192,7 @@ const MICRO_COORDS: Record<string, [number, number]> = {
   SM: [43.94, 12.46],
 }
 
-const geo = await Bun.file('public/vendor/world-countries.geojson').json() as {
-  features: Array<{
-    id: string
-    properties?: { name?: string }
-    geometry?: { type: string, coordinates: any }
-  }>
-}
+const geo = await Bun.file('public/vendor/world-countries.geojson').json() as WorldGeometry
 
 const countries: Array<{ id: string, name: string, d: string, cx: number, cy: number }> = []
 const centroids: Record<string, [number, number]> = {}
