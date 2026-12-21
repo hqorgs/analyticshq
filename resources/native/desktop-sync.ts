@@ -92,6 +92,14 @@ export interface CraftBridgeHandle {
     save?: (key: string, value: unknown) => Promise<void> | void
     load?: (key: string) => Promise<unknown> | unknown
   }
+  notifications?: {
+    schedule?: (options: { id?: string, title?: string, body?: string, subtitle?: string }) => Promise<boolean | void> | void
+  }
+  liveActivities?: {
+    start?: (attributes: Record<string, unknown>, state: Record<string, unknown>) => Promise<string | { id?: string } | null>
+    update?: (id: string, state: Record<string, unknown>) => Promise<boolean | void>
+    end?: (id: string, state?: Record<string, unknown>) => Promise<boolean | void>
+  }
   desktop?: {
     post?: (payload: Record<string, unknown>) => Promise<void> | void
     openWindow?: (options: Record<string, unknown>) => Promise<void> | void
@@ -860,6 +868,165 @@ export function focusNativeControl(testId: string): void {
     const fn = craftHandle()?.desktop?.focus
     if (typeof fn === 'function')
       void fn(id)
+  }
+  catch {}
+}
+
+export interface AlertSettings {
+  enabled: boolean
+  spikeThreshold: number
+  quietAlert: boolean
+}
+
+const ALERT_SETTINGS_KEY = 'hq.native.alerts.v1'
+
+export function getAlertSettings(): AlertSettings {
+  const raw = readCraftStorage(ALERT_SETTINGS_KEY)
+  if (!raw)
+    return { enabled: false, spikeThreshold: 15, quietAlert: false }
+  try {
+    const parsed = JSON.parse(raw) as Partial<AlertSettings>
+    const threshold = Number(parsed.spikeThreshold)
+    return {
+      enabled: Boolean(parsed.enabled),
+      spikeThreshold: Number.isFinite(threshold) && threshold >= 1 ? Math.round(threshold) : 15,
+      quietAlert: Boolean(parsed.quietAlert),
+    }
+  }
+  catch {
+    return { enabled: false, spikeThreshold: 15, quietAlert: false }
+  }
+}
+
+export function setAlertSettings(next: AlertSettings): AlertSettings {
+  const clean: AlertSettings = {
+    enabled: Boolean(next.enabled),
+    spikeThreshold: Math.max(1, Math.round(Number(next.spikeThreshold) || 15)),
+    quietAlert: Boolean(next.quietAlert),
+  }
+  writeCraftStorage(ALERT_SETTINGS_KEY, JSON.stringify(clean))
+  notifyOtherWindows({ type: 'hq:alerts', alerts: clean })
+  return clean
+}
+
+export async function sendNativeNotification(opts: {
+  id?: string
+  title: string
+  body: string
+  subtitle?: string
+}): Promise<boolean> {
+  try {
+    const sched = craftHandle()?.notifications?.schedule
+    if (typeof sched === 'function') {
+      const ok = await sched(opts)
+      if (ok !== false)
+        return true
+    }
+  }
+  catch {}
+  if (isLocalDesktopAgentAvailable()) {
+    try {
+      const res = await fetch('/__desktop/notify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(opts),
+      })
+      if (res.ok)
+        return true
+    }
+    catch {}
+  }
+  return false
+}
+
+export async function pickLocalDirectory(): Promise<string | null> {
+  if (!isLocalDesktopAgentAvailable())
+    return null
+  try {
+    const res = await fetch('/__desktop/local-projects/pick-folder', {
+      method: 'POST',
+      headers: { Accept: 'application/json' },
+    })
+    if (!res.ok)
+      return null
+    const body = await res.json().catch(() => null) as { ok?: boolean, path?: string } | null
+    return body?.ok && typeof body.path === 'string' && body.path.trim() ? body.path.trim() : null
+  }
+  catch {
+    return null
+  }
+}
+
+export interface AnalyticsWidgetSnapshot {
+  siteId: string
+  siteName: string
+  siteColor: string
+  range: string
+  liveVisitors: number
+  pageviews: number
+  visitors: number
+  pvDeltaLabel: string
+  topPage: string
+  topReferrer: string
+  sparkline: number[]
+  updatedAt: string
+}
+
+export function saveWidgetSnapshot(snapshot: AnalyticsWidgetSnapshot): void {
+  try {
+    const save = craftHandle()?.snapshots?.save
+    if (typeof save === 'function')
+      void save('analyticshq-widget', snapshot)
+    writeCraftStorage('hq.native.widgetSnapshot.v1', JSON.stringify(snapshot))
+  }
+  catch {}
+}
+
+export async function startRealtimeLiveActivity(payload: {
+  siteName: string
+  siteId: string
+  activeVisitors: number
+  topPage: string
+  updatedAt: string
+}): Promise<string | null> {
+  try {
+    const la = craftHandle()?.liveActivities
+    if (typeof la?.start === 'function') {
+      const res = await la.start(
+        { siteId: payload.siteId, siteName: payload.siteName },
+        { activeVisitors: payload.activeVisitors, topPage: payload.topPage, updatedAt: payload.updatedAt },
+      )
+      if (typeof res === 'string' && res)
+        return res
+      if (res && typeof res === 'object' && typeof res.id === 'string' && res.id)
+        return res.id
+    }
+  }
+  catch {}
+  return null
+}
+
+export async function updateRealtimeLiveActivity(
+  id: string,
+  statePayload: { activeVisitors: number, topPage: string, updatedAt: string },
+): Promise<void> {
+  if (!id)
+    return
+  try {
+    const la = craftHandle()?.liveActivities
+    if (typeof la?.update === 'function')
+      await la.update(id, statePayload)
+  }
+  catch {}
+}
+
+export async function endRealtimeLiveActivity(id: string): Promise<void> {
+  if (!id)
+    return
+  try {
+    const la = craftHandle()?.liveActivities
+    if (typeof la?.end === 'function')
+      await la.end(id)
   }
   catch {}
 }

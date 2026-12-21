@@ -5,6 +5,7 @@ import {
   deleteSecureSecret,
   exportNativeFile,
   fetchLocalDiscoverySnapshot,
+  isLocalDesktopAgentAvailable,
   notifyOtherWindows,
   openNativeSettingsWindow,
   postSaveLocalProject,
@@ -1024,15 +1025,72 @@ function saveCachedSnapshot(profileId: string, range: AnalyticsRange, snapshot: 
   catch {}
 }
 
+export interface CustomDateWindow {
+  from: string
+  to: string
+  label: string
+}
+
+function formatShortDate(date: Date): string {
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  return `${months[date.getMonth()]} ${date.getDate()}`
+}
+
+export function buildCustomWindowPreset(preset: '14d' | '60d' | 'month', now = new Date()): CustomDateWindow {
+  const end = new Date(now.getTime())
+  const start = new Date(now.getTime())
+  if (preset === 'month') {
+    start.setDate(1)
+    start.setHours(0, 0, 0, 0)
+  }
+  else {
+    const days = preset === '60d' ? 60 : 14
+    start.setTime(end.getTime() - days * 86_400_000)
+  }
+  const isoDate = (d: Date) => d.toISOString().slice(0, 10)
+  return {
+    from: isoDate(start),
+    to: isoDate(end),
+    label: preset === 'month' ? 'This Month' : (preset === '60d' ? 'Last 60d' : 'Last 14d'),
+  }
+}
+
+export function parseCustomDateWindow(fromInput: string, toInput: string): CustomDateWindow | null {
+  const fromStr = String(fromInput || '').trim()
+  const toStr = String(toInput || '').trim()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fromStr) || !/^\d{4}-\d{2}-\d{2}$/.test(toStr))
+    return null
+  const fromDate = new Date(`${fromStr}T00:00:00Z`)
+  const toDate = new Date(`${toStr}T23:59:59Z`)
+  if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime()))
+    return null
+  if (fromDate.getTime() >= toDate.getTime())
+    return null
+  return {
+    from: fromStr,
+    to: toStr,
+    label: `${formatShortDate(fromDate)} - ${formatShortDate(toDate)}`,
+  }
+}
+
 export async function fetchAnalyticsDashboard(
   profile: AnalyticsProfile,
   range: AnalyticsRange = '7d',
   fetcher: typeof fetch = globalThis.fetch,
+  customWindow?: CustomDateWindow | null,
 ): Promise<CachedDashboardSnapshot> {
-  const days = range === '24h' ? 1 : range === '30d' ? 30 : range === '90d' ? 90 : 7
-  const spanMs = days * 86_400_000
-  const to = new Date()
-  const from = new Date(to.getTime() - spanMs)
+  let from: Date
+  let to: Date
+  if (customWindow) {
+    from = new Date(`${customWindow.from}T00:00:00Z`)
+    to = new Date(`${customWindow.to}T23:59:59Z`)
+  }
+  else {
+    const days = range === '24h' ? 1 : range === '30d' ? 30 : range === '90d' ? 90 : 7
+    const spanMs = days * 86_400_000
+    to = new Date()
+    from = new Date(to.getTime() - spanMs)
+  }
   const qs = `from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`
   const [usageRes, summaryRes] = await Promise.all([
     apiGet(profile.url, '/api/v1/usage', profile.readKey, fetcher),
@@ -1053,8 +1111,112 @@ export async function fetchAnalyticsDashboard(
     fetchedAt: new Date().toLocaleTimeString(),
     cached: false,
   }
-  saveCachedSnapshot(profile.id, range, result)
+  if (!customWindow)
+    saveCachedSnapshot(profile.id, range, result)
   return result
+}
+
+export interface PortfolioSiteRow {
+  profile: AnalyticsProfile
+  summary: AnalyticsSummary
+  fetchedAt: string
+  error: string
+  color: string
+  pvDelta: { label: string, positive: boolean, neutral: boolean }
+  sparkLine: string
+  sparkArea: string
+  vitalsPassing: number
+  vitalsTotal: number
+}
+
+export async function fetchPortfolioSummaries(
+  profiles: readonly AnalyticsProfile[],
+  range: AnalyticsRange,
+  fetcher: typeof fetch = globalThis.fetch,
+  customWindow?: CustomDateWindow | null,
+  concurrency = 3,
+): Promise<PortfolioSiteRow[]> {
+  const results: PortfolioSiteRow[] = new Array(profiles.length)
+  let cursor = 0
+  async function worker(): Promise<void> {
+    while (cursor < profiles.length) {
+      const idx = cursor++
+      const p = profiles[idx]
+      const color = siteIdentityColor(p.id || p.name)
+      if (!p.readKey) {
+        results[idx] = {
+          profile: p,
+          summary: emptyAnalyticsSummary(),
+          fetchedAt: '',
+          error: 'No read key configured',
+          color,
+          pvDelta: { label: '', positive: true, neutral: true },
+          sparkLine: '',
+          sparkArea: '',
+          vitalsPassing: 0,
+          vitalsTotal: 0,
+        }
+        continue
+      }
+      try {
+        const snap = await fetchAnalyticsDashboard(p, range, fetcher, customWindow)
+        const s = snap.summary
+        const spark = buildLiveSparkline(s.timeseries.map(pt => pt.pageviews), 108, 28)
+        const measuredVitals = s.vitals.filter(v => v.value != null)
+        results[idx] = {
+          profile: p,
+          summary: s,
+          fetchedAt: snap.fetchedAt,
+          error: '',
+          color,
+          pvDelta: formatDelta(s.pageviews, s.previous?.pageviews),
+          sparkLine: spark.linePath,
+          sparkArea: spark.areaPath,
+          vitalsPassing: measuredVitals.filter(v => v.rating === 'good').length,
+          vitalsTotal: measuredVitals.length,
+        }
+      }
+      catch (err) {
+        const cached = !customWindow ? loadCachedSnapshot(p.id, range) : null
+        const s = cached?.summary ?? emptyAnalyticsSummary()
+        const spark = buildLiveSparkline(s.timeseries.map(pt => pt.pageviews), 108, 28)
+        results[idx] = {
+          profile: p,
+          summary: s,
+          fetchedAt: cached?.fetchedAt ?? '',
+          error: err instanceof Error ? err.message : 'Unable to sync',
+          color,
+          pvDelta: formatDelta(s.pageviews, s.previous?.pageviews),
+          sparkLine: spark.linePath,
+          sparkArea: spark.areaPath,
+          vitalsPassing: 0,
+          vitalsTotal: 0,
+        }
+      }
+    }
+  }
+  const workers = Array.from({ length: Math.min(Math.max(1, concurrency), Math.max(1, profiles.length)) }, () => worker())
+  await Promise.all(workers)
+  return results
+}
+
+export function buildPortfolioMarkdownReport(rows: readonly PortfolioSiteRow[], rangeLabel: string): string {
+  const totalViews = rows.reduce((acc, r) => acc + r.summary.pageviews, 0)
+  const totalVisitors = rows.reduce((acc, r) => acc + r.summary.visitors, 0)
+  const totalLive = rows.reduce((acc, r) => acc + r.summary.realtimeVisitors, 0)
+  const lines = [
+    `## AnalyticsHQ Portfolio (${rangeLabel})`,
+    '',
+    `- **Sites**: ${rows.length}`,
+    `- **Live Now**: ${formatCount(totalLive)}`,
+    `- **Total Pageviews**: ${formatCount(totalViews)}`,
+    `- **Total Visitors**: ${formatCount(totalVisitors)}`,
+    '',
+    '| Site | Live | Pageviews | Visitors | Bounce | Trend |',
+    '| --- | ---: | ---: | ---: | ---: | ---: |',
+    ...rows.map(r => `| ${r.profile.name} | ${formatCount(r.summary.realtimeVisitors)} | ${formatCount(r.summary.pageviews)} | ${formatCount(r.summary.visitors)} | ${Math.round(r.summary.bounceRate)}% | ${r.pvDelta.label || '-'} |`),
+  ]
+  return lines.join('\n')
 }
 
 /**
@@ -1271,6 +1433,89 @@ const SITE_IDENTITY_PALETTE = [
   '#60a5fa',
   '#818cf8',
 ] as const
+
+const REFERRER_NON_DOMAINS = new Set(['direct', '(direct)', 'none', '(none)', 'unknown', 'internal', 'self', 'email', 'newsletter', 'other'])
+const REFERRER_BRAND_COLORS: Record<string, string> = {
+  'github.com': '#24292f',
+  'google.com': '#2563eb',
+  'x.com': '#0f172a',
+  'twitter.com': '#0ea5e9',
+  't.co': '#0f172a',
+  'reddit.com': '#ea580c',
+  'news.ycombinator.com': '#f97316',
+  'linkedin.com': '#0a66c2',
+  'youtube.com': '#dc2626',
+  'facebook.com': '#1877f2',
+  'instagram.com': '#e11d48',
+  'producthunt.com': '#da552f',
+  'bing.com': '#0284c7',
+  'duckduckgo.com': '#de5833',
+  'chatgpt.com': '#10a37f',
+  'openai.com': '#10a37f',
+  'claude.ai': '#d97706',
+  'perplexity.ai': '#0d9488',
+  'substack.com': '#ff6719',
+  'medium.com': '#111827',
+  'stackoverflow.com': '#f48024',
+  'npmjs.com': '#cb3837',
+  'discord.com': '#5865f2',
+  'slack.com': '#4a154b',
+  'bsky.app': '#0285ff',
+  'stripe.com': '#635bff',
+  'cloudflare.com': '#f38020',
+}
+
+export function extractReferrerDomain(source: string | null | undefined): string | null {
+  let raw = String(source ?? '').trim().toLowerCase()
+  if (!raw || REFERRER_NON_DOMAINS.has(raw))
+    return null
+  if (raw.includes('://')) {
+    try { raw = new URL(raw).hostname.toLowerCase() }
+    catch { return null }
+  }
+  else {
+    raw = (raw.split(/[/?#]/, 1)[0] || '').replace(/:\d+$/, '')
+  }
+  raw = raw.replace(/^www\./, '').replace(/\.$/, '')
+  if (!raw || raw.length > 253 || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(raw) || raw.includes(':'))
+    return null
+  if (raw === 'localhost' || raw.endsWith('.local') || raw.endsWith('.internal'))
+    return null
+  return /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(raw) ? raw : null
+}
+
+export function referrerFaviconUrl(siteUrl: string | undefined, source: string | null | undefined): string {
+  const domain = extractReferrerDomain(source)
+  if (!domain)
+    return ''
+  const qs = `domain=${encodeURIComponent(domain)}&format=raster`
+  if (isLocalDesktopAgentAvailable())
+    return `/__desktop/favicon?${qs}`
+  const base = normalizeAnalyticsHost(siteUrl || DEFAULT_ANALYTICS_URL)
+  return `${base}/api/favicon?${qs}`
+}
+
+export function referrerBrandColor(source: string | null | undefined): string {
+  const domain = extractReferrerDomain(source)
+  if (!domain)
+    return '#64748b'
+  if (REFERRER_BRAND_COLORS[domain])
+    return REFERRER_BRAND_COLORS[domain]
+  const parts = domain.split('.')
+  if (parts.length > 2) {
+    const apex = parts.slice(-2).join('.')
+    if (REFERRER_BRAND_COLORS[apex])
+      return REFERRER_BRAND_COLORS[apex]
+  }
+  return siteIdentityColor(domain)
+}
+
+export function referrerInitial(source: string | null | undefined): string {
+  const domain = extractReferrerDomain(source)
+  const text = domain || String(source || '').trim()
+  const ch = text.replace(/[^a-z0-9]/gi, '').charAt(0).toUpperCase()
+  return ch || '?'
+}
 
 export function siteIdentityColor(seed: string): string {
   const text = String(seed || '').trim()
@@ -1799,6 +2044,11 @@ export interface ChartDataPoint {
   yViews: number
   yVisitors: number
   yPrev: number | null
+  barX: number
+  barW: number
+  viewsBarH: number
+  visitorsBarH: number
+  prevBarH: number
 }
 
 export interface TimeseriesChartModel {
@@ -1883,9 +2133,15 @@ export function buildTimeseriesChart(
   const xFor = (i: number): number => series.length === 1 ? +(plotLeft + plotW / 2).toFixed(1) : +(plotLeft + i * stepX).toFixed(1)
   const yFor = (v: number): number => +(plotTop + (1 - Math.max(0, v) / maxVal) * plotH).toFixed(1)
 
+  const slotW = series.length > 1 ? plotW / series.length : Math.min(48, plotW * 0.25)
+  const barW = Math.max(3, Math.min(28, Math.round(slotW * 0.64 * 10) / 10))
   const points: ChartDataPoint[] = series.map((p, i) => {
     const prevPv = prevAligned[i]
     const prevDelta = prevPv != null ? formatDelta(p.pageviews, prevPv) : { label: '' }
+    const cx = xFor(i)
+    const yV = yFor(p.pageviews)
+    const yVis = yFor(p.visitors)
+    const yP = prevPv != null ? yFor(prevPv) : null
     return {
       index: i,
       bucket: p.bucket,
@@ -1896,10 +2152,15 @@ export function buildTimeseriesChart(
       prevPageviews: prevPv,
       prevDeltaLabel: prevDelta.label,
       sharePct: totalPageviews > 0 ? Math.round((p.pageviews / totalPageviews) * 1000) / 10 : 0,
-      x: xFor(i),
-      yViews: yFor(p.pageviews),
-      yVisitors: yFor(p.visitors),
-      yPrev: prevPv != null ? yFor(prevPv) : null,
+      x: cx,
+      yViews: yV,
+      yVisitors: yVis,
+      yPrev: yP,
+      barX: +(Math.max(plotLeft, Math.min(plotRight - barW, cx - barW / 2))).toFixed(1),
+      barW,
+      viewsBarH: p.pageviews > 0 ? Math.max(2, +(plotBottom - yV).toFixed(1)) : 0,
+      visitorsBarH: p.visitors > 0 ? Math.max(2, +(plotBottom - yVis).toFixed(1)) : 0,
+      prevBarH: prevPv && prevPv > 0 && yP != null ? Math.max(2, +(plotBottom - yP).toFixed(1)) : 0,
     }
   })
 

@@ -2,15 +2,19 @@ import { describe, expect, it } from 'bun:test'
 import {
   abbreviateLocalPath,
   browserSymbol,
+  buildCustomWindowPreset,
   buildLiveSparkline,
   buildMarkdownReport,
   buildPairingDeepLink,
+  buildPortfolioMarkdownReport,
   buildShareSummaryText,
   buildTimeseriesChart,
   buildVitalsMarkdownReport,
   deviceSymbol,
   emptyAnalyticsSummary,
+  extractReferrerDomain,
   fetchAnalyticsDashboard,
+  fetchPortfolioSummaries,
   formatCityLabel,
   formatCount,
   formatCountWithUnit,
@@ -25,9 +29,13 @@ import {
   nearestBucketIndex,
   normalizeAnalyticsHost,
   osSymbol,
+  parseCustomDateWindow,
   parseDeepLinkOrQr,
   pluralize,
   rateVital,
+  referrerBrandColor,
+  referrerFaviconUrl,
+  referrerInitial,
   siteIdentityColor,
   verifyAndSaveKey,
   vitalMeta,
@@ -240,5 +248,100 @@ describe('AnalyticsHQ native client', () => {
     expect(dash.summary.goals[0]?.rate).toBe(1)
     expect(dash.summary.vitalsByDevice.desktop?.[0]?.rating).toBe('good')
     expect(dash.summary.vitalsByDevice.mobile?.[0]?.rating).toBe('poor')
+  })
+
+  it('builds referrer favicon URLs, custom date windows, bar geometry, and multi-site portfolio reports', async () => {
+    expect(extractReferrerDomain('https://www.github.com/stacksjs/stacks')).toBe('github.com')
+    expect(extractReferrerDomain('Direct')).toBeNull()
+    expect(referrerFaviconUrl('https://analyticshq.org', 'github.com')).toBe('https://analyticshq.org/api/favicon?domain=github.com&format=raster')
+    expect(referrerFaviconUrl('https://analyticshq.org', 'Direct')).toBe('')
+    expect(referrerBrandColor('github.com')).toBe('#24292f')
+    expect(referrerInitial('news.ycombinator.com')).toBe('N')
+
+    const preset14 = buildCustomWindowPreset('14d', new Date('2026-05-20T12:00:00Z'))
+    expect(preset14).toEqual({ from: '2026-05-06', to: '2026-05-20', label: 'Last 14d' })
+    const presetMonth = buildCustomWindowPreset('month', new Date('2026-05-20T12:00:00Z'))
+    expect(presetMonth.from).toBe('2026-05-01')
+    expect(presetMonth.label).toBe('This Month')
+    const custom = parseCustomDateWindow('2026-05-01', '2026-05-14')
+    expect(custom?.from).toBe('2026-05-01')
+    expect(custom?.to).toBe('2026-05-14')
+    expect(custom?.label).toContain('May')
+    expect(parseCustomDateWindow('2026-05-14', '2026-05-01')).toBeNull()
+    expect(parseCustomDateWindow('bad-date', '2026-05-01')).toBeNull()
+
+    const chart = buildTimeseriesChart(
+      [
+        { bucket: '2026-05-01', pageviews: 10, visitors: 6 },
+        { bucket: '2026-05-02', pageviews: 25, visitors: 14 },
+        { bucket: '2026-05-03', pageviews: 0, visitors: 0 },
+      ],
+      '7d',
+      880,
+      214,
+      undefined,
+      [
+        { bucket: '2026-04-24', pageviews: 8, visitors: 5 },
+        { bucket: '2026-04-25', pageviews: 20, visitors: 10 },
+        { bucket: '2026-04-26', pageviews: 4, visitors: 2 },
+      ],
+    )
+    expect(chart.points[0]?.barW).toBeGreaterThan(0)
+    expect(chart.points[1]?.viewsBarH).toBeGreaterThan(chart.points[0]!.viewsBarH)
+    expect(chart.points[1]?.visitorsBarH).toBeGreaterThan(0)
+    expect(chart.points[1]?.prevBarH).toBeGreaterThan(0)
+    expect(chart.points[2]?.viewsBarH).toBe(0)
+
+    const portfolioFetcher = (async (input: string | URL | Request) => {
+      const url = String(input)
+      if (url.endsWith('/api/v1/usage'))
+        return Response.json({ meters: [] })
+      if (url.includes('/api/v1/sites/alpha/summary')) {
+        return Response.json({
+          pageviews: 1200,
+          visitors: 540,
+          sessions: 610,
+          bounceRate: 34,
+          realtimeVisitors: 7,
+          previous: { pageviews: 1000, visitors: 500, sessions: 550, bounceRate: 36, avgDurationSeconds: 80 },
+          timeseries: [{ bucket: '2026-05-01', pageviews: 400, visitors: 200 }, { bucket: '2026-05-02', pageviews: 800, visitors: 340 }],
+          vitals: [{ metric: 'LCP', value: 1800, samples: 20 }],
+        })
+      }
+      if (url.includes('/api/v1/sites/beta/summary')) {
+        return Response.json({
+          pageviews: 300,
+          visitors: 180,
+          sessions: 210,
+          bounceRate: 48,
+          realtimeVisitors: 2,
+          timeseries: [{ bucket: '2026-05-01', pageviews: 150, visitors: 90 }, { bucket: '2026-05-02', pageviews: 150, visitors: 90 }],
+          vitals: [{ metric: 'LCP', value: 4400, samples: 12 }],
+        })
+      }
+      return new Response('Not found', { status: 404 })
+    }) as typeof fetch
+
+    const rows = await fetchPortfolioSummaries(
+      [
+        { id: 'a', name: 'Alpha', url: 'https://analyticshq.org', siteId: 'alpha', readKey: 'ahq_read_alpha', createdAt: '2026-05-01T00:00:00Z' },
+        { id: 'b', name: 'Beta', url: 'https://analyticshq.org', siteId: 'beta', readKey: 'ahq_read_beta', createdAt: '2026-05-01T00:00:00Z' },
+      ],
+      '7d',
+      portfolioFetcher,
+      custom,
+      2,
+    )
+    expect(rows).toHaveLength(2)
+    expect(rows[0]?.summary.pageviews).toBe(1200)
+    expect(rows[0]?.pvDelta.label).toBe('+20%')
+    expect(rows[0]?.vitalsPassing).toBe(1)
+    expect(rows[0]?.sparkLine).toContain('M')
+    expect(rows[1]?.vitalsPassing).toBe(0)
+    const md = buildPortfolioMarkdownReport(rows, custom!.label)
+    expect(md).toContain('AnalyticsHQ Portfolio')
+    expect(md).toContain('Alpha')
+    expect(md).toContain('Beta')
+    expect(md).toContain('1.5k')
   })
 })
