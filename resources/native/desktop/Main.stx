@@ -2210,7 +2210,7 @@ onMount(() => {
           testID="nav-realtime"
           class="flex-row gap-[10px] items-center px-[10px] h-[38px] rounded-[10px]"
           :style="activeSection() === 'realtime' ? 'background-color: #ffffff2e' : 'background-color: transparent'"
-          @click="switcherOpen.set(false); activeSection.set('realtime')"
+          @click="openSection('realtime')"
         >
           <View class="items-center justify-center h-[26px] w-[26px] bg-gradient-to-br from-[#5eead4] to-[#0d9488] rounded-[8px] shadow-sm">
             <Icon symbol="waveform.path.ecg" class="h-[13px] w-[13px]" style="color: #ffffff" />
@@ -2226,7 +2226,7 @@ onMount(() => {
           testID="nav-pages"
           class="flex-row gap-[10px] items-center px-[10px] h-[38px] rounded-[10px]"
           :style="activeSection() === 'pages' ? 'background-color: #ffffff2e' : 'background-color: transparent'"
-          @click="switcherOpen.set(false); activeSection.set('pages')"
+          @click="openSection('pages')"
         >
           <View class="items-center justify-center h-[26px] w-[26px] bg-gradient-to-br from-[#38bdf8] to-[#0284c7] rounded-[8px] shadow-sm">
             <Icon symbol="doc.richtext.fill" class="h-[13px] w-[13px]" style="color: #ffffff" />
@@ -2239,7 +2239,7 @@ onMount(() => {
           testID="nav-audience"
           class="flex-row gap-[10px] items-center px-[10px] h-[38px] rounded-[10px]"
           :style="activeSection() === 'audience' ? 'background-color: #ffffff2e' : 'background-color: transparent'"
-          @click="switcherOpen.set(false); activeSection.set('audience')"
+          @click="openSection('audience')"
         >
           <View class="items-center justify-center h-[26px] w-[26px] bg-gradient-to-br from-[#818cf8] to-[#4f46e5] rounded-[8px] shadow-sm">
             <Icon symbol="globe.americas.fill" class="h-[13px] w-[13px]" style="color: #ffffff" />
@@ -2252,7 +2252,7 @@ onMount(() => {
           testID="nav-vitals"
           class="flex-row gap-[10px] items-center px-[10px] h-[38px] rounded-[10px]"
           :style="activeSection() === 'vitals' ? 'background-color: #ffffff2e' : 'background-color: transparent'"
-          @click="switcherOpen.set(false); activeSection.set('vitals')"
+          @click="openSection('vitals')"
         >
           <View class="items-center justify-center h-[26px] w-[26px] bg-gradient-to-br from-[#34d399] to-[#059669] rounded-[8px] shadow-sm">
             <Icon symbol="gauge.with.dots.needle.67percent" class="h-[13px] w-[13px]" style="color: #ffffff" />

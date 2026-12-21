@@ -6,6 +6,7 @@ import {
   buildTimeseriesChart,
   DEFAULT_ANALYTICS_URL,
   emptyAnalyticsSummary,
+  extractReferrerDomain,
   fetchAnalyticsDashboard,
   formatCount,
   formatCountWithUnit,
@@ -21,6 +22,9 @@ import {
   openExternalUrl,
   pluralize,
   readEventText,
+  referrerBrandColor,
+  referrerFaviconUrl,
+  referrerInitial,
   selectProfile,
   siteIdentityColor,
 } from '../analytics-client'
@@ -58,6 +62,20 @@ const visDelta = derived(() => formatDelta(summary().visitors, summary().previou
 const siteColor = derived(() => {
   const p = profile()
   return p ? siteIdentityColor(p.id || p.name) : '#10b981'
+})
+const topSources = derived(() => {
+  const siteUrl = profile()?.url
+  return summary().referrers.slice(0, 3).map((r) => {
+    const domain = extractReferrerDomain(r.source)
+    return {
+      ...r,
+      metric: r.visitors || r.pageviews,
+      domain,
+      faviconUrl: domain ? referrerFaviconUrl(siteUrl, r.source) : '',
+      brandColor: referrerBrandColor(r.source),
+      initial: referrerInitial(r.source),
+    }
+  })
 })
 
 let refreshSeq = 0
@@ -358,6 +376,29 @@ onMount(() => {
         <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="formatCountWithUnit(p.pageviews, 'view')" />
       </Pressable>
       <Text :if="summary().topPages.length === 0" class="text-[11px]" style="color: secondaryLabel" :text="'No pageviews in this window.'" />
+    </View>
+
+    <View :if="topSources().length > 0" class="flex-col gap-[5px]">
+      <Text class="font-semibold text-[10px]" style="color: secondaryLabel" :text="'TOP SOURCES'" />
+      <View
+        :for="ref in topSources()"
+        :key="ref.source"
+        class="flex-row gap-[7px] items-center justify-between py-[1px]"
+      >
+        <View
+          :if="ref.domain"
+          class="overflow-hidden relative items-center justify-center shrink-0 h-[16px] w-[16px] rounded-[4px]"
+          :style="'background-color: ' + ref.brandColor"
+        >
+          <Text class="font-bold text-[9px] text-center" style="color: #ffffff" :text="ref.initial" />
+          <Image :if="ref.faviconUrl" :src="ref.faviconUrl" class="h-[16px] w-[16px] rounded-[4px]" style="position: absolute; top: 0; left: 0" />
+        </View>
+        <View :if="!ref.domain" class="items-center justify-center shrink-0 h-[16px] w-[16px] rounded-[4px]" style="background-color: separator">
+          <Icon symbol="safari" class="h-[9px] w-[9px]" style="color: secondaryLabel" />
+        </View>
+        <Text class="flex-1 text-[12px]" style="color: label" :numberOfLines="1" :text="ref.source" />
+        <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="formatCountWithUnit(ref.metric, 'visitor')" />
+      </View>
     </View>
 
     <View class="flex-col gap-[5px]">
