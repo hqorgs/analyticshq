@@ -3120,9 +3120,9 @@ onMount(() => {
               @if (vital.markerPct !== null)
                 <div class="relative mt-1.5 h-1.5 w-full bg-border rounded-full" aria-hidden="true">
                   <div class="flex overflow-hidden gap-0.5 h-full w-full rounded-full">
-                    <div class="h-full" style="width: 44%; background: var(--good)"></div>
-                    <div class="h-full" style="width: 24%; background: var(--warn)"></div>
-                    <div class="h-full" style="width: 32%; background: var(--bad)"></div>
+                    <div class="h-full w-[44%] bg-[var(--good)]"></div>
+                    <div class="h-full w-[24%] bg-[var(--warn)]"></div>
+                    <div class="h-full w-[32%] bg-[var(--bad)]"></div>
                   </div>
                   <div class="absolute top-1/2 h-2.5 w-2.5 bg-[var(--panel)] border-2 rounded-full -translate-x-1/2 -translate-y-1/2" style="left: {{ vital.markerPct }}%; border-color: {{ ratingColor(vital.rating) }}"></div>
                 </div>
@@ -4339,8 +4339,6 @@ onMount(() => {
         feature?: WorldFeature
         setStyle?: (s: object) => unknown
         bringToFront?: () => unknown
-        bindTooltip?: (content: string, options?: object) => unknown
-        unbindTooltip?: () => unknown
         getBounds?: () => unknown
       }) {
         const code = String(l.feature && l.feature.id)

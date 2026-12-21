@@ -44,6 +44,7 @@
     `.btn` that eight and six other files use in markup. --}}
 
 <main>
+<script type="module" src="/launch-intro.js" data-dashboard-launch async></script>
 {{-- Inside the container, not in @head. See the note in marketing.stx: a pushed
     <style> in the head outlives the page that pushed it, so entering on
     /dashboard applied its 23k of CSS to every route for the session. --}}
