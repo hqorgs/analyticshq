@@ -35,6 +35,10 @@ interface SeriesPoint {
 interface ChartPoint extends SeriesPoint {
   x: number
   y: number
+  barX: number
+  barW: number
+  viewsBarH: number
+  visitorsBarH: number
 }
 
 interface CountryEntry {
@@ -125,6 +129,7 @@ const switcherOpen = state<boolean>(false)
 const cmdPressed = state<boolean>(false)
 const switchingSite = state<boolean>(false)
 const hoveredPoint = state<ChartPoint | null>(null)
+const chartStyle = state<'area' | 'bars'>('area')
 const toastText = state<string>('')
 const updateStatus = state<UpdateState>({ state: 'idle', currentVersion: '1.0.0', selfUpdating: true })
 const loading = state<boolean>(true)
@@ -251,11 +256,24 @@ const seriesPoints = derived((): ChartPoint[] => {
   const max = Math.max(1, ...pts.map(p => p.pageviews))
   const w = 680
   const h = 156
-  return pts.map((pt, i) => ({
-    ...pt,
-    x: Math.round((i / (pts.length - 1)) * w),
-    y: Math.round(h - 14 - (pt.pageviews / max) * (h - 28)),
-  }))
+  const plotBottom = h - 14
+  const plotH = h - 28
+  const slotW = w / pts.length
+  const barW = Math.max(4, Math.min(26, Math.round(slotW * 0.62)))
+  return pts.map((pt, i) => {
+    const x = Math.round((i / (pts.length - 1)) * w)
+    const y = Math.round(plotBottom - (pt.pageviews / max) * plotH)
+    const yVis = Math.round(plotBottom - (pt.visitors / max) * plotH)
+    return {
+      ...pt,
+      x,
+      y,
+      barX: Math.max(0, Math.min(w - barW, Math.round(x - barW / 2))),
+      barW,
+      viewsBarH: pt.pageviews > 0 ? Math.max(3, plotBottom - y) : 0,
+      visitorsBarH: pt.visitors > 0 ? Math.max(2, plotBottom - yVis) : 0,
+    }
+  })
 })
 
 const trackingSnippet = derived(() => {
@@ -358,6 +376,21 @@ function toggleTheme(): void {
   theme.set(next)
   persistTheme(next)
   broadcastSettingsChange(SETTINGS_CHANNEL, { type: 'appearance', appearance: next })
+}
+
+function referrerDomain(source: string | undefined | null): string {
+  let raw = String(source ?? '').trim().toLowerCase()
+  if (!raw || raw === 'direct' || raw === '(direct)' || raw === 'none' || raw === 'internal' || raw === 'unknown')
+    return ''
+  if (raw.includes('://')) {
+    try { raw = new URL(raw).hostname.toLowerCase() }
+    catch { return '' }
+  }
+  else {
+    raw = (raw.split(/[/?#]/, 1)[0] || '').replace(/:\d+$/, '')
+  }
+  raw = raw.replace(/^www\./, '').replace(/\.$/, '')
+  return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(raw) ? raw : ''
 }
 
 function formatNum(n: number | undefined | null): string {
@@ -1002,19 +1035,53 @@ onDestroy(() => {
                     <p class="text-[11px] hq-fg-3">Pageviews & visitors over {{ rangeKey() }} (peak {{ formatNum(peakSeries()) }} per bucket).</p>
                   @endif
                 </div>
-                <span class="text-[11px] hq-fg-3 mono-num">{{ fetchedAt() ? ('Updated ' + formatRelative(fetchedAt())) : '' }}</span>
+                <div class="flex gap-2 items-center">
+                  <div class="flex gap-0.5 p-0.5 rounded-lg hq-surface" role="tablist" aria-label="Chart style">
+                    <button type="button" role="tab" :aria-selected="chartStyle() === 'area'" class="px-2 py-0.5 text-[11px] rounded-md hq-ghost-btn" :class="chartStyle() === 'area' ? 'hq-nav-active font-semibold' : ''" @click="chartStyle.set('area')">Area</button>
+                    <button type="button" role="tab" :aria-selected="chartStyle() === 'bars'" class="px-2 py-0.5 text-[11px] rounded-md hq-ghost-btn" :class="chartStyle() === 'bars' ? 'hq-nav-active font-semibold' : ''" @click="chartStyle.set('bars')">Bars</button>
+                  </div>
+                  <span class="text-[11px] hq-fg-3 mono-num">{{ fetchedAt() ? ('Updated ' + formatRelative(fetchedAt())) : '' }}</span>
+                </div>
               </div>
 
               @if(seriesPath())
                 <div class="pt-1">
-                  <svg viewBox="0 0 680 156" class="overflow-visible h-44 w-full" role="img" aria-label="Traffic curve" @mouseleave="hoveredPoint.set(null)">
-                    <path :d="seriesArea()" fill="var(--accent-soft)" />
-                    <path :d="seriesPath()" fill="none" stroke="var(--accent)" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" />
-                    <path :d="visitorsPath()" fill="none" stroke="var(--ok)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-                    @foreach(seriesPoints() as pt)
-                      <circle :cx="pt.x" :cy="pt.y" r="6" fill="transparent" class="cursor-pointer" @mouseenter="hoveredPoint.set(pt)" />
-                      <circle :cx="pt.x" :cy="pt.y" r="3" fill="var(--accent)" />
-                    @endforeach
+                  <svg viewBox="0 0 680 156" class="overflow-visible h-44 w-full" role="img" aria-label="Traffic trend" @mouseleave="hoveredPoint.set(null)">
+                    @if(chartStyle() === 'area')
+                      <path :d="seriesArea()" fill="var(--accent-soft)" />
+                      <path :d="seriesPath()" fill="none" stroke="var(--accent)" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" />
+                      <path :d="visitorsPath()" fill="none" stroke="var(--ok)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                      @foreach(seriesPoints() as pt)
+                        <circle :cx="pt.x" :cy="pt.y" r="6" fill="transparent" class="cursor-pointer" @mouseenter="hoveredPoint.set(pt)" />
+                        <circle :cx="pt.x" :cy="pt.y" r="3" fill="var(--accent)" />
+                      @endforeach
+                    @else
+                      @foreach(seriesPoints() as pt)
+                        <rect
+                          :x="pt.barX"
+                          :y="142 - pt.viewsBarH"
+                          :width="pt.barW"
+                          :height="pt.viewsBarH"
+                          rx="3"
+                          fill="var(--accent)"
+                          fill-opacity="0.78"
+                          class="cursor-pointer"
+                          @mouseenter="hoveredPoint.set(pt)"
+                        />
+                        @if(pt.visitorsBarH > 0)
+                          <rect
+                            :x="pt.barX + Math.round(pt.barW * 0.18)"
+                            :y="142 - pt.visitorsBarH"
+                            :width="Math.max(2, Math.round(pt.barW * 0.64))"
+                            :height="pt.visitorsBarH"
+                            rx="2"
+                            fill="var(--ok)"
+                            fill-opacity="0.88"
+                            class="pointer-events-none"
+                          />
+                        @endif
+                      @endforeach
+                    @endif
                   </svg>
                   <div class="flex justify-between mt-1 text-[10px] hq-fg-3 mono-num">
                     <span>{{ summary().timeseries[0]?.bucket || '' }}</span>
@@ -1106,7 +1173,14 @@ onDestroy(() => {
                     @foreach(summary().referrers as ref)
                       <div class="space-y-1">
                         <div class="flex gap-2 items-center justify-between text-xs">
-                          <span class="font-medium truncate">{{ ref.source }}</span>
+                          <span class="flex gap-2 items-center min-w-0 font-medium">
+                            @if(referrerDomain(ref.source))
+                              <img :src="'/__desktop/favicon?domain=' + encodeURIComponent(referrerDomain(ref.source))" width="16" height="16" loading="lazy" decoding="async" alt="" class="shrink-0 h-4 w-4 rounded-[4px] hq-surface-2">
+                            @else
+                              <span class="inline-flex items-center justify-center shrink-0 h-4 w-4 rounded-[4px] hq-fg-3 hq-surface-2" aria-hidden="true"><span class="h-3 w-3 i-hugeicons-compass-01"></span></span>
+                            @endif
+                            <span class="truncate">{{ ref.source }}</span>
+                          </span>
                           <span class="shrink-0 hq-fg-2 mono-num">{{ formatNum(ref.pageviews) }}</span>
                         </div>
                         <div class="overflow-hidden h-1.5 rounded-full hq-surface-2">

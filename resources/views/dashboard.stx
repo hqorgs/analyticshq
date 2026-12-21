@@ -3079,7 +3079,7 @@ onMount(() => {
       </div>
 
       {{-- Top sources --}}
-      <BreakdownPanel title="Top sources" :rows="referrers" labelKey="source" valueKey="views" :max="maxRef" filterKey="source" empty="No sources yet." :addFilterUrl="addFilterUrl" />
+      <BreakdownPanel title="Top sources" :rows="referrers" labelKey="source" valueKey="views" :max="maxRef" filterKey="source" :favicons="true" empty="No sources yet." :addFilterUrl="addFilterUrl" />
     </div>
 
     {{-- Core Web Vitals (#41). Directly under the pages report because that
