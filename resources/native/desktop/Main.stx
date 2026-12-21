@@ -1,4 +1,5 @@
 <script client>
+import { playLaunch, takeLaunch } from '../launch-intro'
 import type {
   AnalyticsLiveSnapshot,
   AnalyticsProfile,
@@ -682,10 +683,9 @@ function countryDetailFor(code: string): {
   if (found)
     return found
   const worldRow = NATIVE_WORLD_COUNTRIES.find(w => w.id === upper)
-  const microRow = NATIVE_MICRO_MARKERS.find(m => m.id === upper)
   return {
     code: upper,
-    displayName: friendlyCountryName(upper, worldRow?.name || microRow?.name || upper),
+    displayName: friendlyCountryName(upper, worldRow?.name || upper),
     flag: countryFlagEmoji(upper),
     region: regionForCountry(upper),
     count: 0,
@@ -1981,6 +1981,12 @@ function handleDeepLink(rawUrl: string): void {
   void refresh(true)
 }
 
+const launchPhase = state(takeLaunch() ? 'start' : 'done')
+onMount(() => {
+  if (launchPhase() !== 'done')
+    return playLaunch(phase => launchPhase.set(phase))
+})
+
 onMount(() => {
   syncNativeMenus()
   void getDesktopUpdateStatus().then((st) => {
@@ -2337,7 +2343,7 @@ onMount(() => {
           @click="toggleCustomPicker()"
         >
           <Icon symbol="calendar" class="h-[11px] w-[11px]" :style="customWindow() || customPickerOpen() ? 'color: #1B3255' : 'color: #ffffff'" />
-          <Text class="font-medium text-[11px]" :style="customWindow() || customPickerOpen() ? 'color: #1B3255' : 'color: #ffffff'" :text="customWindow() ? customWindow()!.label : 'Custom'" />
+          <Text class="font-medium text-[11px]" :style="customWindow() || customPickerOpen() ? 'color: #1B3255' : 'color: #ffffff'" :text="customWindow()?.label ?? 'Custom'" />
         </Pressable>
         <Pressable :if="profile()" class="flex-row gap-[5px] items-center justify-center px-[11px] h-[26px] border rounded-[7px]" style="background-color: #ffffff18; border-color: #ffffff26" tooltip="Refresh telemetry (Cmd+R)" @click="refresh()">
           <Icon symbol="arrow.clockwise" class="h-[11px] w-[11px]" style="color: #ffffff" />
@@ -3037,7 +3043,7 @@ onMount(() => {
         <Button
           :if="profile()"
           symbol="calendar"
-          :title="customWindow() ? customWindow()!.label : 'Custom'"
+          :title="customWindow()?.label ?? 'Custom'"
           :variant="customWindow() || customPickerOpen() ? 'primary' : 'default'"
           controlSize="small"
           tooltip="Choose a custom date range or preset"
@@ -4276,4 +4282,19 @@ onMount(() => {
       </View>
     </View>
   </Modal>
+  <View
+    :if="launchPhase() !== 'done'"
+    testID="launch-intro"
+    :accessibilityHidden="true"
+    class="absolute inset-0 items-center justify-center bg-[#f5f8ff] dark:bg-[#0b1325]"
+    :style="launchPhase() === 'fade' ? 'opacity: 0' : 'opacity: 1'"
+  >
+    <View class="flex-row items-center" :style="launchPhase() === 'start' ? 'opacity: 0.45' : 'opacity: 1'">
+      <View class="items-center justify-center mr-[14px] h-[52px] w-[52px] bg-[#1d4ed8] rounded-[14px]">
+        <Icon symbol="chart.bar.fill" class="h-[29px] w-[29px] text-white" />
+      </View>
+      <Text class="font-bold text-[#151921] text-[33px] tracking-[-1.3px] dark:text-[#f7f8fb]" :text="'Analytics'"></Text>
+      <Text class="font-bold text-[#1d4ed8] text-[33px] tracking-[-1.3px] dark:text-[#82acff]" :text="'HQ'"></Text>
+    </View>
+  </View>
 </View>

@@ -1,4 +1,5 @@
 <script client>
+import { playLaunch, takeLaunch } from '../launch-intro'
 import type { AnalyticsProfile, AnalyticsRange, AnalyticsSummary, PortfolioSiteRow } from '../analytics-client'
 import {
   activeProfile,
@@ -340,6 +341,12 @@ async function shareSnapshot(): Promise<void> {
   })
 }
 
+const launchPhase = state(takeLaunch() ? 'start' : 'done')
+onMount(() => {
+  if (launchPhase() !== 'done')
+    return playLaunch(phase => launchPhase.set(phase))
+})
+
 onMount(() => {
   void refresh(true)
   const stopAppear = onMobileAppear(() => {
@@ -350,6 +357,7 @@ onMount(() => {
 })
 </script>
 
+<View class="flex-1">
 <ScrollView class="flex-1 bg-stone-100 dark:bg-neutral-950">
   <RefreshControl :refreshing="loading()" @refresh="refresh()" />
 
@@ -744,3 +752,16 @@ onMount(() => {
     </View>
   </Modal>
 </ScrollView>
+  <View
+    :if="launchPhase() !== 'done'"
+    testID="launch-intro"
+    :accessibilityHidden="true"
+    class="absolute inset-0 items-center justify-center bg-[#f5f8ff] dark:bg-[#0b1325]"
+    :style="launchPhase() === 'fade' ? 'opacity: 0' : 'opacity: 1'"
+  >
+    <View class="flex-row items-center" :style="launchPhase() === 'start' ? 'opacity: 0.45' : 'opacity: 1'">
+      <Text class="font-bold text-[#151921] text-[33px] tracking-[-1.3px] dark:text-[#f7f8fb]" :text="'Analytics'"></Text>
+      <Text class="font-bold text-[#1d4ed8] text-[33px] tracking-[-1.3px] dark:text-[#82acff]" :text="'HQ'"></Text>
+    </View>
+  </View>
+</View>

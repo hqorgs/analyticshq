@@ -1,4 +1,5 @@
 <script client>
+import { showLaunchIntro } from '../../public/launch-intro.js'
 import {
   applyAppearance,
   broadcastSettingsChange,
@@ -770,6 +771,7 @@ let stopSettingsSync: (() => void) | null = null
 let stopSystemAppearance: (() => void) | null = null
 onMount(() => {
   theme.set(applyAppearance(readAppearance()))
+  showLaunchIntro(true)
   dragWindowFrom('[data-window-drag]')
   void installDesktopMenus({
     appName: 'AnalyticsHQ',
@@ -1465,9 +1467,9 @@ onDestroy(() => {
                       <div class="font-semibold text-3xl tracking-tight mono-num">{{ formatVitalValue(vital.metric, vital.value) }}</div>
                       <div class="space-y-1.5">
                         <div class="flex overflow-hidden relative gap-0.5 h-1.5 w-full rounded-full">
-                          <div class="h-full bg-emerald-500" style="width: 45%"></div>
-                          <div class="h-full bg-amber-500" style="width: 28%"></div>
-                          <div class="h-full bg-red-500" style="width: 27%"></div>
+                          <div class="h-full w-[45%] bg-emerald-500"></div>
+                          <div class="h-full w-[28%] bg-amber-500"></div>
+                          <div class="h-full w-[27%] bg-red-500"></div>
                           <div class="absolute top-1/2 h-2.5 w-2.5 bg-white border-2 border-neutral-900 rounded-full shadow -translate-x-1/2 -translate-y-1/2" :style="'left:' + vitalMarkerLeft(vital.metric, vital.value)"></div>
                         </div>
                         <div class="flex items-center justify-between text-[10px] hq-fg-3 mono-num">

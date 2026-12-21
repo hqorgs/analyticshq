@@ -18,6 +18,14 @@ const tabs = [
   { id: '/settings', title: 'Settings', symbol: 'gearshape.fill' },
 ]
 
+// The system launches on the same backdrop as the native wordmark.
+const launchSplash = {
+  logo: 'public/brand-mark.svg',
+  accent: '#1d4ed8',
+  size: 82,
+  shape: 'none',
+} as const
+
 export default {
   ios: {
     appName: 'AnalyticsHQ',
@@ -34,15 +42,11 @@ export default {
     url: mobileUrl,
     appearance: 'system',
     darkMode: true,
-    backgroundColor: '#f5f5f4',
-    backgroundColorDark: '#0a0a0a',
+    backgroundColor: '#f5f8ff',
+    backgroundColorDark: '#0b1325',
     tintColor: '#2563eb',
     appIcon: 'resources/desktop/icon.png',
-    splash: {
-      accent: '#2563eb',
-      size: 96,
-      shape: 'rounded',
-    },
+    splash: launchSplash,
     orientations: ['portrait', 'portrait-upside-down', 'landscape-left', 'landscape-right'],
     urlSchemes: ['analyticshq'],
     privacy: {
@@ -77,14 +81,10 @@ export default {
     url: mobileUrl,
     appearance: 'system',
     darkMode: true,
-    backgroundColor: '#f5f5f4',
-    backgroundColorDark: '#0a0a0a',
+    backgroundColor: '#f5f8ff',
+    backgroundColorDark: '#0b1325',
     appIcon: 'resources/desktop/icon.png',
-    splash: {
-      accent: '#2563eb',
-      size: 96,
-      shape: 'rounded',
-    },
+    splash: launchSplash,
     urlSchemes: ['analyticshq'],
     capabilities: {
       haptics: true,
