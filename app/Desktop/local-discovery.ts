@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { decryptValue, isEncryptedValue } from '@stacksjs/env'
+import { fetchFaviconResponse } from '../Support/favicon'
 
 export type HQServiceId = 'bughq' | 'loghq' | 'analyticshq' | 'commshq' | 'statushq' | 'hqsupport'
 
@@ -724,6 +725,56 @@ return async function handleNativeDesktopAgent(request: Request): Promise<Respon
       writeSecureJson(profilesPath(), saved)
     }
     return jsonResponse({ ok: true, snapshot: buildSnapshot(false) })
+  }
+
+  if (request.method === 'GET' && url.pathname === '/__desktop/favicon') {
+    const format = url.searchParams.get('format') === 'raster' ? 'raster' : 'auto'
+    return fetchFaviconResponse(url.searchParams.get('domain'), format)
+  }
+
+  if (request.method === 'POST' && url.pathname === '/__desktop/local-projects/pick-folder') {
+    if (process.platform !== 'darwin')
+      return jsonResponse({ error: 'Native folder picker is only available on macOS.' }, 501)
+    try {
+      const proc = Bun.spawn([
+        'osascript',
+        '-e',
+        'POSIX path of (choose folder with prompt "Select a project folder to scan for AnalyticsHQ sites:")',
+      ], { stdout: 'pipe', stderr: 'pipe' })
+      const code = await proc.exited
+      if (code !== 0)
+        return jsonResponse({ cancelled: true })
+      const picked = (await new Response(proc.stdout).text()).trim().replace(/\/+$/, '')
+      if (!picked)
+        return jsonResponse({ cancelled: true })
+      return jsonResponse({ ok: true, path: toTildePath(picked) })
+    }
+    catch {
+      return jsonResponse({ cancelled: true })
+    }
+  }
+
+  if (request.method === 'POST' && url.pathname === '/__desktop/notify') {
+    if (process.platform !== 'darwin')
+      return jsonResponse({ ok: false })
+    const payload = await request.json().catch(() => null) as { title?: string, body?: string, subtitle?: string } | null
+    const title = String(payload?.title ?? 'AnalyticsHQ').slice(0, 120)
+    const body = String(payload?.body ?? '').slice(0, 260)
+    const subtitle = String(payload?.subtitle ?? '').slice(0, 120)
+    if (!body)
+      return jsonResponse({ ok: false }, 400)
+    try {
+      const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+      const script = subtitle
+        ? `display notification "${esc(body)}" with title "${esc(title)}" subtitle "${esc(subtitle)}"`
+        : `display notification "${esc(body)}" with title "${esc(title)}"`
+      const proc = Bun.spawn(['osascript', '-e', script], { stdout: 'ignore', stderr: 'ignore' })
+      const code = await proc.exited
+      return jsonResponse({ ok: code === 0 })
+    }
+    catch {
+      return jsonResponse({ ok: false })
+    }
   }
 
   if (request.method === 'GET' && url.pathname === '/__desktop/settings') {

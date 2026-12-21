@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import process from 'node:process'
 import { createProfileManager, maskKey, normalizeHost, parseDeepLink } from './profiles'
+import { fetchFaviconResponse } from '../Support/favicon'
 
 const VENDOR_MIME: Record<string, string> = {
   'ts-maps.js': 'application/javascript; charset=utf-8',
@@ -77,6 +78,11 @@ export function createAnalyticsHqDesktopAgent(options: AnalyticsHqDesktopAgentOp
     const url = new URL(request.url)
     if (!url.pathname.startsWith('/__desktop/'))
       return undefined
+
+    if (request.method === 'GET' && url.pathname === '/__desktop/favicon') {
+      const format = url.searchParams.get('format') === 'raster' ? 'raster' : 'auto'
+      return fetchFaviconResponse(url.searchParams.get('domain'), format, fetcher)
+    }
 
     if (request.method === 'GET' && url.pathname === '/__desktop/intent') {
       const intent = pendingIntent
