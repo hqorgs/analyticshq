@@ -30,10 +30,17 @@ import {
 } from '../analytics-client'
 import {
   copyToClipboard,
+  desktopScheme,
   focusNativeMainWindow,
   onDesktopMessage,
+  onDesktopScheme,
   showNativeContextMenu,
 } from '../desktop-sync'
+import { desktopTheme, selectedTheme } from './appearance'
+
+const scheme = state(desktopScheme())
+const themeId = state(selectedTheme(scheme()))
+const theme = derived(() => desktopTheme(scheme(), themeId()))
 
 const RANGE_ITEMS = [
   { label: '24h', value: '24h' },
@@ -246,7 +253,13 @@ const livePoll = useInterval(() => {
 }, 30_000, { immediate: false })
 
 onMount(() => {
+  const stopScheme = onDesktopScheme((next) => {
+    scheme.set(next)
+    themeId.set(selectedTheme(next))
+  })
   const stopMessages = onDesktopMessage((msg) => {
+    if (msg.type === 'analyticshq:theme' && typeof msg.id === 'string' && msg.scheme === scheme())
+      themeId.set(msg.id)
     if (msg.type === 'hq:sync') {
       hoveredIdx.set(-1)
       void refresh(true)
@@ -255,6 +268,7 @@ onMount(() => {
   void refresh().finally(() => livePoll.resume())
   return () => {
     livePoll.pause()
+    stopScheme()
     stopMessages()
   }
 })
@@ -269,20 +283,20 @@ onMount(() => {
       @contextmenu="openSiteMenu()"
     >
       <View class="h-[8px] w-[8px] rounded-full" :style="'background-color: ' + siteColor()" />
-      <Text class="flex-1 font-semibold text-[13px]" style="color: label" :numberOfLines="1" :text="profile()?.name || 'AnalyticsHQ'" />
-      <Icon :if="profiles().length > 1" symbol="chevron.up.chevron.down" class="h-[10px] w-[10px]" style="color: secondaryLabel" />
+      <Text class="flex-1 font-semibold text-[13px]" :style="theme().text" :numberOfLines="1" :text="profile()?.name || 'AnalyticsHQ'" />
+      <Icon :if="profiles().length > 1" symbol="chevron.up.chevron.down" class="h-[10px] w-[10px]" :style="theme().secondary" />
     </Pressable>
     <View class="flex-row gap-[6px] items-center">
-      <View class="flex-row gap-[5px] items-center px-[8px] py-[2px] rounded-full" :style="summary().realtimeVisitors > 0 ? 'background-color: #10b98122' : 'background-color: #94a3b820'">
-        <View class="h-[6px] w-[6px] rounded-full" :style="summary().realtimeVisitors > 0 ? 'background-color: #10b981' : 'background-color: #94a3b8'" />
-        <Text class="font-bold text-[11px]" :style="summary().realtimeVisitors > 0 ? 'color: #059669' : 'color: secondaryLabel'" :text="formatCount(summary().realtimeVisitors) + ' live'" />
+      <View class="flex-row gap-[5px] items-center px-[8px] py-[2px] rounded-full" :style="summary().realtimeVisitors > 0 ? theme().successTint : theme().button">
+        <View class="h-[6px] w-[6px] rounded-full" :style="summary().realtimeVisitors > 0 ? theme().dotSuccess : theme().dotMuted" />
+        <Text class="font-bold text-[11px]" :style="summary().realtimeVisitors > 0 ? theme().good : theme().secondary" :text="formatCount(summary().realtimeVisitors) + ' live'" />
       </View>
       <Button symbol="gearshape" title="Settings" :iconOnly="true" controlSize="small" tooltip="Open AnalyticsHQ Settings" @click="openSettings()" />
     </View>
   </View>
 
   <View :if="!profile()" class="flex-col gap-[8px] py-[12px]">
-    <Text class="text-[12px]" style="color: secondaryLabel" :text="'Open AnalyticsHQ to connect your first site.'" />
+    <Text class="text-[12px]" :style="theme().secondary" :text="'Open AnalyticsHQ to connect your first site.'" />
     <Button variant="primary" title="Open AnalyticsHQ" @click="focusMainWindow()" />
   </View>
 
@@ -290,7 +304,7 @@ onMount(() => {
     <View class="flex-row gap-[6px] items-center justify-between">
       <View class="flex-row gap-[6px] items-center">
         <ActivityIndicator :if="loading()" class="h-[11px] w-[11px]" />
-        <Text class="font-semibold text-[10px]" style="color: secondaryLabel" :text="updatedAt() ? ('SYNCED ' + updatedAt()) : 'LIVE SUMMARY'" />
+        <Text class="font-semibold text-[10px]" :style="theme().secondary" :text="updatedAt() ? ('SYNCED ' + updatedAt()) : 'LIVE SUMMARY'" />
       </View>
       <NativeSegmentedControl
         :items="RANGE_ITEMS"
@@ -302,33 +316,33 @@ onMount(() => {
     </View>
 
     <View class="flex-row gap-[8px]">
-      <View class="flex-1 flex-col gap-[2px] p-[10px] border rounded-[10px]" style="background-color: controlBackground; border-color: separator">
+      <View class="flex-1 flex-col gap-[2px] p-[10px] border rounded-[10px]" :style="theme().card">
         <View class="flex-row items-center justify-between">
-          <Text class="font-semibold text-[10px]" style="color: secondaryLabel" :text="popoverRange().toUpperCase() + ' ' + pluralize(summary().pageviews, 'PAGEVIEW')" />
-          <Text :if="!pvDelta().neutral" class="font-bold text-[10px]" :style="pvDelta().positive ? 'color: #059669' : 'color: #dc2626'" :text="pvDelta().label" />
+          <Text class="font-semibold text-[10px]" :style="theme().secondary" :text="popoverRange().toUpperCase() + ' ' + pluralize(summary().pageviews, 'PAGEVIEW')" />
+          <Text :if="!pvDelta().neutral" class="font-bold text-[10px]" :style="pvDelta().positive ? theme().good : theme().alert" :text="pvDelta().label" />
         </View>
-        <Text class="font-bold text-[19px]" style="color: label" :text="formatCount(summary().pageviews)" />
+        <Text class="font-bold text-[19px]" :style="theme().text" :text="formatCount(summary().pageviews)" />
       </View>
-      <View class="flex-1 flex-col gap-[2px] p-[10px] border rounded-[10px]" style="background-color: controlBackground; border-color: separator">
+      <View class="flex-1 flex-col gap-[2px] p-[10px] border rounded-[10px]" :style="theme().card">
         <View class="flex-row items-center justify-between">
-          <Text class="font-semibold text-[10px]" style="color: secondaryLabel" :text="popoverRange().toUpperCase() + ' ' + pluralize(summary().visitors, 'VISITOR')" />
-          <Text :if="!visDelta().neutral" class="font-bold text-[10px]" :style="visDelta().positive ? 'color: #059669' : 'color: #dc2626'" :text="visDelta().label" />
+          <Text class="font-semibold text-[10px]" :style="theme().secondary" :text="popoverRange().toUpperCase() + ' ' + pluralize(summary().visitors, 'VISITOR')" />
+          <Text :if="!visDelta().neutral" class="font-bold text-[10px]" :style="visDelta().positive ? theme().good : theme().alert" :text="visDelta().label" />
         </View>
-        <Text class="font-bold text-[19px]" style="color: label" :text="formatCount(summary().visitors)" />
+        <Text class="font-bold text-[19px]" :style="theme().text" :text="formatCount(summary().visitors)" />
       </View>
     </View>
 
-    <View class="flex-row items-center justify-between px-[8px] py-[5px] border rounded-[8px]" style="background-color: controlBackground; border-color: separator">
-      <Text class="text-[10px]" style="color: secondaryLabel" :text="Math.round(summary().bounceRate) + '% bounce'" />
-      <Text class="text-[10px]" style="color: secondaryLabel" :text="formatPagesPerSession(summary().pageviews, summary().sessions) + ' pg/sess'" />
-      <Text class="text-[10px]" style="color: secondaryLabel" :text="formatDuration(summary().avgDurationSeconds) + ' avg'" />
+    <View class="flex-row items-center justify-between px-[8px] py-[5px] border rounded-[8px]" :style="theme().card">
+      <Text class="text-[10px]" :style="theme().secondary" :text="Math.round(summary().bounceRate) + '% bounce'" />
+      <Text class="text-[10px]" :style="theme().secondary" :text="formatPagesPerSession(summary().pageviews, summary().sessions) + ' pg/sess'" />
+      <Text class="text-[10px]" :style="theme().secondary" :text="formatDuration(summary().avgDurationSeconds) + ' avg'" />
     </View>
 
     <!-- Interactive Hover Sparkline -->
-    <View :if="summary().timeseries.length > 0" class="flex-col gap-[4px] p-[8px] border rounded-[8px]" style="background-color: controlBackground; border-color: separator">
+    <View :if="summary().timeseries.length > 0" class="flex-col gap-[4px] p-[8px] border rounded-[8px]" :style="theme().card">
       <View class="flex-row items-center justify-between">
-        <Text class="font-semibold text-[10px]" style="color: secondaryLabel" :text="hoveredPt() ? (hoveredPt()?.fullLabel || '') : ('TRAFFIC (' + popoverRange().toUpperCase() + ')')" />
-        <Text class="font-semibold text-[10px]" style="color: #2563eb" :text="hoveredPt() ? (formatCountWithUnit(hoveredPt()?.pageviews || 0, 'view') + ' · ' + formatCountWithUnit(hoveredPt()?.visitors || 0, 'visitor')) : (spark().peakPoint ? ('Peak ' + formatCount(spark().peakPoint?.pageviews || 0) + ' · Hover to inspect') : 'Hover to inspect')" />
+        <Text class="font-semibold text-[10px]" :style="theme().secondary" :text="hoveredPt() ? (hoveredPt()?.fullLabel || '') : ('TRAFFIC (' + popoverRange().toUpperCase() + ')')" />
+        <Text class="font-semibold text-[10px]" :style="theme().link" :text="hoveredPt() ? (formatCountWithUnit(hoveredPt()?.pageviews || 0, 'view') + ' · ' + formatCountWithUnit(hoveredPt()?.visitors || 0, 'visitor')) : (spark().peakPoint ? ('Peak ' + formatCount(spark().peakPoint?.pageviews || 0) + ' · Hover to inspect') : 'Hover to inspect')" />
       </View>
       <svg
         testID="menubar-sparkline"
@@ -344,21 +358,21 @@ onMount(() => {
           :y1="spark().avgY"
           :x2="spark().plotRight"
           :y2="spark().avgY"
-          stroke="#d97706"
+          :stroke="theme().warning"
           stroke-opacity="0.45"
           stroke-width="1"
           stroke-dasharray="4 3"
         />
-        <path :d="spark().areaPath" fill="#2563eb" fill-opacity="0.16" />
-        <path :d="spark().viewsLine" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-        <path :d="spark().visitorsLine" fill="none" stroke="#10b981" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+        <path :d="spark().areaPath" :fill="theme().accentSolid" fill-opacity="0.16" />
+        <path :d="spark().viewsLine" fill="none" :stroke="theme().accentSolid" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        <path :d="spark().visitorsLine" fill="none" :stroke="theme().success" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
         <line
           :if="hoveredPt()"
           :x1="hoveredPt()?.x ?? 0"
           :y1="spark().plotTop"
           :x2="hoveredPt()?.x ?? 0"
           :y2="spark().plotBottom"
-          stroke="#2563eb"
+          :stroke="theme().accentSolid"
           stroke-opacity="0.55"
           stroke-width="1.1"
           stroke-dasharray="3 2"
@@ -368,7 +382,7 @@ onMount(() => {
           :cx="hoveredPt()?.x ?? 0"
           :cy="hoveredPt()?.yViews ?? 0"
           r="5.5"
-          fill="#2563eb"
+          :fill="theme().accentSolid"
           fill-opacity="0.24"
         />
         <circle
@@ -376,7 +390,7 @@ onMount(() => {
           :cx="hoveredPt()?.x ?? 0"
           :cy="hoveredPt()?.yViews ?? 0"
           r="3.2"
-          fill="#2563eb"
+          :fill="theme().accentSolid"
           stroke="#ffffff"
           stroke-width="1.2"
         />
@@ -385,7 +399,7 @@ onMount(() => {
           :cx="hoveredPt()?.x ?? 0"
           :cy="hoveredPt()?.yVisitors ?? 0"
           r="2.6"
-          fill="#10b981"
+          :fill="theme().success"
           stroke="#ffffff"
           stroke-width="1"
         />
@@ -393,7 +407,7 @@ onMount(() => {
     </View>
 
     <View class="flex-col gap-[5px]">
-      <Text class="font-semibold text-[10px]" style="color: secondaryLabel" :text="'TOP PAGES (' + popoverRange().toUpperCase() + ')'" />
+      <Text class="font-semibold text-[10px]" :style="theme().secondary" :text="'TOP PAGES (' + popoverRange().toUpperCase() + ')'" />
       <Pressable
         :for="p in summary().topPages.slice(0, 3)"
         :key="p.path"
@@ -402,14 +416,14 @@ onMount(() => {
         @click="openPageInWeb(p.path)"
         @contextmenu="copyPagePath(p.path)"
       >
-        <Text class="flex-1 text-[12px]" style="color: label" :numberOfLines="1" :text="p.path" />
-        <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="formatCountWithUnit(p.pageviews, 'view')" />
+        <Text class="flex-1 text-[12px]" :style="theme().text" :numberOfLines="1" :text="p.path" />
+        <Text class="font-semibold text-[11px]" :style="theme().secondary" :text="formatCountWithUnit(p.pageviews, 'view')" />
       </Pressable>
-      <Text :if="summary().topPages.length === 0" class="text-[11px]" style="color: secondaryLabel" :text="'No pageviews in this window.'" />
+      <Text :if="summary().topPages.length === 0" class="text-[11px]" :style="theme().secondary" :text="'No pageviews in this window.'" />
     </View>
 
     <View :if="topSources().length > 0" class="flex-col gap-[5px]">
-      <Text class="font-semibold text-[10px]" style="color: secondaryLabel" :text="'TOP SOURCES'" />
+      <Text class="font-semibold text-[10px]" :style="theme().secondary" :text="'TOP SOURCES'" />
       <View
         :for="ref in topSources()"
         :key="ref.source"
@@ -423,16 +437,16 @@ onMount(() => {
           <Text class="font-bold text-[9px] text-center" style="color: #ffffff" :text="ref.initial" />
           <Image :if="ref.faviconUrl" :src="ref.faviconUrl" class="h-[16px] w-[16px] rounded-[4px]" style="position: absolute; top: 0; left: 0" />
         </View>
-        <View :if="!ref.domain" class="items-center justify-center shrink-0 h-[16px] w-[16px] rounded-[4px]" style="background-color: separator">
-          <Icon symbol="safari" class="h-[9px] w-[9px]" style="color: secondaryLabel" />
+        <View :if="!ref.domain" class="items-center justify-center shrink-0 h-[16px] w-[16px] rounded-[4px]" :style="theme().track">
+          <Icon symbol="safari" class="h-[9px] w-[9px]" :style="theme().secondary" />
         </View>
-        <Text class="flex-1 text-[12px]" style="color: label" :numberOfLines="1" :text="ref.source" />
-        <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="formatCountWithUnit(ref.metric, 'visitor')" />
+        <Text class="flex-1 text-[12px]" :style="theme().text" :numberOfLines="1" :text="ref.source" />
+        <Text class="font-semibold text-[11px]" :style="theme().secondary" :text="formatCountWithUnit(ref.metric, 'visitor')" />
       </View>
     </View>
 
     <View class="flex-col gap-[5px]">
-      <Text class="font-semibold text-[10px]" style="color: secondaryLabel" :text="'TOP COUNTRIES'" />
+      <Text class="font-semibold text-[10px]" :style="theme().secondary" :text="'TOP COUNTRIES'" />
       <Pressable
         :for="c in summary().countries.slice(0, 3)"
         :key="c.code"
@@ -440,13 +454,13 @@ onMount(() => {
         tooltip="Click to open country filtered in web dashboard"
         @click="openCountryInWeb(c.code)"
       >
-        <Text class="flex-1 text-[12px]" style="color: label" :numberOfLines="1" :text="(c.flag + ' ' + friendlyCountryName(c.code, c.name)).trim()" />
-        <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="formatCountWithUnit(c.count, 'view')" />
+        <Text class="flex-1 text-[12px]" :style="theme().text" :numberOfLines="1" :text="(c.flag + ' ' + friendlyCountryName(c.code, c.name)).trim()" />
+        <Text class="font-semibold text-[11px]" :style="theme().secondary" :text="formatCountWithUnit(c.count, 'view')" />
       </Pressable>
-      <Text :if="summary().countries.length === 0" class="text-[11px]" style="color: secondaryLabel" :text="'No country data in this window.'" />
+      <Text :if="summary().countries.length === 0" class="text-[11px]" :style="theme().secondary" :text="'No country data in this window.'" />
     </View>
 
-    <View class="h-[1px]" style="background-color: separator" />
+    <View class="h-[1px]" :style="theme().track" />
 
     <View class="flex-row gap-[6px] items-center justify-between">
       <Button variant="primary" class="flex-1" title="Open App" controlSize="small" @click="focusMainWindow()" />
