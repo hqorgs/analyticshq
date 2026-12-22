@@ -589,7 +589,7 @@ onMount(() => {
       >
         <View class="flex-row gap-[6px] items-center">
           <Button :title="testingConnection() ? 'Testing...' : 'Test Connection'" controlSize="small" @click="testActiveConnection()" />
-          <Button symbol="safari" title="Web" controlSize="small" @click="openExternalUrl(dashboardUrl() + '?site=' + encodeURIComponent(profile()!.siteId))" />
+          <Button symbol="safari" title="Web" controlSize="small" @click="openExternalUrl(dashboardUrl() + '?site=' + encodeURIComponent(profile()?.siteId || ''))" />
         </View>
       </SettingsRow>
       <SettingsRow

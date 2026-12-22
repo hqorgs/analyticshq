@@ -327,37 +327,67 @@ onMount(() => {
     <!-- Interactive Hover Sparkline -->
     <View :if="summary().timeseries.length > 0" class="flex-col gap-[4px] p-[8px] border rounded-[8px]" style="background-color: controlBackground; border-color: separator">
       <View class="flex-row items-center justify-between">
-        <Text class="font-semibold text-[10px]" style="color: secondaryLabel" :text="hoveredPt() ? hoveredPt()!.fullLabel : ('TRAFFIC (' + popoverRange().toUpperCase() + ')')" />
-        <Text class="font-semibold text-[10px]" style="color: #2563eb" :text="hoveredPt() ? (formatCountWithUnit(hoveredPt()!.pageviews, 'view') + ' · ' + formatCountWithUnit(hoveredPt()!.visitors, 'visitor')) : 'Hover to inspect'" />
+        <Text class="font-semibold text-[10px]" style="color: secondaryLabel" :text="hoveredPt() ? (hoveredPt()?.fullLabel || '') : ('TRAFFIC (' + popoverRange().toUpperCase() + ')')" />
+        <Text class="font-semibold text-[10px]" style="color: #2563eb" :text="hoveredPt() ? (formatCountWithUnit(hoveredPt()?.pageviews || 0, 'view') + ' · ' + formatCountWithUnit(hoveredPt()?.visitors || 0, 'visitor')) : (spark().peakPoint ? ('Peak ' + formatCount(spark().peakPoint?.pageviews || 0) + ' · Hover to inspect') : 'Hover to inspect')" />
       </View>
       <svg
+        testID="menubar-sparkline"
         viewBox="0 0 296 60"
         class="h-[56px] w-full"
         @pointermove="handleSparkMove($event)"
         @hover-change="handleSparkHover($event)"
+        @click="focusMainWindow()"
       >
+        <line
+          :if="spark().avgPageviews > 0"
+          :x1="spark().plotLeft"
+          :y1="spark().avgY"
+          :x2="spark().plotRight"
+          :y2="spark().avgY"
+          stroke="#d97706"
+          stroke-opacity="0.45"
+          stroke-width="1"
+          stroke-dasharray="4 3"
+        />
         <path :d="spark().areaPath" fill="#2563eb" fill-opacity="0.16" />
         <path :d="spark().viewsLine" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
         <path :d="spark().visitorsLine" fill="none" stroke="#10b981" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
         <line
           :if="hoveredPt()"
-          :x1="hoveredPt()!.x"
+          :x1="hoveredPt()?.x ?? 0"
           :y1="spark().plotTop"
-          :x2="hoveredPt()!.x"
+          :x2="hoveredPt()?.x ?? 0"
           :y2="spark().plotBottom"
           stroke="#2563eb"
-          stroke-opacity="0.45"
-          stroke-width="1"
+          stroke-opacity="0.55"
+          stroke-width="1.1"
           stroke-dasharray="3 2"
         />
         <circle
           :if="hoveredPt()"
-          :cx="hoveredPt()!.x"
-          :cy="hoveredPt()!.yViews"
+          :cx="hoveredPt()?.x ?? 0"
+          :cy="hoveredPt()?.yViews ?? 0"
+          r="5.5"
+          fill="#2563eb"
+          fill-opacity="0.24"
+        />
+        <circle
+          :if="hoveredPt()"
+          :cx="hoveredPt()?.x ?? 0"
+          :cy="hoveredPt()?.yViews ?? 0"
           r="3.2"
           fill="#2563eb"
           stroke="#ffffff"
           stroke-width="1.2"
+        />
+        <circle
+          :if="hoveredPt()"
+          :cx="hoveredPt()?.x ?? 0"
+          :cy="hoveredPt()?.yVisitors ?? 0"
+          r="2.6"
+          fill="#10b981"
+          stroke="#ffffff"
+          stroke-width="1"
         />
       </svg>
     </View>

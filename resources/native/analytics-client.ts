@@ -1816,11 +1816,18 @@ export function buildVitalsMarkdownReport(
   return lines.join('\n')
 }
 
+export interface LiveSparklinePoint {
+  index: number
+  value: number
+  x: number
+  y: number
+}
+
 export function buildLiveSparkline(
   values: readonly number[],
   width = 148,
   height = 34,
-): { linePath: string, areaPath: string, lastX: number, lastY: number, maxVal: number } {
+): { linePath: string, areaPath: string, lastX: number, lastY: number, maxVal: number, points: LiveSparklinePoint[] } {
   const pts = values.length > 0 ? values : [0]
   const padX = 4
   const padY = 5
@@ -1828,10 +1835,10 @@ export function buildLiveSparkline(
   const plotH = Math.max(8, height - padY * 2)
   const maxVal = Math.max(1, ...pts)
   const denom = Math.max(1, pts.length - 1)
-  const coords = pts.map((v, i) => {
+  const coords: LiveSparklinePoint[] = pts.map((v, i) => {
     const x = pts.length === 1 ? width - padX : padX + (i / denom) * plotW
     const y = padY + plotH - (Math.max(0, v) / maxVal) * plotH
-    return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }
+    return { index: i, value: Math.max(0, v), x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }
   })
   const linePath = coords.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x} ${p.y}`).join(' ')
   const baseline = Math.round((padY + plotH) * 10) / 10
@@ -1839,7 +1846,42 @@ export function buildLiveSparkline(
     ? `${linePath} L${coords[coords.length - 1].x} ${baseline} L${coords[0].x} ${baseline} Z`
     : ''
   const last = coords[coords.length - 1]
-  return { linePath, areaPath, lastX: last.x, lastY: last.y, maxVal }
+  return { linePath, areaPath, lastX: last.x, lastY: last.y, maxVal, points: coords }
+}
+
+export interface MapViewportRect {
+  vx: number
+  vy: number
+  vw: number
+  vh: number
+  viewBox: string
+  zoomScale: number
+}
+
+/**
+ * Computes a clamped SVG viewBox for the 800x380 Natural Earth I map given a base
+ * region, an optional zoom multiplier (1..4), and an optional focal coordinate.
+ */
+export function computeMapViewport(
+  base: { vx: number, vy: number, vw: number, vh: number },
+  zoomLevel = 1,
+  focus?: { cx: number, cy: number } | null,
+): MapViewportRect {
+  const clampedZoom = Math.max(1, Math.min(4, Number.isFinite(zoomLevel) ? zoomLevel : 1))
+  const vw = Math.max(120, Math.min(800, Math.round((base.vw / clampedZoom) * 10) / 10))
+  const vh = Math.max(57, Math.min(380, Math.round((base.vh / clampedZoom) * 10) / 10))
+  const centerX = focus ? focus.cx : (base.vx + base.vw / 2)
+  const centerY = focus ? focus.cy : (base.vy + base.vh / 2)
+  const vx = Math.max(0, Math.min(800 - vw, Math.round((centerX - vw / 2) * 10) / 10))
+  const vy = Math.max(0, Math.min(380 - vh, Math.round((centerY - vh / 2) * 10) / 10))
+  return {
+    vx,
+    vy,
+    vw,
+    vh,
+    viewBox: `${vx} ${vy} ${vw} ${vh}`,
+    zoomScale: Math.round((vw / 800) * 1000) / 1000,
+  }
 }
 
 export function browserSymbol(browser: string): string {

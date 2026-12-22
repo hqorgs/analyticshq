@@ -20,6 +20,7 @@ import {
   buildPortfolioMarkdownReport,
   buildTimeseriesChart,
   buildVitalsMarkdownReport,
+  computeMapViewport,
   DEFAULT_ANALYTICS_URL,
   deviceSymbol,
   emptyAnalyticsSummary,
@@ -209,6 +210,10 @@ const AUDIENCE_MAP_ITEMS = [
   { label: 'Apple Maps', value: 'mapkit' },
 ]
 const MAP_REGION_ITEMS = NATIVE_MAP_REGIONS.map(r => ({ label: r.label, value: r.id }))
+const MAP_METRIC_ITEMS = [
+  { label: 'Views', value: 'views' },
+  { label: 'Visitors', value: 'visitors' },
+]
 const ACQUISITION_ITEMS = [
   { label: 'Referrers', value: 'referrers' },
   { label: 'UTM Sources', value: 'utm-sources' },
@@ -300,10 +305,14 @@ const geoTab = state<GeoViewTab>('countries')
 const countrySearch = state('')
 const audienceMapMode = state<'vector' | 'mapkit'>('vector')
 const mapRegion = state<'world' | 'na' | 'eu' | 'apac' | 'latam'>('world')
+const mapMetric = state<'views' | 'visitors'>('views')
+const mapZoomLevel = state(1)
+const mapFocusCode = state('')
 const acquisitionTab = state<AcquisitionTab>('referrers')
 const realtimeMapMode = state<'mapkit' | 'vector'>('vector')
 const liveConnected = state(false)
 const liveHistory = state<number[]>([])
+const hoveredLiveIdx = state(-1)
 
 const pageSearch = state('')
 const pageSort = state<PageSortMode>('pageviews')
@@ -399,22 +408,75 @@ const chartTooltipBox = derived(() => {
   if (!pt)
     return null
   const showPrev = comparePrevious() && chartModel().hasPreviousSeries && pt.prevPageviews != null
-  const boxW = 204
-  const boxH = showPrev ? 68 : 54
+  const viewsPerVis = pt.visitors > 0 ? Math.round((pt.pageviews / pt.visitors) * 10) / 10 : 0
+  const line1 = `${formatCountWithUnit(pt.pageviews, 'pageview')}${pt.sharePct > 0 ? ` (${pt.sharePct}%)` : ''}`
+  const line2 = `${formatCountWithUnit(pt.visitors, 'visitor')}${viewsPerVis > 0 ? ` · ${viewsPerVis} pg/vis` : ''}`
+  const line3 = showPrev ? `Prev: ${formatCount(pt.prevPageviews ?? 0)}${pt.prevDeltaLabel ? ` (${pt.prevDeltaLabel})` : ''}` : ''
+  const maxChars = Math.max(pt.fullLabel.length, line1.length + 3, line2.length + 3, line3.length + 3)
+  const boxW = Math.max(194, Math.min(258, Math.round(maxChars * 5.9 + 26)))
+  const boxH = showPrev ? 70 : 56
   const flipLeft = pt.x + boxW + 22 > chartModel().plotRight
   const x = flipLeft ? Math.max(chartModel().plotLeft + 4, pt.x - boxW - 12) : pt.x + 12
   const anchorY = chartMetricMode() === 'visitors' ? pt.yVisitors : Math.min(pt.yViews, pt.yVisitors)
-  const y = Math.max(chartModel().plotTop + 2, Math.min(chartModel().plotBottom - boxH - 4, anchorY - 12))
+  const y = Math.max(chartModel().plotTop + 2, Math.min(chartModel().plotBottom - boxH - 4, anchorY - 14))
+  const isDark = scheme() === 'dark'
   return {
     x,
     y,
     w: boxW,
     h: boxH,
-    textX: x + 11,
+    dotX: x + 13,
+    textX: x + 22,
+    headerX: x + 10,
+    bg: isDark ? '#0b1324' : '#ffffff',
+    border: isDark ? '#38bdf8' : '#0284c7',
+    headerColor: isDark ? '#f8fafc' : '#0f172a',
+    viewsColor: isDark ? '#7dd3fc' : '#0369a1',
+    visitorsColor: isDark ? '#5eead4' : '#0f766e',
+    prevColor: isDark ? '#c4b5fd' : '#6d28d9',
     header: pt.fullLabel,
-    line1: `${formatCountWithUnit(pt.pageviews, 'pageview')}${pt.sharePct > 0 ? ` (${pt.sharePct}%)` : ''}`,
-    line2: formatCountWithUnit(pt.visitors, 'visitor'),
-    line3: showPrev ? `Prev: ${formatCount(pt.prevPageviews ?? 0)}${pt.prevDeltaLabel ? ` (${pt.prevDeltaLabel})` : ''}` : '',
+    line1,
+    line2,
+    line3,
+  }
+})
+
+const chartPrevBars = derived(() => {
+  if (chartStyle() !== 'bars' || !comparePrevious() || !chartModel().hasPreviousSeries || chartMetricMode() === 'visitors')
+    return []
+  return chartModel().points.filter(pt => pt.prevBarH > 0)
+})
+
+const chartViewsBars = derived(() => {
+  if (chartStyle() !== 'bars' || chartMetricMode() === 'visitors')
+    return []
+  return chartModel().points.filter(pt => pt.viewsBarH > 0)
+})
+
+const chartVisitorsBars = derived(() => {
+  if (chartStyle() !== 'bars' || chartMetricMode() === 'pageviews')
+    return []
+  return chartModel().points.filter(pt => pt.visitorsBarH > 0)
+})
+
+const chartPeakLabel = derived(() => {
+  const pk = chartModel().peakPoint
+  if (!pk)
+    return ''
+  return `Peak: ${formatCountWithUnit(pk.pageviews, 'pageview')} at ${pk.fullLabel} · Click to pin`
+})
+
+const chartHoverBand = derived(() => {
+  const pt = hoveredChartPoint()
+  if (!pt)
+    return null
+  const w = Math.max(12, Math.round((pt.barW + 8) * 10) / 10)
+  const x = Math.max(chartModel().plotLeft, Math.min(chartModel().plotRight - w, Math.round((pt.x - w / 2) * 10) / 10))
+  return {
+    x,
+    y: chartModel().plotTop,
+    w,
+    h: Math.max(1, chartModel().plotBottom - chartModel().plotTop),
   }
 })
 
@@ -658,15 +720,38 @@ const topCountriesRight = derived(() => filteredCountries().slice(6, 12))
 const regionSummaries = derived(() => groupCountriesByRegion(summary().countries))
 
 const countryCountMap = derived(() => {
+  const useVisitors = activeSection() === 'audience' && mapMetric() === 'visitors'
   const map: Record<string, number> = {}
   for (const c of summary().countries)
-    map[c.code.toUpperCase()] = c.count
+    map[c.code.toUpperCase()] = useVisitors ? c.visitors : c.count
   return map
 })
 
 const maxCountryCount = derived(() => {
+  const useVisitors = activeSection() === 'audience' && mapMetric() === 'visitors'
   const list = summary().countries
-  return Math.max(1, ...list.map(c => c.count))
+  return Math.max(1, ...list.map(c => useVisitors ? c.visitors : c.count))
+})
+
+const mapPalette = derived(() => {
+  const isDark = scheme() === 'dark'
+  return {
+    oceanFill: isDark ? '#0f172a' : '#cbd5e1',
+    oceanOpacity: isDark ? 0.22 : 0.26,
+    oceanStroke: isDark ? '#64748b' : '#94a3b8',
+    graticule: isDark ? '#94a3b8' : '#64748b',
+    emptyLand: isDark ? '#64748b' : '#94a3b8',
+    emptyLandOpacity: isDark ? 0.3 : 0.34,
+    emptyHoverOpacity: isDark ? 0.56 : 0.62,
+    border: isDark ? '#0f172a' : '#f8fafc',
+    hoverBorder: isDark ? '#e0e7ff' : '#312e81',
+    selectedBorder: isDark ? '#ffffff' : '#1e1b4b',
+    tipBg: isDark ? '#0f172a' : '#ffffff',
+    tipBorder: isDark ? '#475569' : '#cbd5e1',
+    tipTitle: isDark ? '#f8fafc' : '#0f172a',
+    tipSubAudience: isDark ? '#a5b4fc' : '#4338ca',
+    tipSubRealtime: isDark ? '#5eead4' : '#0f766e',
+  }
 })
 
 function countryDetailFor(code: string): {
@@ -702,7 +787,13 @@ const selectedCountryDetail = derived(() => countryDetailFor(selectedCountry()))
 const hoveredCountryDetail = derived(() => countryDetailFor(hoveredCountry()))
 
 const activeMapRegion = derived(() => NATIVE_MAP_REGIONS.find(r => r.id === mapRegion()) ?? NATIVE_MAP_REGIONS[0])
-const mapZoomScale = derived(() => Math.round((activeMapRegion().vw / 800) * 1000) / 1000)
+const activeMapViewport = derived(() => {
+  const base = activeMapRegion()
+  const focusCode = mapFocusCode()
+  const focusPt = focusCode ? countrySvgPoint(focusCode) : null
+  return computeMapViewport(base, mapZoomLevel(), focusPt)
+})
+const mapZoomScale = derived(() => activeMapViewport().zoomScale)
 
 const activeAppleMapCamera = derived(() => {
   const sel = selectedCountry().toUpperCase()
@@ -734,11 +825,13 @@ function countrySvgPoint(code: string): { cx: number, cy: number } | null {
 const activeAudienceCallouts = derived(() => {
   const out: Array<{ id: string, cx: number, cy: number, r: number, haloR: number, selected: boolean }> = []
   const max = maxCountryCount()
+  const useVisitors = mapMetric() === 'visitors'
   for (const c of rankedCountries().slice(0, 12)) {
     const pt = countrySvgPoint(c.code)
-    if (!pt)
+    const val = useVisitors ? c.visitors : c.count
+    if (!pt || val <= 0)
       continue
-    const ratio = Math.sqrt(c.count / max)
+    const ratio = Math.sqrt(val / max)
     const z = mapZoomScale()
     out.push({
       id: c.code,
@@ -759,9 +852,12 @@ const hoveredMapTooltip = derived(() => {
   const pt = countrySvgPoint(detail.code)
   if (!pt)
     return null
-  const reg = activeMapRegion()
+  const reg = activeMapViewport()
   const z = mapZoomScale()
   const title = `${detail.flag} ${detail.displayName}`.trim()
+  const useVisitors = activeSection() === 'audience' && mapMetric() === 'visitors'
+  const activeCount = useVisitors ? detail.visitors : detail.count
+  const unit = useVisitors ? 'visitor' : 'pageview'
   const subtitle = activeSection() === 'realtime'
     ? (() => {
         const liveVisitors = summary().live.points
@@ -771,11 +867,11 @@ const hoveredMapTooltip = derived(() => {
           ? `${formatCount(liveVisitors)} online now`
           : (detail.count > 0 ? `${formatCountWithUnit(detail.count, 'pageview')} (${range()})` : 'No active visitors')
       })()
-    : (detail.count > 0
-        ? `${formatCountWithUnit(detail.count, 'pageview')} · ${detail.sharePct}%`
+    : (activeCount > 0
+        ? `${formatCountWithUnit(activeCount, unit)} · ${detail.sharePct}%`
         : `No traffic in ${range()}`)
   const charW = 5.4 * z
-  const boxW = Math.max(122 * z, Math.min(230 * z, Math.max(title.length, subtitle.length) * charW + 22 * z))
+  const boxW = Math.max(122 * z, Math.min(242 * z, Math.max(title.length, subtitle.length) * charW + 24 * z))
   const boxH = 38 * z
   const pad = 8 * z
   let bx = pt.cx - boxW / 2
@@ -888,6 +984,13 @@ const hasDeviceVitals = derived(() =>
 )
 
 const liveSparkline = derived(() => buildLiveSparkline(liveHistory(), 156, 36))
+const hoveredLivePoint = derived(() => {
+  const idx = hoveredLiveIdx()
+  const pts = liveSparkline().points
+  if (idx < 0 || idx >= pts.length)
+    return null
+  return pts[idx] ?? null
+})
 
 const enrichedVitals = derived(() => activeVitalsRows().map(v => ({
   ...v,
@@ -975,9 +1078,9 @@ function countryFillColor(code: string): string {
   if (selectedCountry() === upper)
     return '#4338ca'
   if (hoveredCountry() === upper)
-    return count > 0 ? (activeSection() === 'realtime' ? '#14b8a6' : '#6366f1') : '#64748b'
+    return count > 0 ? (activeSection() === 'realtime' ? '#14b8a6' : '#6366f1') : mapPalette().emptyLand
   if (count <= 0)
-    return '#64748b'
+    return mapPalette().emptyLand
   return activeSection() === 'realtime' ? '#0d9488' : '#4f46e5'
 }
 
@@ -987,9 +1090,9 @@ function countryFillOpacity(code: string): number {
   if (selectedCountry() === upper)
     return 1
   if (hoveredCountry() === upper)
-    return count > 0 ? 0.96 : 0.54
+    return count > 0 ? 0.96 : mapPalette().emptyHoverOpacity
   if (count <= 0)
-    return 0.3
+    return mapPalette().emptyLandOpacity
   const ratio = Math.sqrt(count / maxCountryCount())
   return Math.round((0.4 + ratio * 0.6) * 100) / 100
 }
@@ -997,10 +1100,10 @@ function countryFillOpacity(code: string): number {
 function countryStrokeColor(code: string): string {
   const upper = code.toUpperCase()
   if (selectedCountry() === upper)
-    return '#ffffff'
+    return mapPalette().selectedBorder
   if (hoveredCountry() === upper)
-    return '#e0e7ff'
-  return '#0f172a'
+    return mapPalette().hoverBorder
+  return mapPalette().border
 }
 
 function countryStrokeWidth(code: string): number {
@@ -1080,6 +1183,47 @@ function handleChartClick(ev: unknown): void {
   pinnedBucketIndex.set(pinnedBucketIndex() === idx ? -1 : idx)
 }
 
+function stepPinnedBucket(delta: -1 | 1): void {
+  const pts = chartModel().points
+  if (pts.length === 0)
+    return
+  const cur = pinnedBucketIndex()
+  const base = cur >= 0 ? cur : (hoveredBucketIndex() >= 0 ? hoveredBucketIndex() : pts.length - 1)
+  const next = Math.max(0, Math.min(pts.length - 1, base + delta))
+  pinnedBucketIndex.set(next)
+}
+
+function handleLiveSparkMove(ev: unknown): void {
+  const p = readPointerPayload(ev)
+  const pts = liveSparkline().points
+  if (pts.length === 0)
+    return
+  const vx = typeof p.viewBoxX === 'number'
+    ? p.viewBoxX
+    : (typeof p.ratioX === 'number' ? p.ratioX * 156 : -1)
+  if (vx < 0)
+    return
+  let best = 0
+  let bestDist = Infinity
+  for (let i = 0; i < pts.length; i++) {
+    const d = Math.abs(pts[i].x - vx)
+    if (d < bestDist) {
+      bestDist = d
+      best = i
+    }
+  }
+  if (best !== hoveredLiveIdx())
+    hoveredLiveIdx.set(best)
+}
+
+function handleLiveSparkHover(ev: unknown): void {
+  const p = readPointerPayload(ev)
+  if (p.hovered === false)
+    hoveredLiveIdx.set(-1)
+  else
+    handleLiveSparkMove(ev)
+}
+
 function handleMapMove(ev: unknown): void {
   const p = readPointerPayload(ev)
   const next = typeof p.shapeId === 'string' ? p.shapeId.toUpperCase() : ''
@@ -1125,8 +1269,38 @@ function handleMapRegionChange(ev: unknown): void {
   const val = readEventText(ev)
   if (val === 'world' || val === 'na' || val === 'eu' || val === 'apac' || val === 'latam') {
     mapRegion.set(val)
+    mapZoomLevel.set(1)
+    mapFocusCode.set('')
     selectedCountry.set('')
   }
+}
+
+function handleMapMetricChange(ev: unknown): void {
+  const val = readEventText(ev)
+  if (val === 'views' || val === 'visitors')
+    mapMetric.set(val)
+}
+
+function adjustMapZoom(step: number): void {
+  const next = Math.max(1, Math.min(4, Math.round((mapZoomLevel() + step) * 2) / 2))
+  mapZoomLevel.set(next)
+  if (next <= 1)
+    mapFocusCode.set('')
+}
+
+function resetMapView(): void {
+  mapRegion.set('world')
+  mapZoomLevel.set(1)
+  mapFocusCode.set('')
+}
+
+function focusCountryOnMap(code: string): void {
+  const upper = code.toUpperCase()
+  if (!upper)
+    return
+  selectedCountry.set(upper)
+  mapFocusCode.set(upper)
+  mapZoomLevel.set(Math.max(2.5, mapZoomLevel()))
 }
 
 function selectRegionFilter(regionLabel: string): void {
@@ -1949,7 +2123,10 @@ function chooseProfile(id: string): void {
   hoveredCountry.set('')
   selectedRegion.set('')
   mapRegion.set('world')
+  mapZoomLevel.set(1)
+  mapFocusCode.set('')
   liveHistory.set([])
+  hoveredLiveIdx.set(-1)
   countrySearch.set('')
   pageSearch.set('')
   switchingSite.set(true)
@@ -2311,7 +2488,7 @@ onMount(() => {
   <!-- MODE A: Rex Floating Overview Pane -->
   <DesktopPane :if="activeSection() === 'overview'" testID="workspace-overview" :style="theme().pane">
     <!-- Top Transparent Toolbar -->
-    <View class="flex-row items-center justify-between px-[24px] h-[48px] border-b shrink-0" :style="{ borderColor: theme().hairline }">
+    <View class="flex-row items-center justify-between shrink-0 px-[24px] h-[48px] border-b" :style="{ borderColor: theme().hairline }">
       <View class="flex-row gap-[10px] items-center">
         <ActivityIndicator :if="loading()" class="h-[14px] w-[14px]" />
         <Text class="font-medium text-[12px]" :style="theme().secondary" :text="fetchedAt() ? ((isCached() ? 'Cached · ' : 'Synced ') + fetchedAt()) : (loading() ? 'Syncing...' : 'AnalyticsHQ')" />
@@ -2369,7 +2546,7 @@ onMount(() => {
         <!-- Error & Notice Banners -->
         <View :if="errorText()" class="flex-row items-center justify-between p-[12px] border rounded-[12px]" :style="theme().dangerTint">
           <Text class="flex-1 text-[12px]" :style="theme().alert" :text="errorText()" />
-          <Pressable class="items-center justify-center px-[12px] h-[24px] rounded-full border" :style="theme().button" @click="openSettings('workspaces')">
+          <Pressable class="items-center justify-center px-[12px] h-[24px] border rounded-full" :style="theme().button" @click="openSettings('workspaces')">
             <Text class="font-semibold text-[11px] text-center" :style="theme().text" :text="'Settings'" />
           </Pressable>
         </View>
@@ -2455,7 +2632,7 @@ onMount(() => {
                 <TextInput class="px-[10px] h-[34px] text-[13px] rounded-[8px]" :style="theme().field" placeholder="ahq_read_..." :secure="true" :value="formKey()" @input="formKey.set(readEventText($event))" />
               </View>
               <View class="flex-row gap-[8px] justify-end pt-[4px]">
-                <Pressable class="items-center justify-center px-[14px] h-[34px] rounded-full border" :style="theme().button" @click="showQuickKey.set(false)">
+                <Pressable class="items-center justify-center px-[14px] h-[34px] border rounded-full" :style="theme().button" @click="showQuickKey.set(false)">
                   <Text class="font-semibold text-[12px]" :style="theme().text" :text="'Cancel'" />
                 </Pressable>
                 <Pressable class="items-center justify-center px-[16px] h-[34px] rounded-full" :style="theme().primary" @click="saveManualKey()">
@@ -2617,18 +2794,25 @@ onMount(() => {
             <View class="flex-row items-center justify-between">
               <View class="flex-row gap-[10px] items-center">
                 <Text class="font-semibold text-[13px]" :style="theme().text" :text="'Traffic Trend (' + activeRangeLabel() + ')'" />
-                <View :if="hoveredChartPoint()" testID="chart-hover-readout" class="flex-row gap-[8px] items-center px-[10px] h-[22px] border rounded-full" :style="theme().popover">
+                <View :if="hoveredChartPoint()" testID="chart-hover-readout" class="flex-row gap-[7px] items-center px-[10px] h-[22px] border rounded-full" :style="theme().popover">
                   <Icon :if="pinnedBucketIndex() >= 0 && hoveredBucketIndex() < 0" symbol="pin.fill" class="h-[9px] w-[9px]" style="color: #fbbf24" />
-                  <Text class="font-semibold text-[11px]" :style="theme().text" :text="hoveredChartPoint()!.fullLabel" />
+                  <Pressable :if="pinnedBucketIndex() >= 0" tooltip="Previous bucket" @click="stepPinnedBucket(-1)">
+                    <Icon symbol="chevron.left" class="h-[9px] w-[9px]" :style="theme().secondary" />
+                  </Pressable>
+                  <Text class="font-semibold text-[11px]" :style="theme().text" :text="hoveredChartPoint()?.fullLabel || ''" />
                   <View class="h-[6px] w-[6px] rounded-full" style="background-color: #0284c7" />
-                  <Text class="font-semibold text-[11px]" :style="theme().link" :text="formatCountWithUnit(hoveredChartPoint()!.pageviews, 'pageview')" />
+                  <Text class="font-semibold text-[11px]" :style="theme().link" :text="formatCountWithUnit(hoveredChartPoint()?.pageviews || 0, 'pageview')" />
                   <View class="h-[6px] w-[6px] rounded-full" style="background-color: #0d9488" />
-                  <Text class="font-semibold text-[11px]" :style="theme().good" :text="formatCountWithUnit(hoveredChartPoint()!.visitors, 'visitor')" />
-                  <Pressable :if="pinnedBucketIndex() >= 0" @click="pinnedBucketIndex.set(-1)">
+                  <Text class="font-semibold text-[11px]" :style="theme().good" :text="formatCountWithUnit(hoveredChartPoint()?.visitors || 0, 'visitor')" />
+                  <Text :if="hoveredChartPoint()?.prevDeltaLabel && comparePrevious()" class="font-semibold text-[10px]" :style="theme().secondary" :text="hoveredChartPoint()?.prevDeltaLabel || ''" />
+                  <Pressable :if="pinnedBucketIndex() >= 0" tooltip="Next bucket" @click="stepPinnedBucket(1)">
+                    <Icon symbol="chevron.right" class="h-[9px] w-[9px]" :style="theme().secondary" />
+                  </Pressable>
+                  <Pressable :if="pinnedBucketIndex() >= 0" tooltip="Unpin bucket" @click="pinnedBucketIndex.set(-1)">
                     <Icon symbol="xmark.circle.fill" class="h-[11px] w-[11px]" :style="theme().secondary" />
                   </Pressable>
                 </View>
-                <Text :if="!hoveredChartPoint() && chartModel().peakPoint" class="text-[11px]" :style="theme().secondary" :text="'Peak: ' + formatCountWithUnit(chartModel().peakPoint!.pageviews, 'pageview') + ' at ' + chartModel().peakPoint!.fullLabel + ' · Click to pin'" />
+                <Text :if="!hoveredChartPoint() && chartPeakLabel()" class="text-[11px]" :style="theme().secondary" :text="chartPeakLabel()" />
               </View>
               <View class="flex-row gap-[8px] items-center">
                 <Pressable
@@ -2693,7 +2877,7 @@ onMount(() => {
                   dominant-baseline="middle"
                 >{{ tick.label }}</text>
 
-                <!-- Baseline Average Reference Line -->
+                <!-- Baseline Average Reference Line & Inline Tag -->
                 <line
                   :if="chartModel().avgPageviews > 0 && chartMetricMode() !== 'visitors'"
                   :x1="chartModel().plotLeft"
@@ -2701,9 +2885,32 @@ onMount(() => {
                   :x2="chartModel().plotRight"
                   :y2="chartModel().avgY"
                   stroke="#d97706"
-                  stroke-opacity="0.45"
+                  stroke-opacity="0.52"
                   stroke-width="1"
                   stroke-dasharray="6 4"
+                />
+                <text
+                  :if="chartModel().avgPageviews > 0 && chartMetricMode() !== 'visitors'"
+                  :x="chartModel().plotRight - 4"
+                  :y="chartModel().avgY - 7"
+                  fill="#d97706"
+                  fill-opacity="0.88"
+                  font-size="9"
+                  font-weight="600"
+                  text-anchor="end"
+                  dominant-baseline="middle"
+                >{{ 'Avg ' + formatCount(Math.round(chartModel().avgPageviews)) }}</text>
+
+                <!-- Subtle Vertical Hover Band -->
+                <rect
+                  :if="chartHoverBand()"
+                  :x="chartHoverBand()?.x ?? 0"
+                  :y="chartHoverBand()?.y ?? 0"
+                  :width="chartHoverBand()?.w ?? 0"
+                  :height="chartHoverBand()?.h ?? 0"
+                  rx="4"
+                  fill="#0284c7"
+                  :fill-opacity="chartStyle() === 'bars' ? 0.12 : 0.06"
                 />
 
                 <!-- X-Axis Labels -->
@@ -2739,11 +2946,10 @@ onMount(() => {
                 <path :if="chartStyle() === 'area' && chartMetricMode() !== 'visitors'" :d="chartModel().viewsLine" fill="none" stroke="#0284c7" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
                 <path :if="chartStyle() === 'area' && chartMetricMode() !== 'pageviews'" :d="chartModel().visitorsLine" fill="none" stroke="#0d9488" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
 
-                <!-- Crisp Vertical Bars (Bars Mode) -->
+                <!-- Crisp Vertical Bars (Bars Mode, pre-filtered for clean STX :for rendering) -->
                 <rect
-                  :for="pt in (chartStyle() === 'bars' && comparePrevious() && chartModel().hasPreviousSeries && chartMetricMode() !== 'visitors' ? chartModel().points : [])"
+                  :for="pt in chartPrevBars()"
                   :key="'pbar-' + pt.index"
-                  :if="pt.prevBarH > 0"
                   :x="pt.barX"
                   :y="chartModel().plotBottom - pt.prevBarH"
                   :width="pt.barW"
@@ -2753,28 +2959,26 @@ onMount(() => {
                   fill-opacity="0.24"
                 />
                 <rect
-                  :for="pt in (chartStyle() === 'bars' && chartMetricMode() !== 'visitors' ? chartModel().points : [])"
+                  :for="pt in chartViewsBars()"
                   :key="'vbar-' + pt.index"
-                  :if="pt.viewsBarH > 0"
                   :x="pt.barX"
                   :y="chartModel().plotBottom - pt.viewsBarH"
                   :width="pt.barW"
                   :height="pt.viewsBarH"
                   rx="2.5"
                   fill="#0284c7"
-                  :fill-opacity="activeChartBucketIndex() === pt.index ? 0.96 : 0.72"
+                  :fill-opacity="activeChartBucketIndex() === pt.index ? 0.98 : 0.72"
                 />
                 <rect
-                  :for="pt in (chartStyle() === 'bars' && chartMetricMode() !== 'pageviews' ? chartModel().points : [])"
+                  :for="pt in chartVisitorsBars()"
                   :key="'visbar-' + pt.index"
-                  :if="pt.visitorsBarH > 0"
                   :x="chartMetricMode() === 'both' ? (pt.barX + Math.round(pt.barW * 0.16 * 10) / 10) : pt.barX"
                   :y="chartModel().plotBottom - pt.visitorsBarH"
                   :width="chartMetricMode() === 'both' ? Math.max(2, Math.round(pt.barW * 0.68 * 10) / 10) : pt.barW"
                   :height="pt.visitorsBarH"
                   rx="2"
                   fill="#0d9488"
-                  :fill-opacity="activeChartBucketIndex() === pt.index ? 0.98 : 0.82"
+                  :fill-opacity="activeChartBucketIndex() === pt.index ? 0.98 : 0.84"
                 />
 
                 <!-- Subtle Non-Zero Data Markers on Sparse Ranges (Area Mode) -->
@@ -2788,30 +2992,49 @@ onMount(() => {
                   fill-opacity="0.88"
                 />
 
+                <!-- Peak Bucket Subtle Ring (Area Mode when idle) -->
+                <circle
+                  :if="chartStyle() === 'area' && !hoveredChartPoint() && chartModel().peakPoint && chartMetricMode() !== 'visitors'"
+                  :cx="chartModel().peakPoint?.x ?? 0"
+                  :cy="chartModel().peakPoint?.yViews ?? 0"
+                  r="6"
+                  fill="#0284c7"
+                  fill-opacity="0.18"
+                />
+                <circle
+                  :if="chartStyle() === 'area' && !hoveredChartPoint() && chartModel().peakPoint && chartMetricMode() !== 'visitors'"
+                  :cx="chartModel().peakPoint?.x ?? 0"
+                  :cy="chartModel().peakPoint?.yViews ?? 0"
+                  r="3"
+                  fill="#0284c7"
+                  stroke="#ffffff"
+                  stroke-width="1.3"
+                />
+
                 <!-- Interactive Hover Crosshair & Active Point Indicators -->
                 <line
                   :if="hoveredChartPoint()"
-                  :x1="hoveredChartPoint()!.x"
+                  :x1="hoveredChartPoint()?.x ?? 0"
                   :y1="chartModel().plotTop"
-                  :x2="hoveredChartPoint()!.x"
+                  :x2="hoveredChartPoint()?.x ?? 0"
                   :y2="chartModel().plotBottom"
                   :stroke="theme().text.color"
-                  stroke-opacity="0.45"
+                  stroke-opacity="0.5"
                   stroke-width="1.2"
                   stroke-dasharray="4 3"
                 />
                 <circle
                   :if="hoveredChartPoint() && chartMetricMode() !== 'visitors'"
-                  :cx="hoveredChartPoint()!.x"
-                  :cy="hoveredChartPoint()!.yViews"
+                  :cx="hoveredChartPoint()?.x ?? 0"
+                  :cy="hoveredChartPoint()?.yViews ?? 0"
                   r="8"
                   fill="#0284c7"
                   fill-opacity="0.28"
                 />
                 <circle
                   :if="hoveredChartPoint() && chartMetricMode() !== 'visitors'"
-                  :cx="hoveredChartPoint()!.x"
-                  :cy="hoveredChartPoint()!.yViews"
+                  :cx="hoveredChartPoint()?.x ?? 0"
+                  :cy="hoveredChartPoint()?.yViews ?? 0"
                   r="4"
                   fill="#0284c7"
                   stroke="#ffffff"
@@ -2819,73 +3042,94 @@ onMount(() => {
                 />
                 <circle
                   :if="hoveredChartPoint() && chartMetricMode() !== 'pageviews'"
-                  :cx="hoveredChartPoint()!.x"
-                  :cy="hoveredChartPoint()!.yVisitors"
+                  :cx="hoveredChartPoint()?.x ?? 0"
+                  :cy="hoveredChartPoint()?.yVisitors ?? 0"
                   r="6.5"
                   fill="#0d9488"
                   fill-opacity="0.24"
                 />
                 <circle
                   :if="hoveredChartPoint() && chartMetricMode() !== 'pageviews'"
-                  :cx="hoveredChartPoint()!.x"
-                  :cy="hoveredChartPoint()!.yVisitors"
+                  :cx="hoveredChartPoint()?.x ?? 0"
+                  :cy="hoveredChartPoint()?.yVisitors ?? 0"
                   r="3.4"
                   fill="#0d9488"
                   stroke="#ffffff"
                   stroke-width="1.4"
                 />
 
-                <!-- Floating On-Canvas Hover Tooltip Card -->
+                <!-- Floating Theme-Aware On-Canvas Hover Tooltip Card -->
                 <rect
                   :if="chartTooltipBox()"
-                  :x="chartTooltipBox()!.x"
-                  :y="chartTooltipBox()!.y"
-                  :width="chartTooltipBox()!.w"
-                  :height="chartTooltipBox()!.h"
+                  :x="chartTooltipBox()?.x ?? 0"
+                  :y="chartTooltipBox()?.y ?? 0"
+                  :width="chartTooltipBox()?.w ?? 0"
+                  :height="chartTooltipBox()?.h ?? 0"
                   rx="8"
                   ry="8"
-                  fill="#0b1324"
-                  fill-opacity="0.92"
-                  stroke="#7dd3fc"
-                  stroke-opacity="0.45"
+                  :fill="chartTooltipBox()?.bg ?? '#0b1324'"
+                  fill-opacity="0.95"
+                  :stroke="chartTooltipBox()?.border ?? '#7dd3fc'"
+                  stroke-opacity="0.5"
                   stroke-width="1"
                 />
                 <text
                   :if="chartTooltipBox()"
-                  :x="chartTooltipBox()!.textX"
-                  :y="chartTooltipBox()!.y + 15"
-                  fill="#ffffff"
+                  :x="chartTooltipBox()?.headerX ?? 0"
+                  :y="(chartTooltipBox()?.y ?? 0) + 15"
+                  :fill="chartTooltipBox()?.headerColor ?? '#ffffff'"
                   font-size="10"
                   font-weight="600"
                   dominant-baseline="middle"
-                >{{ chartTooltipBox()!.header }}</text>
+                >{{ chartTooltipBox()?.header ?? '' }}</text>
+                <circle
+                  :if="chartTooltipBox()"
+                  :cx="chartTooltipBox()?.dotX ?? 0"
+                  :cy="(chartTooltipBox()?.y ?? 0) + 31"
+                  r="3"
+                  fill="#0284c7"
+                />
                 <text
                   :if="chartTooltipBox()"
-                  :x="chartTooltipBox()!.textX"
-                  :y="chartTooltipBox()!.y + 31"
-                  fill="#7dd3fc"
+                  :x="chartTooltipBox()?.textX ?? 0"
+                  :y="(chartTooltipBox()?.y ?? 0) + 31"
+                  :fill="chartTooltipBox()?.viewsColor ?? '#7dd3fc'"
                   font-size="10"
                   font-weight="600"
                   dominant-baseline="middle"
-                >{{ chartTooltipBox()!.line1 }}</text>
+                >{{ chartTooltipBox()?.line1 ?? '' }}</text>
+                <circle
+                  :if="chartTooltipBox()"
+                  :cx="chartTooltipBox()?.dotX ?? 0"
+                  :cy="(chartTooltipBox()?.y ?? 0) + 45"
+                  r="3"
+                  fill="#0d9488"
+                />
                 <text
                   :if="chartTooltipBox()"
-                  :x="chartTooltipBox()!.textX"
-                  :y="chartTooltipBox()!.y + 44"
-                  fill="#5eead4"
+                  :x="chartTooltipBox()?.textX ?? 0"
+                  :y="(chartTooltipBox()?.y ?? 0) + 45"
+                  :fill="chartTooltipBox()?.visitorsColor ?? '#5eead4'"
                   font-size="10"
                   font-weight="500"
                   dominant-baseline="middle"
-                >{{ chartTooltipBox()!.line2 }}</text>
+                >{{ chartTooltipBox()?.line2 ?? '' }}</text>
+                <circle
+                  :if="chartTooltipBox()?.line3"
+                  :cx="chartTooltipBox()?.dotX ?? 0"
+                  :cy="(chartTooltipBox()?.y ?? 0) + 59"
+                  r="2.8"
+                  fill="#8b5cf6"
+                />
                 <text
-                  :if="chartTooltipBox() && chartTooltipBox()!.line3"
-                  :x="chartTooltipBox()!.textX"
-                  :y="chartTooltipBox()!.y + 57"
-                  fill="#c4b5fd"
+                  :if="chartTooltipBox()?.line3"
+                  :x="chartTooltipBox()?.textX ?? 0"
+                  :y="(chartTooltipBox()?.y ?? 0) + 59"
+                  :fill="chartTooltipBox()?.prevColor ?? '#c4b5fd'"
                   font-size="9.5"
                   font-weight="500"
                   dominant-baseline="middle"
-                >{{ chartTooltipBox()!.line3 }}</text>
+                >{{ chartTooltipBox()?.line3 ?? '' }}</text>
               </svg>
             </View>
             <View :if="summary().timeseries.length === 0" class="items-center justify-center h-[160px]">
@@ -3232,11 +3476,37 @@ onMount(() => {
             </View>
             <View class="flex-row gap-[14px] items-center">
               <View :if="liveHistory().length > 1" class="flex-col gap-[2px] items-end">
-                <Text class="font-semibold text-[9px]" style="color: secondaryLabel" :text="'LIVE MOMENTUM (' + liveHistory().length + ' ticks)'" />
-                <svg viewBox="0 0 156 36" class="h-[34px] w-[152px]">
+                <Text class="font-semibold text-[9px]" :style="hoveredLivePoint() ? 'color: #0d9488' : 'color: secondaryLabel'" :text="hoveredLivePoint() ? ('Tick #' + ((hoveredLivePoint()?.index ?? 0) + 1) + ': ' + formatCount(hoveredLivePoint()?.value ?? 0) + ' online') : ('LIVE MOMENTUM (' + liveHistory().length + ' ticks)')" />
+                <svg
+                  testID="live-momentum-sparkline"
+                  viewBox="0 0 156 36"
+                  class="h-[34px] w-[152px]"
+                  @pointermove="handleLiveSparkMove($event)"
+                  @hover-change="handleLiveSparkHover($event)"
+                >
                   <path :if="liveSparkline().areaPath" :d="liveSparkline().areaPath" fill="#0d9488" fill-opacity="0.18" />
                   <path :d="liveSparkline().linePath" fill="none" stroke="#0d9488" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-                  <circle :cx="liveSparkline().lastX" :cy="liveSparkline().lastY" r="3" fill="#0d9488" stroke="#ffffff" stroke-width="1.2" />
+                  <line
+                    :if="hoveredLivePoint()"
+                    :x1="hoveredLivePoint()?.x ?? 0"
+                    :y1="4"
+                    :x2="hoveredLivePoint()?.x ?? 0"
+                    :y2="32"
+                    stroke="#0d9488"
+                    stroke-opacity="0.55"
+                    stroke-width="1"
+                    stroke-dasharray="2 2"
+                  />
+                  <circle
+                    :if="hoveredLivePoint()"
+                    :cx="hoveredLivePoint()?.x ?? 0"
+                    :cy="hoveredLivePoint()?.y ?? 0"
+                    r="3.5"
+                    fill="#14b8a6"
+                    stroke="#ffffff"
+                    stroke-width="1.2"
+                  />
+                  <circle :if="!hoveredLivePoint()" :cx="liveSparkline().lastX" :cy="liveSparkline().lastY" r="3" fill="#0d9488" stroke="#ffffff" stroke-width="1.2" />
                 </svg>
               </View>
               <NativeSegmentedControl
@@ -3254,7 +3524,7 @@ onMount(() => {
               <View class="flex-row gap-[8px] items-center">
                 <Text class="font-semibold text-[12px]" style="color: label" :text="'Live Global Pulse'" />
                 <View :if="hoveredCountryDetail()" class="flex-row gap-[5px] items-center px-[8px] h-[20px] rounded-full" style="background-color: #0d94881c">
-                  <Text class="font-semibold text-[10px]" style="color: #0d9488" :text="(hoveredCountryDetail()!.flag + ' ' + hoveredCountryDetail()!.displayName).trim() + ' · Click to inspect'" />
+                  <Text class="font-semibold text-[10px]" style="color: #0d9488" :text="((hoveredCountryDetail()?.flag || '') + ' ' + (hoveredCountryDetail()?.displayName || '')).trim() + ' · Click to inspect'" />
                 </View>
               </View>
               <View class="flex-row gap-[8px] items-center">
@@ -3265,6 +3535,11 @@ onMount(() => {
                   accessibilityLabel="Realtime map region"
                   @change="handleMapRegionChange($event)"
                 />
+                <View :if="realtimeMapMode() === 'vector'" class="flex-row gap-[4px] items-center">
+                  <Button symbol="minus" title="" controlSize="mini" tooltip="Zoom out" :disabled="mapZoomLevel() <= 1" @click="adjustMapZoom(-0.5)" />
+                  <Button symbol="plus" title="" controlSize="mini" tooltip="Zoom in" :disabled="mapZoomLevel() >= 4" @click="adjustMapZoom(0.5)" />
+                  <Button :if="mapZoomLevel() > 1 || mapRegion() !== 'world'" title="Reset" controlSize="mini" @click="resetMapView()" />
+                </View>
                 <View class="flex-row gap-[5px] items-center px-[8px] h-[20px] rounded-full" :style="liveConnected() ? 'background-color: #10b9811c' : 'background-color: #94a3b81c'">
                   <View class="h-[6px] w-[6px] rounded-full" :style="liveConnected() ? 'background-color: #10b981' : 'background-color: #94a3b8'" />
                   <Text class="font-semibold text-[10px]" :style="liveConnected() ? 'color: #059669' : 'color: secondaryLabel'" :text="liveConnected() ? 'Live SSE' : 'Polling'" />
@@ -3274,7 +3549,8 @@ onMount(() => {
             </View>
             <View :if="realtimeMapMode() === 'vector'" class="overflow-hidden h-[296px] w-full border rounded-[10px]" style="background-color: windowBackground; border-color: separator">
               <svg
-                :viewBox="activeMapRegion().viewBox"
+                testID="realtime-world-map"
+                :viewBox="activeMapViewport().viewBox"
                 class="h-[296px] w-full"
                 @pointermove="handleMapMove($event)"
                 @hover-change="handleMapHover($event)"
@@ -3283,10 +3559,10 @@ onMount(() => {
                 <!-- Curved Natural Earth I Ocean Silhouette -->
                 <path
                   :d="NATIVE_MAP_OCEAN_PATH"
-                  fill="#0f172a"
-                  fill-opacity="0.16"
-                  stroke="#64748b"
-                  stroke-opacity="0.26"
+                  :fill="mapPalette().oceanFill"
+                  :fill-opacity="mapPalette().oceanOpacity"
+                  :stroke="mapPalette().oceanStroke"
+                  stroke-opacity="0.28"
                   :stroke-width="Math.round(0.9 * mapZoomScale() * 100) / 100"
                 />
                 <!-- Curved Cartographic Graticule Arcs -->
@@ -3295,20 +3571,20 @@ onMount(() => {
                   :key="'rt-grat-' + gi"
                   :d="g.d"
                   fill="none"
-                  stroke="#94a3b8"
-                  :stroke-opacity="g.isEquator ? 0.22 : 0.1"
+                  :stroke="mapPalette().graticule"
+                  :stroke-opacity="g.isEquator ? 0.24 : 0.12"
                   :stroke-width="Math.round((g.isEquator ? 0.8 : 0.55) * mapZoomScale() * 100) / 100"
                   :stroke-dasharray="g.isEquator ? '4 4' : '2 5'"
                 />
                 <path
-                  :for="c in NATIVE_WORLD_COUNTRIES"
-                  :key="c.id"
+                  :for="(c, ci) in NATIVE_WORLD_COUNTRIES"
+                  :key="'rt-c-' + c.id + '-' + ci"
                   :id="c.id"
                   :d="c.d"
                   :fill="countryFillColor(c.id)"
                   :fill-opacity="countryFillOpacity(c.id)"
                   :stroke="countryStrokeColor(c.id)"
-                  stroke-opacity="0.4"
+                  stroke-opacity="0.45"
                   :stroke-width="countryStrokeWidth(c.id)"
                 />
                 <!-- Outer Live Pulse Halo -->
@@ -3334,46 +3610,46 @@ onMount(() => {
                   stroke="#ffffff"
                   :stroke-width="Math.round(1.4 * mapZoomScale() * 100) / 100"
                 />
-                <!-- Floating SVG Country Hover Tooltip -->
+                <!-- Floating Theme-Aware SVG Country Hover Tooltip -->
                 <circle
                   :if="hoveredMapTooltip()"
-                  :cx="hoveredMapTooltip()!.cx"
-                  :cy="hoveredMapTooltip()!.cy"
-                  :r="hoveredMapTooltip()!.ringR"
+                  :cx="hoveredMapTooltip()?.cx ?? 0"
+                  :cy="hoveredMapTooltip()?.cy ?? 0"
+                  :r="hoveredMapTooltip()?.ringR ?? 0"
                   fill="none"
                   stroke="#14b8a6"
-                  :stroke-width="hoveredMapTooltip()!.strokeW"
+                  :stroke-width="hoveredMapTooltip()?.strokeW ?? 1"
                 />
                 <rect
                   :if="hoveredMapTooltip()"
-                  :x="hoveredMapTooltip()!.boxX"
-                  :y="hoveredMapTooltip()!.boxY"
-                  :width="hoveredMapTooltip()!.boxW"
-                  :height="hoveredMapTooltip()!.boxH"
-                  :rx="hoveredMapTooltip()!.rx"
-                  :ry="hoveredMapTooltip()!.rx"
-                  fill="#0f172a"
-                  fill-opacity="0.92"
-                  stroke="#334155"
-                  :stroke-width="hoveredMapTooltip()!.strokeW"
+                  :x="hoveredMapTooltip()?.boxX ?? 0"
+                  :y="hoveredMapTooltip()?.boxY ?? 0"
+                  :width="hoveredMapTooltip()?.boxW ?? 0"
+                  :height="hoveredMapTooltip()?.boxH ?? 0"
+                  :rx="hoveredMapTooltip()?.rx ?? 6"
+                  :ry="hoveredMapTooltip()?.rx ?? 6"
+                  :fill="mapPalette().tipBg"
+                  fill-opacity="0.95"
+                  :stroke="mapPalette().tipBorder"
+                  :stroke-width="hoveredMapTooltip()?.strokeW ?? 1"
                 />
                 <text
                   :if="hoveredMapTooltip()"
-                  :x="hoveredMapTooltip()!.titleX"
-                  :y="hoveredMapTooltip()!.titleY"
-                  fill="#f8fafc"
-                  :font-size="hoveredMapTooltip()!.titleSize"
+                  :x="hoveredMapTooltip()?.titleX ?? 0"
+                  :y="hoveredMapTooltip()?.titleY ?? 0"
+                  :fill="mapPalette().tipTitle"
+                  :font-size="hoveredMapTooltip()?.titleSize ?? 10"
                   font-weight="600"
-                  :text="hoveredMapTooltip()!.title"
-                />
+                  dominant-baseline="middle"
+                >{{ hoveredMapTooltip()?.title ?? '' }}</text>
                 <text
                   :if="hoveredMapTooltip()"
-                  :x="hoveredMapTooltip()!.titleX"
-                  :y="hoveredMapTooltip()!.subY"
-                  fill="#5eead4"
-                  :font-size="hoveredMapTooltip()!.subSize"
-                  :text="hoveredMapTooltip()!.subtitle"
-                />
+                  :x="hoveredMapTooltip()?.titleX ?? 0"
+                  :y="hoveredMapTooltip()?.subY ?? 0"
+                  :fill="mapPalette().tipSubRealtime"
+                  :font-size="hoveredMapTooltip()?.subSize ?? 9"
+                  dominant-baseline="middle"
+                >{{ hoveredMapTooltip()?.subtitle ?? '' }}</text>
               </svg>
             </View>
             <Map
@@ -3662,22 +3938,35 @@ onMount(() => {
               <View class="flex-row gap-[10px] items-center">
                 <Text class="font-semibold text-[13px]" style="color: label" :text="'Global Audience Map'" />
                 <View :if="hoveredCountryDetail()" testID="geo-hover-pill" class="flex-row gap-[6px] items-center px-[10px] h-[22px] rounded-full" style="background-color: #4f46e51c">
-                  <Text class="font-semibold text-[11px]" style="color: #4f46e5" :text="(hoveredCountryDetail()!.flag + ' ' + hoveredCountryDetail()!.displayName).trim() + ' · ' + (hoveredCountryDetail()!.count > 0 ? (formatCountWithUnit(hoveredCountryDetail()!.count, 'pageview') + ' (' + hoveredCountryDetail()!.sharePct + '%)') : 'No traffic in ' + range())" />
+                  <Text class="font-semibold text-[11px]" style="color: #4f46e5" :text="((hoveredCountryDetail()?.flag || '') + ' ' + (hoveredCountryDetail()?.displayName || '')).trim() + ' · ' + ((mapMetric() === 'visitors' ? (hoveredCountryDetail()?.visitors || 0) : (hoveredCountryDetail()?.count || 0)) > 0 ? (formatCountWithUnit(mapMetric() === 'visitors' ? (hoveredCountryDetail()?.visitors || 0) : (hoveredCountryDetail()?.count || 0), mapMetric() === 'visitors' ? 'visitor' : 'pageview') + ' (' + (hoveredCountryDetail()?.sharePct || 0) + '%)') : 'No traffic in ' + range())" />
                 </View>
                 <Text :if="!hoveredCountryDetail()" class="text-[11px]" style="color: secondaryLabel" :text="formatCountWithUnit(rankedCountries().length, 'country', 'countries') + ' · Hover or click any country to inspect'" />
               </View>
               <View class="flex-row gap-[8px] items-center">
                 <NativeSegmentedControl
+                  :if="audienceMapMode() === 'vector'"
+                  :items="MAP_METRIC_ITEMS"
+                  :value="mapMetric()"
+                  controlSize="mini"
+                  accessibilityLabel="Audience map metric"
+                  @change="handleMapMetricChange($event)"
+                />
+                <NativeSegmentedControl
                   :items="MAP_REGION_ITEMS"
                   :value="mapRegion()"
-                  controlSize="small"
+                  controlSize="mini"
                   accessibilityLabel="Audience map region"
                   @change="handleMapRegionChange($event)"
                 />
+                <View :if="audienceMapMode() === 'vector'" class="flex-row gap-[4px] items-center">
+                  <Button symbol="minus" title="" controlSize="mini" tooltip="Zoom out" :disabled="mapZoomLevel() <= 1" @click="adjustMapZoom(-0.5)" />
+                  <Button symbol="plus" title="" controlSize="mini" tooltip="Zoom in" :disabled="mapZoomLevel() >= 4" @click="adjustMapZoom(0.5)" />
+                  <Button :if="mapZoomLevel() > 1 || mapRegion() !== 'world'" title="Reset" controlSize="mini" @click="resetMapView()" />
+                </View>
                 <NativeSegmentedControl
                   :items="AUDIENCE_MAP_ITEMS"
                   :value="audienceMapMode()"
-                  controlSize="small"
+                  controlSize="mini"
                   accessibilityLabel="Audience map mode"
                   @change="handleAudienceMapChange($event)"
                 />
@@ -3688,7 +3977,7 @@ onMount(() => {
             <View :if="audienceMapMode() === 'vector'" class="overflow-hidden h-[320px] w-full border rounded-[10px]" style="background-color: windowBackground; border-color: separator">
               <svg
                 testID="audience-world-map"
-                :viewBox="activeMapRegion().viewBox"
+                :viewBox="activeMapViewport().viewBox"
                 class="h-[320px] w-full"
                 @pointermove="handleMapMove($event)"
                 @hover-change="handleMapHover($event)"
@@ -3697,10 +3986,10 @@ onMount(() => {
                 <!-- Curved Natural Earth I Ocean Silhouette -->
                 <path
                   :d="NATIVE_MAP_OCEAN_PATH"
-                  fill="#0f172a"
-                  fill-opacity="0.16"
-                  stroke="#64748b"
-                  stroke-opacity="0.28"
+                  :fill="mapPalette().oceanFill"
+                  :fill-opacity="mapPalette().oceanOpacity"
+                  :stroke="mapPalette().oceanStroke"
+                  stroke-opacity="0.3"
                   :stroke-width="Math.round(0.95 * mapZoomScale() * 100) / 100"
                 />
                 <!-- Curved Cartographic Graticule Arcs -->
@@ -3709,22 +3998,22 @@ onMount(() => {
                   :key="'aud-grat-' + gi"
                   :d="g.d"
                   fill="none"
-                  stroke="#94a3b8"
-                  :stroke-opacity="g.isEquator ? 0.22 : 0.1"
+                  :stroke="mapPalette().graticule"
+                  :stroke-opacity="g.isEquator ? 0.24 : 0.12"
                   :stroke-width="Math.round((g.isEquator ? 0.8 : 0.55) * mapZoomScale() * 100) / 100"
                   :stroke-dasharray="g.isEquator ? '4 4' : '2 5'"
                 />
 
                 <!-- Hit-Testable World Country Polygons -->
                 <path
-                  :for="c in NATIVE_WORLD_COUNTRIES"
-                  :key="c.id"
+                  :for="(c, ci) in NATIVE_WORLD_COUNTRIES"
+                  :key="'aud-c-' + c.id + '-' + ci"
                   :id="c.id"
                   :d="c.d"
                   :fill="countryFillColor(c.id)"
                   :fill-opacity="countryFillOpacity(c.id)"
                   :stroke="countryStrokeColor(c.id)"
-                  stroke-opacity="0.42"
+                  stroke-opacity="0.45"
                   :stroke-width="countryStrokeWidth(c.id)"
                 />
                 <!-- Proportional Glow Rings on Top Active Countries (highlights even single-country sites) -->
@@ -3761,46 +4050,46 @@ onMount(() => {
                   stroke="#ffffff"
                   :stroke-width="Math.round(1.2 * mapZoomScale() * 100) / 100"
                 />
-                <!-- Floating SVG Country Hover Tooltip -->
+                <!-- Floating Theme-Aware SVG Country Hover Tooltip -->
                 <circle
                   :if="hoveredMapTooltip()"
-                  :cx="hoveredMapTooltip()!.cx"
-                  :cy="hoveredMapTooltip()!.cy"
-                  :r="hoveredMapTooltip()!.ringR"
+                  :cx="hoveredMapTooltip()?.cx ?? 0"
+                  :cy="hoveredMapTooltip()?.cy ?? 0"
+                  :r="hoveredMapTooltip()?.ringR ?? 0"
                   fill="none"
                   stroke="#a5b4fc"
-                  :stroke-width="hoveredMapTooltip()!.strokeW"
+                  :stroke-width="hoveredMapTooltip()?.strokeW ?? 1"
                 />
                 <rect
                   :if="hoveredMapTooltip()"
-                  :x="hoveredMapTooltip()!.boxX"
-                  :y="hoveredMapTooltip()!.boxY"
-                  :width="hoveredMapTooltip()!.boxW"
-                  :height="hoveredMapTooltip()!.boxH"
-                  :rx="hoveredMapTooltip()!.rx"
-                  :ry="hoveredMapTooltip()!.rx"
-                  fill="#0f172a"
-                  fill-opacity="0.92"
-                  stroke="#475569"
-                  :stroke-width="hoveredMapTooltip()!.strokeW"
+                  :x="hoveredMapTooltip()?.boxX ?? 0"
+                  :y="hoveredMapTooltip()?.boxY ?? 0"
+                  :width="hoveredMapTooltip()?.boxW ?? 0"
+                  :height="hoveredMapTooltip()?.boxH ?? 0"
+                  :rx="hoveredMapTooltip()?.rx ?? 6"
+                  :ry="hoveredMapTooltip()?.rx ?? 6"
+                  :fill="mapPalette().tipBg"
+                  fill-opacity="0.95"
+                  :stroke="mapPalette().tipBorder"
+                  :stroke-width="hoveredMapTooltip()?.strokeW ?? 1"
                 />
                 <text
                   :if="hoveredMapTooltip()"
-                  :x="hoveredMapTooltip()!.titleX"
-                  :y="hoveredMapTooltip()!.titleY"
-                  fill="#f8fafc"
-                  :font-size="hoveredMapTooltip()!.titleSize"
+                  :x="hoveredMapTooltip()?.titleX ?? 0"
+                  :y="hoveredMapTooltip()?.titleY ?? 0"
+                  :fill="mapPalette().tipTitle"
+                  :font-size="hoveredMapTooltip()?.titleSize ?? 10"
                   font-weight="600"
-                  :text="hoveredMapTooltip()!.title"
-                />
+                  dominant-baseline="middle"
+                >{{ hoveredMapTooltip()?.title ?? '' }}</text>
                 <text
                   :if="hoveredMapTooltip()"
-                  :x="hoveredMapTooltip()!.titleX"
-                  :y="hoveredMapTooltip()!.subY"
-                  fill="#a5b4fc"
-                  :font-size="hoveredMapTooltip()!.subSize"
-                  :text="hoveredMapTooltip()!.subtitle"
-                />
+                  :x="hoveredMapTooltip()?.titleX ?? 0"
+                  :y="hoveredMapTooltip()?.subY ?? 0"
+                  :fill="mapPalette().tipSubAudience"
+                  :font-size="hoveredMapTooltip()?.subSize ?? 9"
+                  dominant-baseline="middle"
+                >{{ hoveredMapTooltip()?.subtitle ?? '' }}</text>
               </svg>
             </View>
 
@@ -3826,38 +4115,39 @@ onMount(() => {
             <!-- Choropleth Intensity Legend -->
             <View :if="audienceMapMode() === 'vector'" class="flex-row items-center justify-between pt-[2px]">
               <View class="flex-row gap-[8px] items-center">
-                <Text class="text-[10px]" style="color: secondaryLabel" :text="'Traffic intensity:'" />
+                <Text class="text-[10px]" style="color: secondaryLabel" :text="mapMetric() === 'visitors' ? 'Visitors scale:' : 'Pageviews scale:'" />
                 <View class="flex-row gap-[4px] items-center">
-                  <View class="h-[8px] w-[14px] rounded-[2px]" style="background-color: #94a3b833" />
-                  <Text class="text-[10px]" style="color: secondaryLabel" :text="'None'" />
+                  <View class="h-[8px] w-[14px] rounded-[2px]" style="background-color: #94a3b844" />
+                  <Text class="text-[10px]" style="color: secondaryLabel" :text="'0'" />
                 </View>
                 <View class="flex-row gap-[3px] items-center">
                   <View class="h-[8px] w-[14px] rounded-[2px]" style="background-color: #4f46e55c" />
                   <View class="h-[8px] w-[14px] rounded-[2px]" style="background-color: #4f46e599" />
                   <View class="h-[8px] w-[14px] rounded-[2px]" style="background-color: #4f46e5cc" />
                   <View class="h-[8px] w-[14px] rounded-[2px]" style="background-color: #4f46e5" />
-                  <Text class="ml-[2px] text-[10px]" style="color: secondaryLabel" :text="'Low to high'" />
+                  <Text class="ml-[2px] text-[10px]" style="color: secondaryLabel" :text="rankedCountries().length > 0 ? formatCountWithUnit(maxCountryCount(), mapMetric() === 'visitors' ? 'visitor' : 'view') : 'High'" />
                 </View>
               </View>
-              <Text class="text-[10px]" style="color: secondaryLabel" :text="'Natural Earth I · 100% offline vectors'" />
+              <Text class="text-[10px]" style="color: secondaryLabel" :text="(mapZoomLevel() > 1 ? (mapZoomLevel().toFixed(1) + 'x zoom · ') : '') + 'Natural Earth I · 100% offline vectors'" />
             </View>
 
             <!-- Selected Country Inspector Card -->
             <View :if="selectedCountryDetail()" testID="selected-country-inspector" class="flex-row items-center justify-between px-[14px] py-[10px] border rounded-[10px]" style="background-color: #4f46e514; border-color: #4f46e544">
               <View class="flex-row gap-[12px] items-center">
-                <Text class="text-[22px]" :text="selectedCountryDetail()!.flag || '🌐'" />
+                <Text class="text-[22px]" :text="selectedCountryDetail()?.flag || '🌐'" />
                 <View class="flex-col gap-[2px]">
                   <View class="flex-row gap-[6px] items-center">
-                    <Text class="font-bold text-[13px]" style="color: label" :text="selectedCountryDetail()!.displayName" />
-                    <Text class="font-semibold text-[10px]" style="color: #4f46e5" :text="selectedCountryDetail()!.code + ' · ' + selectedCountryDetail()!.region" />
+                    <Text class="font-bold text-[13px]" style="color: label" :text="selectedCountryDetail()?.displayName || ''" />
+                    <Text class="font-semibold text-[10px]" style="color: #4f46e5" :text="(selectedCountryDetail()?.code || '') + ' · ' + (selectedCountryDetail()?.region || '')" />
                   </View>
-                  <Text class="text-[11px]" style="color: secondaryLabel" :text="formatCountWithUnit(selectedCountryDetail()!.count, 'pageview') + ' · ' + formatCountWithUnit(selectedCountryDetail()!.visitors, 'visitor') + ' · ' + selectedCountryDetail()!.sharePct + '% of traffic'" />
+                  <Text class="text-[11px]" style="color: secondaryLabel" :text="formatCountWithUnit(selectedCountryDetail()?.count || 0, 'pageview') + ' · ' + formatCountWithUnit(selectedCountryDetail()?.visitors || 0, 'visitor') + ' · ' + (selectedCountryDetail()?.sharePct || 0) + '% of traffic'" />
                 </View>
               </View>
               <View class="flex-row gap-[8px] items-center">
-                <Button :if="audienceMapMode() === 'vector'" symbol="map" title="Focus in Apple Maps" controlSize="small" @click="audienceMapMode.set('mapkit')" />
-                <Button symbol="safari" title="Open Filtered in Web" controlSize="small" @click="openCountryInWeb(selectedCountryDetail()!.code)" />
-                <Button title="Clear" controlSize="small" @click="selectedCountry.set('')" />
+                <Button :if="audienceMapMode() === 'vector'" symbol="plus.magnifyingglass" title="Zoom In" controlSize="small" @click="focusCountryOnMap(selectedCountryDetail()?.code || '')" />
+                <Button :if="audienceMapMode() === 'vector'" symbol="map" title="Apple Maps" controlSize="small" @click="audienceMapMode.set('mapkit')" />
+                <Button symbol="safari" title="Open in Web" controlSize="small" @click="openCountryInWeb(selectedCountryDetail()?.code || '')" />
+                <Button title="Clear" controlSize="small" @click="selectedCountry.set(''); mapFocusCode.set(''); mapZoomLevel.set(1)" />
               </View>
             </View>
 
