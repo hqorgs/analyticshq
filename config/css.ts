@@ -673,20 +673,34 @@ ${APP} .live-dot::after { content: ''; position: absolute; inset: 0; border-radi
 #country-map .live-pin i::after { content: ''; position: absolute; inset: 0; border-radius: 999px; background: var(--accent); animation: livepulse 2s cubic-bezier(0.16,1,0.3,1) infinite; }
 @media (prefers-reduced-motion: reduce) { #country-map .live-pin i::after { animation: none; opacity: 0; } }
 
-/* Timeseries area+line chart: CSS-only hover tooltips + markers. Columns are transparent
+/* Timeseries area+line & bar chart: CSS-only hover tooltips + markers. Columns are transparent
   full-height hover targets; dots align to the SVG line via the same (i+0.5)/n center fraction. */
-.ga-col:hover::before { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--border); pointer-events: none; }
-.ga-dot { position: absolute; left: 50%; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 999px; box-shadow: 0 0 0 3px var(--panel); opacity: 0; transition: opacity 0.12s ease; pointer-events: none; }
+.ga-chart[data-chart-style="bars"] .ga-series-area { display: none; }
+.ga-chart:not([data-chart-style="bars"]) .ga-series-bars { display: none; }
+.ga-chart[data-chart-style="bars"] .ga-dot { display: none; }
+.ga-avg { position: absolute; left: 0; right: 0; border-top: 1px dashed color-mix(in srgb, var(--warn) 65%, transparent); pointer-events: none; z-index: 2; }
+.ga-avg-lab { position: absolute; right: 0; top: -15px; font-size: 10px; font-weight: 600; color: var(--warn); background: color-mix(in srgb, var(--panel) 88%, transparent); padding: 0 4px; border-radius: 4px; }
+.ga-col { transition: background-color 0.1s ease; }
+.ga-col:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.ga-col:hover::before { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--accent) 45%, var(--border)); pointer-events: none; }
+.ga-dot { position: absolute; left: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 999px; box-shadow: 0 0 0 3px var(--panel); opacity: 0; transition: opacity 0.12s ease; pointer-events: none; z-index: 5; }
 .ga-dot-v { background: var(--accent); }
 .ga-dot-u { background: var(--text-3); }
 .ga-col:hover .ga-dot { opacity: 1; }
-.ga-tip { display: none; position: absolute; left: 50%; transform: translateX(-50%) translateY(calc(-100% - 12px)); min-width: 124px; padding: 8px 10px; border-radius: 9px; background: var(--panel); border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(0,0,0,0.14); pointer-events: none; z-index: 20; }
+.ga-tip { display: none; position: absolute; left: 50%; transform: translateX(-50%) translateY(calc(-100% - 12px)); min-width: 152px; padding: 8px 10px; border-radius: 9px; background: var(--panel); border: 1px solid var(--border); box-shadow: 0 10px 28px rgba(0,0,0,0.22); pointer-events: none; z-index: 20; }
+.ga-tip.ga-tip-left { left: 0; transform: translateX(0) translateY(calc(-100% - 12px)); }
+.ga-tip.ga-tip-right { left: auto; right: 0; transform: translateX(0) translateY(calc(-100% - 12px)); }
+.ga-tip.ga-tip-below { transform: translateX(-50%) translateY(14px); }
+.ga-tip.ga-tip-left.ga-tip-below { transform: translateX(0) translateY(14px); }
+.ga-tip.ga-tip-right.ga-tip-below { transform: translateX(0) translateY(14px); }
 .ga-col:hover .ga-tip { display: block; }
-.ga-tip-day { font-size: 11px; color: var(--text-2); margin-bottom: 5px; }
+.ga-tip-day { font-size: 11px; font-weight: 600; color: var(--text); margin-bottom: 5px; display: flex; justify-content: space-between; gap: 8px; }
+.ga-tip-share { font-weight: 500; color: var(--text-3); }
 .ga-tip-row { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); white-space: nowrap; line-height: 1.7; }
 .ga-tip-row b { margin-left: auto; color: var(--text); font-weight: 600; }
+.ga-tip-delta { font-size: 10px; font-weight: 600; margin-left: 4px; color: var(--text-3); }
 .ga-sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; }
-@media (max-width: 1023px) {
+@media (hover: none) {
   .ga-col:hover::before,
   .ga-dot,
   .ga-tip { display: none; }

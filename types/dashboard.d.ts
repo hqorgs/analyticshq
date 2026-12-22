@@ -74,6 +74,15 @@ interface ChartPoint extends ChartRow {
   uy: number
   viewsTopPct: number
   visTopPct: number
+  barX: number
+  barW: number
+  viewsBarH: number
+  visBarH: number
+  prevBarH: number
+  sharePct: number
+  prevDeltaLabel: string
+  tipAlign: 'left' | 'center' | 'right'
+  tipFlipBelow: boolean
 }
 
 /** A date along the x axis. The first and last hug the plot edges instead of centring past them. */
@@ -91,6 +100,10 @@ interface ChartGeometry {
   area: string
   prevLine: string
   bottom: number
+  avgViews: number
+  avgTopPct: number
+  peakViews: number
+  peakLabel: string
   /** Gridlines: a round value, its label, and its height as a % of the plot box. */
   yAxis: Array<{ value: number, label: string, topPct: number }>
   /** Five dates along the bottom. */

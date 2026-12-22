@@ -1262,23 +1262,63 @@ function buildChart(rows: ChartRow[], prevRows: ChartRow[] | null): ChartGeometr
   ))
   const xFor = (i: number): number => CHART.padX + ((i + 0.5) / n) * innerW
   const yFor = (v: number): number => top + (1 - Number(v || 0) / max) * plotH
+  const totalViews = rows.reduce((s, r) => s + Number(r.views || 0), 0)
+  const avgViews = n > 0 ? totalViews / n : 0
+  const avgTopPct = (yFor(avgViews) / CHART.h) * 100
+  const slotW = n > 0 ? innerW / n : innerW
+  const barW = Math.max(3, Math.min(36, Math.round(slotW * 0.68 * 10) / 10))
+  let peakViews = 0
+  let peakLabel = ''
   const pts = rows.map((r, i) => {
     const views = Number(r.views || 0)
     const visitors = Number(r.visitors || 0)
+    if (views > peakViews) {
+      peakViews = views
+      peakLabel = r.label
+    }
     // Align the prev period by index (same span+granularity => same bucket count): pts[i]
     // pairs with prev[i], the equivalent bucket one period earlier, for the tooltip.
     const pr = prev[i]
+    const prevViews = pr ? Number(pr.views || 0) : null
+    const cx = xFor(i)
+    const vy = yFor(views)
+    const uy = yFor(visitors)
+    const viewsTopPct = (vy / CHART.h) * 100
+    const visTopPct = (uy / CHART.h) * 100
+    const sharePct = totalViews > 0 && views > 0 ? Math.round((views / totalViews) * 1000) / 10 : 0
+    let prevDeltaLabel = ''
+    if (prevViews !== null) {
+      if (prevViews > 0) {
+        const d = Math.round(((views - prevViews) / prevViews) * 100)
+        prevDeltaLabel = `${d >= 0 ? '+' : ''}${d}%`
+      }
+      else if (views > 0) {
+        prevDeltaLabel = 'new'
+      }
+    }
+    const frac = n > 1 ? (i + 0.5) / n : 0.5
+    const tipAlign: 'left' | 'center' | 'right' = frac < 0.16 ? 'left' : (frac > 0.84 ? 'right' : 'center')
+    const tipFlipBelow = viewsTopPct < 28
     return {
       day: r.day,
       label: r.label,
       views,
       visitors,
-      prevViews: pr ? Number(pr.views || 0) : null,
-      x: xFor(i),
-      vy: yFor(views),
-      uy: yFor(visitors),
-      viewsTopPct: (yFor(views) / CHART.h) * 100,
-      visTopPct: (yFor(visitors) / CHART.h) * 100,
+      prevViews,
+      x: cx,
+      vy,
+      uy,
+      viewsTopPct,
+      visTopPct,
+      barX: Math.round((cx - barW / 2) * 10) / 10,
+      barW,
+      viewsBarH: Math.max(0, Math.round((bottom - vy) * 10) / 10),
+      visBarH: Math.max(0, Math.round((bottom - uy) * 10) / 10),
+      prevBarH: prevViews !== null ? Math.max(0, Math.round((bottom - yFor(prevViews)) * 10) / 10) : 0,
+      sharePct,
+      prevDeltaLabel,
+      tipAlign,
+      tipFlipBelow,
     }
   })
   const line = (key: 'vy' | 'uy'): string => pts.map((pt, i) => `${i ? 'L' : 'M'}${pt.x.toFixed(1)} ${pt[key].toFixed(1)}`).join(' ')
@@ -1296,7 +1336,7 @@ function buildChart(rows: ChartRow[], prevRows: ChartRow[] | null): ChartGeometr
   const yAxis = yTicks(max).map(t => ({ ...t, topPct: (yFor(t.value) / CHART.h) * 100 }))
   // First and last hug the plot edges instead of centring past them.
   const xAxis = xTicks(rows.map(r => r.day), 5).map((t, i, all): ChartXTick => ({ ...t, anchor: i === 0 ? 'start' : i === all.length - 1 ? 'end' : 'mid' }))
-  return { pts, viewsLine: line('vy'), visitorsLine: line('uy'), area, prevLine, bottom, yAxis, xAxis, firstDay: pts[0]?.day, lastDay: pts[pts.length - 1]?.day, firstLabel: pts[0]?.label, lastLabel: pts[pts.length - 1]?.label, ...CHART }
+  return { pts, viewsLine: line('vy'), visitorsLine: line('uy'), area, prevLine, bottom, avgViews, avgTopPct, peakViews, peakLabel, yAxis, xAxis, firstDay: pts[0]?.day, lastDay: pts[pts.length - 1]?.day, firstLabel: pts[0]?.label, lastLabel: pts[pts.length - 1]?.label, ...CHART }
 }
 // Fill every bucket in the range so the x-axis is time-proportional: buckets with
 // no traffic become 0 (a 6-month gap no longer looks like a 1-day gap), and a
@@ -3000,25 +3040,38 @@ onMount(() => {
             <b class="mono">{{ kpis.views.toLocaleString() }}</b> {{ kpis.views === 1 ? 'view' : 'views' }}
             <span class="chart-dot" aria-hidden="true">·</span>
             <b class="mono">{{ kpis.visitors.toLocaleString() }}</b> {{ kpis.visitors === 1 ? 'visitor' : 'visitors' }}
+            @if (chart.peakViews > 0)
+              <span class="chart-dot" aria-hidden="true">·</span>
+              <span class="text-text-3">Peak <b class="text-text-2 mono">{{ chart.peakViews.toLocaleString() }}</b> ({{ chart.peakLabel }})</span>
+            @endif
             @if (hourly)
               <span class="chart-dot" aria-hidden="true">·</span>
               <span class="text-text-3">{{ tzLabel }}</span>
             @endif
           </p>
         </div>
-        <div class="flex gap-4 items-center text-text-2 text-xs">
+        <div class="flex flex-wrap gap-3 items-center text-text-2 text-xs">
           <span class="flex gap-1.5 items-center"><span class="inline-block h-[10px] w-[10px] bg-[var(--accent)] rounded-[3px]"></span>Views</span>
           <span class="flex gap-1.5 items-center"><span class="inline-block h-[0] w-[14px] border-[var(--text-3)] border-t-[2px]"></span>Visitors</span>
           @if (compare)
             <span class="flex gap-1.5 items-center opacity-70"><span class="inline-block h-[0] w-[14px] border-[var(--text-3)] border-dashed border-t-[2px]"></span>Previous</span>
           @endif
+          @if (series.length || (compare && prevSeries.length))
+            <div class="flex gap-1 items-center" role="group" aria-label="Chart style" data-chart-style-controls>
+              <button type="button" data-chart-style-btn="area" aria-pressed="true" class="px-2 py-0.5 font-semibold text-[11px] text-accent bg-[var(--bg)] border border-[var(--accent)] rounded-md cursor-pointer">Area</button>
+              <button type="button" data-chart-style-btn="bars" aria-pressed="false" class="px-2 py-0.5 font-medium text-[11px] text-text-2 bg-[var(--bg)] border border-[var(--border)] rounded-md cursor-pointer">Bars</button>
+            </div>
+          @endif
         </div>
       </div>
       @if (series.length || (compare && prevSeries.length))
-        <div class="relative h-56 w-full ga-chart">
+        <div class="relative h-56 w-full ga-chart" data-ga-chart data-chart-style="area">
           @foreach (chart.yAxis as t)
             <div class="ga-grid" style="top: {{ t.topPct }}%" aria-hidden="true"><span class="ga-ylab mono">{{ t.label }}</span></div>
           @endforeach
+          @if (chart.avgViews > 0)
+            <div class="ga-avg" style="top: {{ chart.avgTopPct }}%" aria-hidden="true"><span class="ga-avg-lab mono">Avg {{ Math.round(chart.avgViews).toLocaleString() }}</span></div>
+          @endif
           <svg class="block overflow-visible h-full w-full" role="img" aria-label="Traffic over time from {{ chart.firstLabel }} to {{ chart.lastLabel }}: {{ kpis.views.toLocaleString() }} {{ kpis.views === 1 ? 'page view' : 'page views' }}, {{ kpis.visitors.toLocaleString() }} {{ kpis.visitors === 1 ? 'unique visitor' : 'unique visitors' }}. Per-bucket figures are in the CSV export." viewBox="0 0 {{ chart.w }} {{ chart.h }}" preserveAspectRatio="none">
             <defs>
               <linearGradient id="ga-fill" x1="0" y1="0" x2="0" y2="1">
@@ -3026,25 +3079,48 @@ onMount(() => {
                 <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.02"/>
               </linearGradient>
             </defs>
-            <path d="{{ chart.area }}" fill="url(#ga-fill)"/>
-            @if (chart.prevLine)
-              <path d="{{ chart.prevLine }}" fill="none" stroke="var(--text-3)" stroke-width="1.5" stroke-dasharray="3 4" opacity="0.55" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-            @endif
-            <path d="{{ chart.viewsLine }}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-            <path d="{{ chart.visitorsLine }}" fill="none" stroke="var(--text-3)" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+            <g class="ga-series-area">
+              <path d="{{ chart.area }}" fill="url(#ga-fill)"/>
+              @if (chart.prevLine)
+                <path d="{{ chart.prevLine }}" fill="none" stroke="var(--text-3)" stroke-width="1.5" stroke-dasharray="3 4" opacity="0.55" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+              @endif
+              <path d="{{ chart.viewsLine }}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+              <path d="{{ chart.visitorsLine }}" fill="none" stroke="var(--text-3)" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+            </g>
+            <g class="ga-series-bars">
+              @foreach (chart.pts as pt)
+                @if (pt.prevBarH > 0)
+                  <rect x="{{ pt.barX }}" y="{{ chart.bottom - pt.prevBarH }}" width="{{ pt.barW }}" height="{{ pt.prevBarH }}" rx="2" fill="var(--text-3)" opacity="0.24"/>
+                @endif
+                @if (pt.viewsBarH > 0)
+                  <rect x="{{ pt.barX }}" y="{{ chart.bottom - pt.viewsBarH }}" width="{{ pt.barW }}" height="{{ pt.viewsBarH }}" rx="2" fill="var(--accent)" opacity="0.82"/>
+                @endif
+                @if (pt.visBarH > 0)
+                  <rect x="{{ pt.barX + Math.round(pt.barW * 0.18 * 10) / 10 }}" y="{{ chart.bottom - pt.visBarH }}" width="{{ Math.max(2, Math.round(pt.barW * 0.64 * 10) / 10) }}" height="{{ pt.visBarH }}" rx="1.5" fill="var(--text-3)" opacity="0.72"/>
+                @endif
+              @endforeach
+            </g>
           </svg>
-          {{-- CSS-only hover: one transparent full-height column per day --}}
+          {{-- CSS-only hover: one transparent full-height column per bucket with edge-clamped tooltip --}}
           <div class="flex absolute inset-0">
             @foreach (chart.pts as pt)
               <div class="relative flex-1 ga-col">
                 <span class="ga-dot ga-dot-v" style="top: {{ pt.viewsTopPct }}%"></span>
                 <span class="ga-dot ga-dot-u" style="top: {{ pt.visTopPct }}%"></span>
-                <div class="ga-tip" style="top: {{ pt.viewsTopPct }}%">
-                  <div class="ga-tip-day mono">{{ pt.label }}</div>
+                <div class="ga-tip {{ pt.tipAlign === 'left' ? 'ga-tip-left' : (pt.tipAlign === 'right' ? 'ga-tip-right' : '') }} {{ pt.tipFlipBelow ? 'ga-tip-below' : '' }}" style="top: {{ pt.viewsTopPct }}%">
+                  <div class="ga-tip-day mono">
+                    <span>{{ pt.label }}</span>
+                    @if (pt.sharePct > 0)
+                      <span class="ga-tip-share">{{ pt.sharePct }}%</span>
+                    @endif
+                  </div>
                   <div class="ga-tip-row"><span class="bg-accent ga-sw"></span>Views <b class="mono">{{ pt.views.toLocaleString() }}</b></div>
                   <div class="ga-tip-row"><span class="bg-[var(--text-3)] ga-sw"></span>Visitors <b class="mono">{{ pt.visitors.toLocaleString() }}</b></div>
                   @if (pt.prevViews !== null)
-                    <div class="opacity-70 ga-tip-row"><span class="bg-[var(--text-3)] opacity-50 ga-sw"></span>Prev views <b class="mono">{{ pt.prevViews.toLocaleString() }}</b></div>
+                    <div class="opacity-80 ga-tip-row">
+                      <span class="bg-[var(--text-3)] opacity-50 ga-sw"></span>Prev views
+                      <b class="mono">{{ pt.prevViews.toLocaleString() }}@if (pt.prevDeltaLabel)<span class="ga-tip-delta">({{ pt.prevDeltaLabel }})</span>@endif</b>
+                    </div>
                   @endif
                 </div>
               </div>
@@ -3314,6 +3390,7 @@ onMount(() => {
               <button type="button" data-map-region="eu" aria-pressed="false" class="px-2 py-0.5 font-medium text-[11px] text-text-2 bg-[var(--bg)] border border-[var(--border)] rounded-md cursor-pointer">Europe</button>
               <button type="button" data-map-region="apac" aria-pressed="false" class="px-2 py-0.5 font-medium text-[11px] text-text-2 bg-[var(--bg)] border border-[var(--border)] rounded-md cursor-pointer">APAC</button>
               <button type="button" data-map-region="latam" aria-pressed="false" class="px-2 py-0.5 font-medium text-[11px] text-text-2 bg-[var(--bg)] border border-[var(--border)] rounded-md cursor-pointer">LatAm</button>
+              <button type="button" data-map-reset class="px-2 py-0.5 font-medium text-[11px] text-text-3 bg-[var(--bg)] border border-[var(--border)] rounded-md cursor-pointer" title="Reset map zoom and pan">Reset</button>
             </div>
             <div class="flex gap-1 items-center" role="group" aria-label="Map metric">
               <button type="button" data-map-metric="views" aria-pressed="true" class="px-2 py-0.5 font-semibold text-[11px] text-accent bg-[var(--bg)] border border-[var(--accent)] rounded-md cursor-pointer">Views</button>
@@ -4325,11 +4402,22 @@ onMount(() => {
       navigate(`?${q.toString()}`)
     }
 
+    function countryFlag(code: string): string {
+      const up = String(code || '').toUpperCase()
+      if (!/^[A-Z]{2}$/.test(up)) return ''
+      return String.fromCodePoint(0x1F1E6 + up.charCodeAt(0) - 65, 0x1F1E6 + up.charCodeAt(1) - 65)
+    }
+
     function paintCountries() {
       const totals = currentTotals()
       const totalSum = Object.values(totals).reduce((a, b) => a + b, 0)
       const vals = Object.values(totals)
       const max = vals.length ? Math.max(1, ...vals) : 1
+      const rankedOrder = Object.entries(totals)
+        .filter(([, v]) => v > 0)
+        .sort((a, b) => b[1] - a[1])
+      const rankOf: Record<string, number> = {}
+      rankedOrder.forEach(([k], idx) => { rankOf[k] = idx + 1 })
       // stx-strict-ignore-next-line document.querySelector -- updates the legend ceiling label
       const maxEl = document.querySelector('[data-map-legend-max]')
       if (maxEl)
@@ -4344,12 +4432,15 @@ onMount(() => {
         const code = String(l.feature && l.feature.id)
         const n = totals[code] || 0
         const pctShare = totalSum > 0 && n > 0 ? ` (${Math.round((n / totalSum) * 1000) / 10}%)` : ''
+        const rankPrefix = rankOf[code] ? `#${rankOf[code]} · ` : ''
+        const fl = countryFlag(code)
+        const label = `${fl ? `${fl} ` : ''}${names[code] || code}`
         if (l.setStyle && l.feature)
           l.setStyle(styleFor(l.feature))
         if (l.unbindTooltip)
           l.unbindTooltip()
         if (l.bindTooltip)
-          l.bindTooltip(`${names[code] || code}: ${n.toLocaleString()} ${metricWord(n)}${pctShare}`, { sticky: true })
+          l.bindTooltip(`${label}: ${rankPrefix}${n.toLocaleString()} ${metricWord(n)}${pctShare}`, { sticky: true })
       })
 
       if (microGroup && CircleMarker) {
@@ -4358,6 +4449,9 @@ onMount(() => {
           const n = totals[code] || 0
           if (!n) continue
           const pctShare = totalSum > 0 ? ` (${Math.round((n / totalSum) * 1000) / 10}%)` : ''
+          const rankPrefix = rankOf[code] ? `#${rankOf[code]} · ` : ''
+          const fl = countryFlag(code)
+          const label = `${fl ? `${fl} ` : ''}${serverNames[code] || names[code] || code}`
           const dot = new CircleMarker(coords, {
             radius: Math.round(4 + 4 * Math.sqrt(n / max)),
             color: 'var(--bg)',
@@ -4366,7 +4460,7 @@ onMount(() => {
             fillOpacity: 1,
           }) as InstanceType<TsMapsModule['CircleMarker']> & { bindTooltip?: (c: string, o?: object) => unknown }
           if (dot.bindTooltip)
-            dot.bindTooltip(`${serverNames[code] || names[code] || code}: ${n.toLocaleString()} ${metricWord(n)}${pctShare}`, { sticky: true })
+            dot.bindTooltip(`${label}: ${rankPrefix}${n.toLocaleString()} ${metricWord(n)}${pctShare}`, { sticky: true })
           dot.on('click', () => filterByCountry(code))
           microGroup.addLayer(dot)
         }
@@ -4404,6 +4498,20 @@ onMount(() => {
     controlsEl?.addEventListener('click', (ev) => {
       const btn = (ev.target as HTMLElement | null)?.closest('button')
       if (!btn || !map) return
+      if (btn.hasAttribute('data-map-reset')) {
+        for (const b of controlsEl.querySelectorAll('[data-map-region]')) {
+          const on = b.getAttribute('data-map-region') === 'world'
+          b.setAttribute('aria-pressed', on ? 'true' : 'false')
+          b.classList.toggle('text-accent', on)
+          b.classList.toggle('font-semibold', on)
+          b.classList.toggle('text-text-2', !on)
+          b.classList.toggle('font-medium', !on)
+          b.classList.toggle('border-[var(--accent)]', on)
+          b.classList.toggle('border-[var(--border)]', !on)
+        }
+        map.fitBounds(REGION_BOUNDS.world, { animate: true })
+        return
+      }
       const reg = btn.getAttribute('data-map-region')
       if (reg && REGION_BOUNDS[reg]) {
         for (const b of controlsEl.querySelectorAll('[data-map-region]')) {
@@ -4538,6 +4646,33 @@ onMount(() => {
   }
 
   globalThis.addEventListener?.('pagehide', cleanup, { once: true })
+})()
+// Chart Area / Bars style toggle.
+;(function () {
+  // stx-strict-ignore-next-line document.querySelector -- binds chart style toggle buttons
+  const chartEl = document.querySelector('[data-ga-chart]') as HTMLElement | null
+  // stx-strict-ignore-next-line document.querySelector -- binds chart style toggle buttons
+  const bar = document.querySelector('[data-chart-style-controls]') as HTMLElement | null
+  if (!chartEl || !bar) return
+  function apply(style: 'area' | 'bars') {
+    chartEl!.setAttribute('data-chart-style', style)
+    for (const b of bar!.querySelectorAll('[data-chart-style-btn]')) {
+      const on = b.getAttribute('data-chart-style-btn') === style
+      b.setAttribute('aria-pressed', on ? 'true' : 'false')
+      b.classList.toggle('text-accent', on)
+      b.classList.toggle('font-semibold', on)
+      b.classList.toggle('text-text-2', !on)
+      b.classList.toggle('font-medium', !on)
+      b.classList.toggle('border-[var(--accent)]', on)
+      b.classList.toggle('border-[var(--border)]', !on)
+    }
+  }
+  bar.addEventListener('click', (ev) => {
+    const btn = (ev.target as HTMLElement | null)?.closest('[data-chart-style-btn]')
+    const next = btn?.getAttribute('data-chart-style-btn')
+    if (next !== 'area' && next !== 'bars') return
+    apply(next)
+  })
 })()
 </script>
 @endpush
