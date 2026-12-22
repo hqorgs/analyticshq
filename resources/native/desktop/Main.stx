@@ -428,12 +428,12 @@ const chartTooltipBox = derived(() => {
     dotX: x + 13,
     textX: x + 22,
     headerX: x + 10,
-    bg: isDark ? '#0b1324' : '#ffffff',
-    border: isDark ? '#38bdf8' : '#0284c7',
-    headerColor: isDark ? '#f8fafc' : '#0f172a',
-    viewsColor: isDark ? '#7dd3fc' : '#0369a1',
-    visitorsColor: isDark ? '#5eead4' : '#0f766e',
-    prevColor: isDark ? '#c4b5fd' : '#6d28d9',
+    bg: theme().surfaceRaised,
+    border: theme().accentSolid,
+    headerColor: theme().content,
+    viewsColor: theme().accent,
+    visitorsColor: theme().success,
+    prevColor: theme().contentSecondary,
     header: pt.fullLabel,
     line1,
     line2,
@@ -2488,7 +2488,7 @@ onMount(() => {
   <!-- MODE A: Rex Floating Overview Pane -->
   <DesktopPane :if="activeSection() === 'overview'" testID="workspace-overview" :style="theme().pane">
     <!-- Top Transparent Toolbar -->
-    <View class="flex-row items-center justify-between shrink-0 px-[24px] h-[48px] border-b" :style="{ borderColor: theme().hairline }">
+    <View class="flex-row items-center justify-between shrink-0 px-[24px] h-[48px] border-b" :style="{ borderColor: theme().strokeSubtle }">
       <View class="flex-row gap-[10px] items-center">
         <ActivityIndicator :if="loading()" class="h-[14px] w-[14px]" />
         <Text class="font-medium text-[12px]" :style="theme().secondary" :text="fetchedAt() ? ((isCached() ? 'Cached · ' : 'Synced ') + fetchedAt()) : (loading() ? 'Syncing...' : 'AnalyticsHQ')" />
@@ -2593,8 +2593,8 @@ onMount(() => {
         <!-- Unconnected Hero Stage -->
         <View :if="!profile()" class="flex-col gap-[24px] pt-[24px]">
           <View class="flex-col gap-[18px] items-center">
-            <View class="items-center justify-center h-[108px] w-[108px] bg-gradient-to-br from-[#60a5fa] to-[#2563eb] border-[2px] rounded-full" :style="{ borderColor: theme().hairline }">
-              <Icon symbol="chart.xyaxis.line" class="h-[48px] w-[48px]" style="color: #ffffff" />
+            <View class="items-center justify-center h-[108px] w-[108px] border-[2px] rounded-full" :style="{ backgroundColor: theme().accentSolid, borderColor: theme().strokeSubtle }">
+              <Icon symbol="chart.xyaxis.line" class="h-[48px] w-[48px]" :style="theme().onPrimary" />
             </View>
             <View class="flex-col gap-[8px] items-center max-w-[560px]">
               <Text class="font-bold text-[30px] text-center" :style="theme().text" :text="'Welcome to AnalyticsHQ'" />
@@ -2696,8 +2696,8 @@ onMount(() => {
               <Pressable class="flex-1 flex-col justify-between p-[16px] border rounded-[18px]" :style="theme().card" @click="activeSection.set('audience')">
                 <View class="flex-row items-center justify-between">
                   <View class="flex-row gap-[8px] items-center">
-                    <View class="items-center justify-center h-[24px] w-[24px] bg-gradient-to-br from-[#60a5fa] to-[#2563eb] rounded-[7px]">
-                      <Icon symbol="person.2.fill" class="h-[12px] w-[12px]" style="color: #ffffff" />
+                    <View class="items-center justify-center h-[24px] w-[24px] rounded-[7px]" :style="theme().tint">
+                      <Icon symbol="person.2.fill" class="h-[12px] w-[12px]" :style="theme().link" />
                     </View>
                     <Text class="font-semibold text-[13px]" :style="theme().text" :text="'Unique Visitors'" />
                   </View>
@@ -2719,8 +2719,8 @@ onMount(() => {
               <Pressable class="flex-1 flex-col justify-between p-[16px] border rounded-[18px]" :style="theme().card" @click="activeSection.set('pages')">
                 <View class="flex-row items-center justify-between">
                   <View class="flex-row gap-[8px] items-center">
-                    <View class="items-center justify-center h-[24px] w-[24px] bg-gradient-to-br from-[#38bdf8] to-[#0284c7] rounded-[7px]">
-                      <Icon symbol="doc.richtext.fill" class="h-[12px] w-[12px]" style="color: #ffffff" />
+                    <View class="items-center justify-center h-[24px] w-[24px] rounded-[7px]" :style="theme().tint">
+                      <Icon symbol="doc.richtext.fill" class="h-[12px] w-[12px]" :style="theme().link" />
                     </View>
                     <Text class="font-semibold text-[13px]" :style="theme().text" :text="'Pageviews'" />
                   </View>
@@ -2744,8 +2744,8 @@ onMount(() => {
               <Pressable class="flex-1 flex-col justify-between p-[16px] border rounded-[18px]" :style="theme().card" @click="activeSection.set('realtime')">
                 <View class="flex-row items-center justify-between">
                   <View class="flex-row gap-[8px] items-center">
-                    <View class="items-center justify-center h-[24px] w-[24px] bg-gradient-to-br from-[#5eead4] to-[#0d9488] rounded-[7px]">
-                      <Icon symbol="waveform.path.ecg" class="h-[12px] w-[12px]" style="color: #ffffff" />
+                    <View class="items-center justify-center h-[24px] w-[24px] rounded-[7px]" :style="theme().tint">
+                      <Icon symbol="waveform.path.ecg" class="h-[12px] w-[12px]" :style="theme().link" />
                     </View>
                     <Text class="font-semibold text-[13px]" :style="theme().text" :text="'Bounce Rate'" />
                   </View>
@@ -2767,8 +2767,8 @@ onMount(() => {
               <Pressable class="flex-1 flex-col justify-between p-[16px] border rounded-[18px]" :style="theme().card" @click="activeSection.set('vitals')">
                 <View class="flex-row items-center justify-between">
                   <View class="flex-row gap-[8px] items-center">
-                    <View class="items-center justify-center h-[24px] w-[24px] bg-gradient-to-br from-[#34d399] to-[#059669] rounded-[7px]">
-                      <Icon symbol="gauge.with.dots.needle.67percent" class="h-[12px] w-[12px]" style="color: #ffffff" />
+                    <View class="items-center justify-center h-[24px] w-[24px] rounded-[7px]" :style="theme().tint">
+                      <Icon symbol="gauge.with.dots.needle.67percent" class="h-[12px] w-[12px]" :style="theme().link" />
                     </View>
                     <Text class="font-semibold text-[13px]" :style="theme().text" :text="'Avg Duration'" />
                   </View>
@@ -2800,7 +2800,7 @@ onMount(() => {
                     <Icon symbol="chevron.left" class="h-[9px] w-[9px]" :style="theme().secondary" />
                   </Pressable>
                   <Text class="font-semibold text-[11px]" :style="theme().text" :text="hoveredChartPoint()?.fullLabel || ''" />
-                  <View class="h-[6px] w-[6px] rounded-full" style="background-color: #0284c7" />
+                  <View class="h-[6px] w-[6px] rounded-full" :style="{ backgroundColor: theme().accentSolid }" />
                   <Text class="font-semibold text-[11px]" :style="theme().link" :text="formatCountWithUnit(hoveredChartPoint()?.pageviews || 0, 'pageview')" />
                   <View class="h-[6px] w-[6px] rounded-full" style="background-color: #0d9488" />
                   <Text class="font-semibold text-[11px]" :style="theme().good" :text="formatCountWithUnit(hoveredChartPoint()?.visitors || 0, 'visitor')" />
@@ -2909,7 +2909,7 @@ onMount(() => {
                   :width="chartHoverBand()?.w ?? 0"
                   :height="chartHoverBand()?.h ?? 0"
                   rx="4"
-                  fill="#0284c7"
+                  :fill="theme().accentSolid"
                   :fill-opacity="chartStyle() === 'bars' ? 0.12 : 0.06"
                 />
 
@@ -2941,10 +2941,10 @@ onMount(() => {
                 />
 
                 <!-- Smooth Area & Curves (Area Mode) -->
-                <path :if="chartStyle() === 'area' && chartMetricMode() !== 'visitors'" :d="chartModel().areaPath" fill="#0284c7" fill-opacity="0.18" />
-                <path :if="chartStyle() === 'area' && chartMetricMode() === 'visitors'" :d="chartModel().visitorsAreaPath" fill="#0d9488" fill-opacity="0.18" />
-                <path :if="chartStyle() === 'area' && chartMetricMode() !== 'visitors'" :d="chartModel().viewsLine" fill="none" stroke="#0284c7" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
-                <path :if="chartStyle() === 'area' && chartMetricMode() !== 'pageviews'" :d="chartModel().visitorsLine" fill="none" stroke="#0d9488" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                <path :if="chartStyle() === 'area' && chartMetricMode() !== 'visitors'" :d="chartModel().areaPath" :fill="theme().accentSolid" fill-opacity="0.18" />
+                <path :if="chartStyle() === 'area' && chartMetricMode() === 'visitors'" :d="chartModel().visitorsAreaPath" :fill="theme().success" fill-opacity="0.18" />
+                <path :if="chartStyle() === 'area' && chartMetricMode() !== 'visitors'" :d="chartModel().viewsLine" fill="none" :stroke="theme().accentSolid" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+                <path :if="chartStyle() === 'area' && chartMetricMode() !== 'pageviews'" :d="chartModel().visitorsLine" fill="none" :stroke="theme().success" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
 
                 <!-- Crisp Vertical Bars (Bars Mode, pre-filtered for clean STX :for rendering) -->
                 <rect
@@ -2966,7 +2966,7 @@ onMount(() => {
                   :width="pt.barW"
                   :height="pt.viewsBarH"
                   rx="2.5"
-                  fill="#0284c7"
+                  :fill="theme().accentSolid"
                   :fill-opacity="activeChartBucketIndex() === pt.index ? 0.98 : 0.72"
                 />
                 <rect
@@ -2977,7 +2977,7 @@ onMount(() => {
                   :width="chartMetricMode() === 'both' ? Math.max(2, Math.round(pt.barW * 0.68 * 10) / 10) : pt.barW"
                   :height="pt.visitorsBarH"
                   rx="2"
-                  fill="#0d9488"
+                  :fill="theme().success"
                   :fill-opacity="activeChartBucketIndex() === pt.index ? 0.98 : 0.84"
                 />
 
@@ -2988,7 +2988,7 @@ onMount(() => {
                   :cx="pt.x"
                   :cy="chartMetricMode() === 'visitors' ? pt.yVisitors : pt.yViews"
                   r="2.8"
-                  :fill="chartMetricMode() === 'visitors' ? '#0d9488' : '#0284c7'"
+                  :fill="chartMetricMode() === 'visitors' ? theme().success : theme().accentSolid"
                   fill-opacity="0.88"
                 />
 
@@ -2998,7 +2998,7 @@ onMount(() => {
                   :cx="chartModel().peakPoint?.x ?? 0"
                   :cy="chartModel().peakPoint?.yViews ?? 0"
                   r="6"
-                  fill="#0284c7"
+                  :fill="theme().accentSolid"
                   fill-opacity="0.18"
                 />
                 <circle
@@ -3006,7 +3006,7 @@ onMount(() => {
                   :cx="chartModel().peakPoint?.x ?? 0"
                   :cy="chartModel().peakPoint?.yViews ?? 0"
                   r="3"
-                  fill="#0284c7"
+                  :fill="theme().accentSolid"
                   stroke="#ffffff"
                   stroke-width="1.3"
                 />
@@ -3028,7 +3028,7 @@ onMount(() => {
                   :cx="hoveredChartPoint()?.x ?? 0"
                   :cy="hoveredChartPoint()?.yViews ?? 0"
                   r="8"
-                  fill="#0284c7"
+                  :fill="theme().accentSolid"
                   fill-opacity="0.28"
                 />
                 <circle
@@ -3036,7 +3036,7 @@ onMount(() => {
                   :cx="hoveredChartPoint()?.x ?? 0"
                   :cy="hoveredChartPoint()?.yViews ?? 0"
                   r="4"
-                  fill="#0284c7"
+                  :fill="theme().accentSolid"
                   stroke="#ffffff"
                   stroke-width="1.6"
                 />
@@ -3045,7 +3045,7 @@ onMount(() => {
                   :cx="hoveredChartPoint()?.x ?? 0"
                   :cy="hoveredChartPoint()?.yVisitors ?? 0"
                   r="6.5"
-                  fill="#0d9488"
+                  :fill="theme().success"
                   fill-opacity="0.24"
                 />
                 <circle
@@ -3053,7 +3053,7 @@ onMount(() => {
                   :cx="hoveredChartPoint()?.x ?? 0"
                   :cy="hoveredChartPoint()?.yVisitors ?? 0"
                   r="3.4"
-                  fill="#0d9488"
+                  :fill="theme().success"
                   stroke="#ffffff"
                   stroke-width="1.4"
                 />
@@ -3087,7 +3087,7 @@ onMount(() => {
                   :cx="chartTooltipBox()?.dotX ?? 0"
                   :cy="(chartTooltipBox()?.y ?? 0) + 31"
                   r="3"
-                  fill="#0284c7"
+                  :fill="theme().accentSolid"
                 />
                 <text
                   :if="chartTooltipBox()"
@@ -3137,14 +3137,14 @@ onMount(() => {
             </View>
 
             <!-- Interactive Chart Legend & Executive Insights Strip -->
-            <View class="flex-row items-center justify-between pt-[6px] border-t" :style="{ borderColor: theme().hairline }">
+            <View class="flex-row items-center justify-between pt-[6px] border-t" :style="{ borderColor: theme().strokeSubtle }">
               <View class="flex-row gap-[12px] items-center">
                 <View :if="chartMetricMode() !== 'visitors'" class="flex-row gap-[5px] items-center">
-                  <View class="h-[6px] w-[6px] rounded-full" style="background-color: #0284c7" />
+                  <View class="h-[6px] w-[6px] rounded-full" :style="{ backgroundColor: theme().accentSolid }" />
                   <Text class="text-[10px]" :style="theme().secondary" :text="'Pageviews'" />
                 </View>
                 <View :if="chartMetricMode() !== 'pageviews'" class="flex-row gap-[5px] items-center">
-                  <View class="h-[6px] w-[6px] rounded-full" style="background-color: #0d9488" />
+                  <View class="h-[6px] w-[6px] rounded-full" :style="{ backgroundColor: theme().success }" />
                   <Text class="text-[10px]" :style="theme().secondary" :text="'Visitors'" />
                 </View>
                 <View :if="chartModel().avgPageviews > 0 && chartMetricMode() !== 'visitors'" class="flex-row gap-[5px] items-center">
@@ -3317,7 +3317,7 @@ onMount(() => {
         <View :if="profile() && customPickerOpen()" testID="custom-range-panel-sheet" class="flex-col gap-[10px] p-[14px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
           <View class="flex-row items-center justify-between">
             <View class="flex-row gap-[6px] items-center">
-              <Icon symbol="calendar" class="h-[12px] w-[12px]" style="color: #2563eb" />
+              <Icon symbol="calendar" class="h-[12px] w-[12px]" :style="theme().link" />
               <Text class="font-semibold text-[12px]" style="color: label" :text="'Custom Date Window'" />
             </View>
             <View class="flex-row gap-[6px] items-center">
@@ -3353,7 +3353,7 @@ onMount(() => {
             <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
               <View class="flex-row items-center justify-between">
                 <Text class="font-medium text-[11px]" style="color: secondaryLabel" :text="'Total Pageviews'" />
-                <Icon symbol="chart.xyaxis.line" class="h-[12px] w-[12px]" style="color: #2563eb" />
+                <Icon symbol="chart.xyaxis.line" class="h-[12px] w-[12px]" :style="theme().link" />
               </View>
               <Text class="font-bold text-[22px]" style="color: label" :text="formatCount(portfolioTotals().pageviews)" />
               <Text class="text-[11px]" style="color: secondaryLabel" :text="'Window: ' + activeRangeLabel()" />
@@ -3403,7 +3403,7 @@ onMount(() => {
                 :for="row in sortedPortfolioRows()"
                 :key="row.profile.id"
                 class="flex-row gap-[14px] items-center justify-between p-[12px] border rounded-[10px]"
-                :style="profile()?.id === row.profile.id ? 'background-color: #0284c714; border-color: #0284c755' : 'background-color: windowBackground; border-color: separator'"
+                :style="profile()?.id === row.profile.id ? theme().selected : theme().card"
                 tooltip="Click to open this site in Overview"
                 @click="openPortfolioSite(row.profile.id)"
               >
@@ -3716,7 +3716,7 @@ onMount(() => {
             <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
               <View class="flex-row items-center justify-between">
                 <Text class="font-medium text-[11px]" style="color: secondaryLabel" :text="'Total Pageviews'" />
-                <Icon symbol="doc.richtext.fill" class="h-[12px] w-[12px]" style="color: #2563eb" />
+                <Icon symbol="doc.richtext.fill" class="h-[12px] w-[12px]" :style="theme().link" />
               </View>
               <Text class="font-bold text-[22px]" style="color: label" :text="formatCount(summary().pageviews)" />
               <Text class="text-[11px]" style="color: secondaryLabel" :text="formatCountWithUnit(summary().visitors, 'unique visitor')" />
@@ -3725,7 +3725,7 @@ onMount(() => {
             <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
               <View class="flex-row items-center justify-between">
                 <Text class="font-medium text-[11px]" style="color: secondaryLabel" :text="'Active Paths'" />
-                <Icon symbol="list.bullet" class="h-[12px] w-[12px]" style="color: #2563eb" />
+                <Icon symbol="list.bullet" class="h-[12px] w-[12px]" :style="theme().link" />
               </View>
               <Text class="font-bold text-[22px]" style="color: label" :text="formatCount(summary().topPages.length)" />
               <Text class="text-[11px]" style="color: secondaryLabel" :text="summary().topPages[0] ? ('Top: ' + summary().topPages[0].path) : 'No paths yet'" :numberOfLines="1" />
@@ -3798,7 +3798,7 @@ onMount(() => {
                 <Text class="w-[74px] font-semibold text-[12px] text-right" style="color: label" :text="formatCountWithUnit(item.pageviews, 'view')" />
               </View>
               <View class="overflow-hidden h-[4px] rounded-full" style="background-color: separator">
-                <View class="h-[4px] rounded-full" :style="'background-color: #2563eb; width: ' + item.pct + '%'" />
+                <View class="h-[4px] rounded-full" :style="'background-color: ' + theme().accentSolid + '; width: ' + item.pct + '%'" />
               </View>
             </Pressable>
             <Text :if="rankedPages().length === 0" class="py-[12px] text-[12px]" style="color: secondaryLabel" :text="'No matching pages in this range.'" />
@@ -4132,15 +4132,16 @@ onMount(() => {
             </View>
 
             <!-- Selected Country Inspector Card -->
-            <View :if="selectedCountryDetail()" testID="selected-country-inspector" class="flex-row items-center justify-between px-[14px] py-[10px] border rounded-[10px]" style="background-color: #4f46e514; border-color: #4f46e544">
+            <View :if="selectedCountryDetail()" testID="selected-country-inspector" class="flex-row items-center justify-between px-[14px] py-[10px] border rounded-[10px]" :style="theme().selected">
               <View class="flex-row gap-[12px] items-center">
-                <Text class="text-[22px]" :text="selectedCountryDetail()?.flag || '🌐'" />
+                <Text :if="selectedCountryDetail()?.flag" class="text-[22px]" :text="selectedCountryDetail()?.flag || ''" />
+                <Icon :if="!selectedCountryDetail()?.flag" symbol="globe" class="h-[18px] w-[18px]" :style="theme().link" />
                 <View class="flex-col gap-[2px]">
                   <View class="flex-row gap-[6px] items-center">
-                    <Text class="font-bold text-[13px]" style="color: label" :text="selectedCountryDetail()?.displayName || ''" />
-                    <Text class="font-semibold text-[10px]" style="color: #4f46e5" :text="(selectedCountryDetail()?.code || '') + ' · ' + (selectedCountryDetail()?.region || '')" />
+                    <Text class="font-bold text-[13px]" :style="theme().text" :text="selectedCountryDetail()?.displayName || ''" />
+                    <Text class="font-semibold text-[10px]" :style="theme().link" :text="(selectedCountryDetail()?.code || '') + ' · ' + (selectedCountryDetail()?.region || '')" />
                   </View>
-                  <Text class="text-[11px]" style="color: secondaryLabel" :text="formatCountWithUnit(selectedCountryDetail()?.count || 0, 'pageview') + ' · ' + formatCountWithUnit(selectedCountryDetail()?.visitors || 0, 'visitor') + ' · ' + (selectedCountryDetail()?.sharePct || 0) + '% of traffic'" />
+                  <Text class="text-[11px]" :style="theme().secondary" :text="formatCountWithUnit(selectedCountryDetail()?.count || 0, 'pageview') + ' · ' + formatCountWithUnit(selectedCountryDetail()?.visitors || 0, 'visitor') + ' · ' + (selectedCountryDetail()?.sharePct || 0) + '% of traffic'" />
                 </View>
               </View>
               <View class="flex-row gap-[8px] items-center">
@@ -4372,7 +4373,7 @@ onMount(() => {
                   <Text class="w-[82px] font-semibold text-[12px] text-right" style="color: label" :text="formatCountWithUnit(u.count, 'view')" />
                 </View>
                 <View class="overflow-hidden h-[4px] rounded-full" style="background-color: separator">
-                  <View class="h-[4px] rounded-full" :style="'background-color: #2563eb; width: ' + u.pct + '%'" />
+                  <View class="h-[4px] rounded-full" :style="'background-color: ' + theme().accentSolid + '; width: ' + u.pct + '%'" />
                 </View>
               </Pressable>
               <Text :if="rankedUtmCampaigns().length === 0" class="py-[6px] text-[12px]" style="color: secondaryLabel" :text="'No UTM campaigns recorded in this range yet.'" />
@@ -4410,13 +4411,13 @@ onMount(() => {
               <Text class="font-semibold text-[12px]" style="color: label" :text="'Browsers'" />
               <View :for="b in rankedBrowsers().slice(0, 6)" :key="b.browser" class="flex-col gap-[3px]">
                 <View class="flex-row gap-[6px] items-center justify-between">
-                  <Icon :symbol="b.symbol" class="h-[11px] w-[11px]" style="color: #2563eb" />
+                  <Icon :symbol="b.symbol" class="h-[11px] w-[11px]" :style="theme().link" />
                   <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="b.browser" />
                   <Text class="text-[10px]" style="color: secondaryLabel" :text="b.sharePct + '%'" />
                   <Text class="w-[36px] font-semibold text-[11px] text-right" style="color: label" :text="formatCount(b.count)" />
                 </View>
                 <View class="overflow-hidden h-[3px] rounded-full" style="background-color: separator">
-                  <View class="h-[3px] rounded-full" :style="'background-color: #2563eb; width: ' + b.pct + '%'" />
+                  <View class="h-[3px] rounded-full" :style="'background-color: ' + theme().accentSolid + '; width: ' + b.pct + '%'" />
                 </View>
               </View>
               <Text :if="rankedBrowsers().length === 0" class="text-[12px]" style="color: secondaryLabel" :text="'No browser data yet.'" />
