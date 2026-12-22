@@ -121,12 +121,18 @@ describe('the two buttons, not four', () => {
 })
 
 describe('the surfaces and the timeline', () => {
+  test('the visitor timeline keeps event markers without a side stripe', () => {
+    const visitor = classes('resources/views/visitor.stx')
+    expect(visitor).toContain('step-row')
+    expect(visitor).not.toContain('step-rail')
+  })
+
   test('every rule the two blocks carried survives the trip', async () => {
     const markup = '<div class="mb-5 p-6 card"><span class="ml-1 px-2 py-0.5 badge badge-pro">Pro</span>'
       + '<img class="h-14 w-14 avatar"><div class="skeleton"></div>'
       + '<div class="flex items-center justify-between px-6 py-4 row-rule"></div>'
       + '<p class="mt-1 font-semibold text-2xl mono">42</p><div class="stat-key">First seen</div>'
-      + '<div class="ml-1 mt-3 pl-4 step-rail"><div class="flex gap-3 items-baseline py-1 text-sm step-row" data-kind="conversion"></div></div>'
+      + '<div class="ml-1 mt-3 pl-4"><div class="flex gap-3 items-baseline py-1 text-sm step-row" data-kind="conversion"></div></div>'
       + '<section class="p-5 panel visit"></section></div>'
     const css = await generate(markup)
     const rules = [
@@ -138,7 +144,6 @@ describe('the surfaces and the timeline', () => {
       '.skeleton { background-color: color-mix(in srgb,var(--text-3) 20%,transparent); border-radius: 6px; animation: skeleton-pulse 1.4s ease-in-out infinite; }',
       '.mono { font-family: var(--mono); font-feature-settings: \'tnum\' 1; }',
       '.stat-key { font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-3); }',
-      '.step-rail { border-left-width: 1px;',
       '.step-row { position: relative; }',
       '.step-row::before { content: \'\'; position: absolute; left: -20px; top: 11px; width: 7px; height: 7px; border-radius: 999px; background-color: var(--border); }',
       '.step-row[data-kind="conversion"]::before { background-color: var(--accent); }',
@@ -233,7 +238,7 @@ describe('the call sites the preflight now loses to', () => {
      * font-family, letter-spacing or text-transform itself.
      */
     const OWNED = /^(bg-|border(-|$)|rounded|font-(mono|sans|serif)|tracking-|uppercase$|lowercase$|capitalize$|normal-case$|object-)/
-    const CARRIERS = new Set(['panel', 'card', 'badge', 'badge-pro', 'avatar', 'row-rule', 'skeleton', 'mono', 'stat-key', 'step-rail', 'step-row', 'btn-ghost', 'btn-danger', 'btn-accent', 'visit'])
+    const CARRIERS = new Set(['panel', 'card', 'badge', 'badge-pro', 'avatar', 'row-rule', 'skeleton', 'mono', 'stat-key', 'step-row', 'btn-ghost', 'btn-danger', 'btn-accent', 'visit'])
     for (const view of ['account', 'visitor']) {
       const src = read(`resources/views/${view}.stx`).replace(/\{\{--[\s\S]*?--\}\}/g, '')
       for (const m of src.matchAll(/class="([^"]*)"/g)) {

@@ -290,7 +290,7 @@ async function eraseThisVisitor(): Promise<void> {
           @if (v.placeTech)
             <div class="mt-0.5 text-text-3 text-xs">{{ v.placeTech }}</div>
           @endif
-          <ol class="ml-1 mt-3 pl-4 step-rail">
+          <ol class="ml-1 mt-3 pl-4">
             @foreach (v.items as item)
               <li class="flex gap-3 items-baseline py-1 text-sm step-row" data-kind="{{ item.kind }}">
                 <span class="shrink-0 w-24 tabular-nums text-text-3 text-xs mono" title="{{ item.utc }}">{{ item.time }}</span>

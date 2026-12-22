@@ -42,8 +42,8 @@ const { c, crumbs } = defineProps<{ c: Competitor, crumbs: Crumb[] }>()
     @foreach (c.rows as row)
       <div class="cmp-cell">
         <span class="cmp-dim">{{ row.dim }}</span>
-        <span class="cmp-ga">{{ row.them }}</span>
-        <span class="cmp-ours">{{ row.us }}</span>
+        <span class="cmp-ga"><strong>{{ c.name }}</strong>{{ row.them }}</span>
+        <span class="cmp-ours"><strong>AnalyticsHQ</strong>{{ row.us }}</span>
       </div>
     @endforeach
   </div>
