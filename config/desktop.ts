@@ -37,6 +37,9 @@ const config: DesktopConfig = {
     },
     window: { width: 1220, height: 780, minWidth: 920, minHeight: 580, titlebarStyle: 'transparent', trafficLights: [16, 16] },
     icon: 'resources/desktop/icon.png',
+    // @stacksjs/types declares macos.assets only from 0.75.883; this app still
+    // installs 0.75.832. Delete this line when Stacks is upgraded.
+    // @ts-expect-error not in MacosDesktopConfig before 0.75.883
     assets: { sidebar: 'resources/desktop/sidebar' },
     sandbox: true,
     privacy: {

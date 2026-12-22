@@ -2701,7 +2701,7 @@ onMount(() => {
                     </View>
                     <Text class="font-semibold text-[13px]" :style="theme().text" :text="'Unique Visitors'" />
                   </View>
-                  <View :if="!visDelta().neutral" class="px-[8px] py-[3px] rounded-full" :style="visDelta().positive ? theme().successTint : theme().dangerTint">
+                  <View :if="!visDelta().neutral" class="px-[8px] py-[3px] rounded-full" :style="visDelta().positive ? undefined : theme().dangerTint">
                     <Text class="font-bold text-[10px]" :style="visDelta().positive ? theme().good : theme().alert" :text="visDelta().label" />
                   </View>
                 </View>
@@ -2724,7 +2724,7 @@ onMount(() => {
                     </View>
                     <Text class="font-semibold text-[13px]" :style="theme().text" :text="'Pageviews'" />
                   </View>
-                  <View :if="!pvDelta().neutral" class="px-[8px] py-[3px] rounded-full" :style="pvDelta().positive ? theme().successTint : theme().dangerTint">
+                  <View :if="!pvDelta().neutral" class="px-[8px] py-[3px] rounded-full" :style="pvDelta().positive ? undefined : theme().dangerTint">
                     <Text class="font-bold text-[10px]" :style="pvDelta().positive ? theme().good : theme().alert" :text="pvDelta().label" />
                   </View>
                 </View>
@@ -2749,7 +2749,7 @@ onMount(() => {
                     </View>
                     <Text class="font-semibold text-[13px]" :style="theme().text" :text="'Bounce Rate'" />
                   </View>
-                  <View :if="!bounceDelta().neutral" class="px-[8px] py-[3px] rounded-full" :style="bounceDelta().positive ? theme().successTint : theme().dangerTint">
+                  <View :if="!bounceDelta().neutral" class="px-[8px] py-[3px] rounded-full" :style="bounceDelta().positive ? undefined : theme().dangerTint">
                     <Text class="font-bold text-[10px]" :style="bounceDelta().positive ? theme().good : theme().alert" :text="bounceDelta().label" />
                   </View>
                 </View>
@@ -2772,7 +2772,7 @@ onMount(() => {
                     </View>
                     <Text class="font-semibold text-[13px]" :style="theme().text" :text="'Avg Duration'" />
                   </View>
-                  <View :if="!durDelta().neutral" class="px-[8px] py-[3px] rounded-full" :style="durDelta().positive ? theme().successTint : theme().dangerTint">
+                  <View :if="!durDelta().neutral" class="px-[8px] py-[3px] rounded-full" :style="durDelta().positive ? undefined : theme().dangerTint">
                     <Text class="font-bold text-[10px]" :style="durDelta().positive ? theme().good : theme().alert" :text="durDelta().label" />
                   </View>
                 </View>

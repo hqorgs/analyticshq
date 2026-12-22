@@ -75,6 +75,10 @@ export interface DesktopModifiers {
 }
 
 export interface CraftBridgeHandle {
+  appearance?: {
+    colorScheme?: () => string
+    onChange?: (handler: (scheme: string) => void) => (() => void) | void
+  }
   storage?: {
     getSync?: (key: string) => unknown
     get?: (key: string) => unknown
