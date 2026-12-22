@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'bun:test'
 import {
   abbreviateLocalPath,
@@ -10,6 +11,7 @@ import {
   buildShareSummaryText,
   buildTimeseriesChart,
   buildVitalsMarkdownReport,
+  computeMapViewport,
   deviceSymbol,
   emptyAnalyticsSummary,
   extractReferrerDomain,
@@ -343,5 +345,58 @@ describe('AnalyticsHQ native client', () => {
     expect(md).toContain('Alpha')
     expect(md).toContain('Beta')
     expect(md).toContain('1.5k')
+  })
+
+  it('computes clamped map viewports for zoom and country focus and emits hoverable live sparkline points', () => {
+    const world = { vx: 0, vy: 0, vw: 800, vh: 380 }
+    const base = computeMapViewport(world, 1)
+    expect(base.viewBox).toBe('0 0 800 380')
+    expect(base.zoomScale).toBe(1)
+
+    const zoomed = computeMapViewport(world, 2, { cx: 200, cy: 140 })
+    expect(zoomed.vw).toBe(400)
+    expect(zoomed.vh).toBe(190)
+    expect(zoomed.vx).toBe(0)
+    expect(zoomed.vy).toBe(45)
+    expect(zoomed.zoomScale).toBe(0.5)
+
+    // Clamps cleanly at extreme corners and upper zoom ceiling
+    const corner = computeMapViewport(world, 9, { cx: 795, cy: 375 })
+    expect(corner.vw).toBe(200)
+    expect(corner.vh).toBe(95)
+    expect(corner.vx).toBe(600)
+    expect(corner.vy).toBe(285)
+
+    const spark = buildLiveSparkline([2, 8, 5, 12], 156, 36)
+    expect(spark.points).toHaveLength(4)
+    expect(spark.points[0]?.value).toBe(2)
+    expect(spark.points[3]?.value).toBe(12)
+    expect(spark.points[3]?.x).toBe(spark.lastX)
+    expect(spark.points[3]?.y).toBe(spark.lastY)
+  })
+
+  it('keeps native and desktop STX templates free of TypeScript non-null assertions and same-tag :for+:if', () => {
+    const files = [
+      'resources/native/desktop/Main.stx',
+      'resources/native/desktop/MenuBarPopover.stx',
+      'resources/native/desktop/Settings.stx',
+      'resources/native/mobile/Overview.stx',
+      'resources/native/mobile/Sources.stx',
+      'resources/native/mobile/Realtime.stx',
+      'resources/desktop/index.stx',
+    ]
+    for (const file of files) {
+      const src = readFileSync(file, 'utf8')
+      const scriptEnd = src.indexOf('</script>')
+      const markup = scriptEnd >= 0 ? src.slice(scriptEnd + '</script>'.length) : src
+      // Strip any trailing <script> / <style> blocks
+      const templateOnly = markup.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<style[\s\S]*?<\/style>/g, '')
+      expect(templateOnly, `${file} must not contain TS non-null assertion "!." in template expressions`).not.toMatch(/!\./)
+      const tags = templateOnly.match(/<[A-Za-z][^>]*>/gs) ?? []
+      for (const tag of tags) {
+        const hasForAndIf = tag.includes(':for=') && tag.includes(':if=')
+        expect(hasForAndIf, `${file} must not put :for and :if on the same tag: ${tag.slice(0, 120)}`).toBe(false)
+      }
+    }
   })
 })
