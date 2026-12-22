@@ -40,6 +40,7 @@ const errorText = state('')
 const selectedCountry = state('')
 const selectedRegion = state('')
 const mapMode = state<'vector' | 'mapkit'>('vector')
+const mapMetric = state<'views' | 'visitors'>('views')
 const mapRegion = state<'world' | 'na' | 'eu' | 'apac' | 'latam'>('world')
 const acqTab = state<0 | 1 | 2 | 3>(0)
 const summary = state<AnalyticsSummary>(emptyAnalyticsSummary())
@@ -89,13 +90,26 @@ function selectMapRegion(id: 'world' | 'na' | 'eu' | 'apac' | 'latam'): void {
 }
 
 const countryCounts = derived(() => {
+  const useVisitors = mapMetric() === 'visitors'
   const m: Record<string, number> = {}
   for (const c of summary().countries)
-    m[c.code.toUpperCase()] = c.count
+    m[c.code.toUpperCase()] = useVisitors ? c.visitors : c.count
   return m
 })
 
-const maxCountry = derived(() => Math.max(1, ...summary().countries.map(c => c.count)))
+const maxCountry = derived(() => {
+  const useVisitors = mapMetric() === 'visitors'
+  return Math.max(1, ...summary().countries.map(c => useVisitors ? c.visitors : c.count))
+})
+
+function handleMapTap(ev: unknown): void {
+  const raw = (ev && typeof ev === 'object' ? ev : {}) as { shapeId?: string, nativeEvent?: { shapeId?: string } }
+  const code = String(raw.nativeEvent?.shapeId ?? raw.shapeId ?? '').toUpperCase()
+  if (!code)
+    return
+  triggerHaptic('selection')
+  selectedCountry.set(selectedCountry() === code ? '' : code)
+}
 
 const rankedCountries = derived(() => {
   const list = summary().countries
@@ -315,9 +329,19 @@ onMount(() => {
       <View class="flex-col gap-3 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
         <View class="flex-row items-center justify-between">
           <Text class="font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Global Geography'" />
-          <Pressable :if="selectedCountry()" @click="selectedCountry.set('')">
-            <Text class="font-semibold text-indigo-600 text-xs" :text="'Clear'" />
-          </Pressable>
+          <View class="flex-row gap-2 items-center">
+            <Pressable
+              :if="mapMode() === 'vector'"
+              class="px-2 py-0.5 rounded-full"
+              :style="mapMetric() === 'visitors' ? 'background-color: #4f46e522' : 'background-color: #94a3b81c'"
+              @click="triggerHaptic('selection'); mapMetric.set(mapMetric() === 'views' ? 'visitors' : 'views')"
+            >
+              <Text class="font-semibold text-[10px]" :style="mapMetric() === 'visitors' ? 'color: #4f46e5' : 'color: #64748b'" :text="mapMetric() === 'views' ? 'Views' : 'Visitors'" />
+            </Pressable>
+            <Pressable :if="selectedCountry()" @click="selectedCountry.set('')">
+              <Text class="font-semibold text-indigo-600 text-xs" :text="'Clear'" />
+            </Pressable>
+          </View>
         </View>
 
         <NativeSegmentedControl
@@ -340,7 +364,7 @@ onMount(() => {
         </View>
 
         <View :if="mapMode() === 'vector'" class="overflow-hidden h-[205px] w-full bg-stone-100 dark:bg-neutral-950 rounded-xl">
-          <svg :viewBox="activeMapRegion().viewBox" class="h-[205px] w-full">
+          <svg :viewBox="activeMapRegion().viewBox" class="h-[205px] w-full" @click="handleMapTap($event)">
             <path
               :d="NATIVE_MAP_OCEAN_PATH"
               fill="#0f172a"
@@ -360,8 +384,8 @@ onMount(() => {
               :stroke-dasharray="g.isEquator ? '4 4' : '2 5'"
             />
             <path
-              :for="c in NATIVE_WORLD_COUNTRIES"
-              :key="c.id"
+              :for="(c, ci) in NATIVE_WORLD_COUNTRIES"
+              :key="'msrc-c-' + c.id + '-' + ci"
               :id="c.id"
               :d="c.d"
               :fill="countryFill(c.id)"
@@ -422,7 +446,7 @@ onMount(() => {
         </Map>
 
         <View :if="selectedDetail()" class="flex-row items-center justify-between px-3 py-2 bg-indigo-500/10 rounded-xl">
-          <Text class="font-semibold text-indigo-700 text-xs dark:text-indigo-300" :text="(selectedDetail()!.flag + ' ' + selectedDetail()!.displayName + ' · ' + formatCountWithUnit(selectedDetail()!.count, 'pageview') + ' (' + selectedDetail()!.sharePct + '%)').trim()" />
+          <Text class="font-semibold text-indigo-700 text-xs dark:text-indigo-300" :text="((selectedDetail()?.flag || '') + ' ' + (selectedDetail()?.displayName || '') + ' · ' + formatCountWithUnit(selectedDetail()?.count || 0, 'pageview') + ' (' + (selectedDetail()?.sharePct || 0) + '%)').trim()" />
         </View>
 
         <!-- Regional Share Bar & Interactive Filter Chips -->

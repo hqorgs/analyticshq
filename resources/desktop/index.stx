@@ -34,12 +34,17 @@ interface SeriesPoint {
 }
 
 interface ChartPoint extends SeriesPoint {
+  index: number
   x: number
   y: number
+  yVis: number
+  colX: number
+  colW: number
   barX: number
   barW: number
   viewsBarH: number
   visitorsBarH: number
+  sharePct: number
 }
 
 interface CountryEntry {
@@ -131,6 +136,7 @@ const cmdPressed = state<boolean>(false)
 const switchingSite = state<boolean>(false)
 const hoveredPoint = state<ChartPoint | null>(null)
 const chartStyle = state<'area' | 'bars'>('area')
+const chartSeries = state<'both' | 'views' | 'visitors'>('both')
 const toastText = state<string>('')
 const updateStatus = state<UpdateState>({ state: 'idle', currentVersion: '1.0.0', selfUpdating: true })
 const loading = state<boolean>(true)
@@ -212,37 +218,60 @@ const mapNamesJson = derived(() => JSON.stringify(
 ))
 const mapLiveJson = derived(() => JSON.stringify(summary().live?.points || []))
 
-const seriesPath = derived(() => {
+const chartGrid = derived(() => {
   const pts = summary().timeseries || []
+  const maxVal = Math.max(1, ...pts.map(p => Math.max(p.pageviews, p.visitors)))
+  const avgVal = pts.length > 0 ? pts.reduce((a, b) => a + b.pageviews, 0) / pts.length : 0
+  const plotLeft = 40
+  const plotRight = 674
+  const plotTop = 12
+  const plotBottom = 142
+  const plotH = plotBottom - plotTop
+  const yOf = (v: number): number => Math.round((plotBottom - (Math.max(0, v) / maxVal) * plotH) * 10) / 10
+  return {
+    plotLeft,
+    plotRight,
+    plotTop,
+    plotBottom,
+    maxVal,
+    avgVal,
+    avgY: yOf(avgVal),
+    yTicks: [
+      { value: maxVal, label: formatNum(maxVal), y: plotTop },
+      { value: Math.round(maxVal / 2), label: formatNum(Math.round(maxVal / 2)), y: Math.round((plotTop + plotH / 2) * 10) / 10 },
+      { value: 0, label: '0', y: plotBottom },
+    ],
+  }
+})
+
+const seriesPath = derived(() => {
+  const pts = seriesPoints()
   if (pts.length < 2)
     return ''
-  const max = Math.max(1, ...pts.map(p => p.pageviews))
-  const w = 680
-  const h = 156
-  return pts.map((pt, i) => {
-    const x = Math.round((i / (pts.length - 1)) * w)
-    const y = Math.round(h - 14 - (pt.pageviews / max) * (h - 28))
-    return `${i === 0 ? 'M' : 'L'}${x},${y}`
-  }).join(' ')
+  return pts.map((pt, i) => `${i === 0 ? 'M' : 'L'}${pt.x},${pt.y}`).join(' ')
 })
 
 const visitorsPath = derived(() => {
-  const pts = summary().timeseries || []
+  const pts = seriesPoints()
   if (pts.length < 2)
     return ''
-  const max = Math.max(1, ...pts.map(p => p.pageviews))
-  const w = 680
-  const h = 156
-  return pts.map((pt, i) => {
-    const x = Math.round((i / (pts.length - 1)) * w)
-    const y = Math.round(h - 14 - (pt.visitors / max) * (h - 28))
-    return `${i === 0 ? 'M' : 'L'}${x},${y}`
-  }).join(' ')
+  return pts.map((pt, i) => `${i === 0 ? 'M' : 'L'}${pt.x},${pt.yVis}`).join(' ')
 })
 
 const seriesArea = derived(() => {
+  const pts = seriesPoints()
   const line = seriesPath()
-  return line ? `${line} L680,156 L0,156 Z` : ''
+  if (!line || pts.length < 2)
+    return ''
+  return `${line} L${pts[pts.length - 1].x},${chartGrid().plotBottom} L${pts[0].x},${chartGrid().plotBottom} Z`
+})
+
+const visitorsArea = derived(() => {
+  const pts = seriesPoints()
+  const line = visitorsPath()
+  if (!line || pts.length < 2)
+    return ''
+  return `${line} L${pts[pts.length - 1].x},${chartGrid().plotBottom} L${pts[0].x},${chartGrid().plotBottom} Z`
 })
 
 const peakSeries = derived(() => {
@@ -254,27 +283,46 @@ const seriesPoints = derived((): ChartPoint[] => {
   const pts = summary().timeseries || []
   if (pts.length < 2)
     return []
-  const max = Math.max(1, ...pts.map(p => p.pageviews))
-  const w = 680
-  const h = 156
-  const plotBottom = h - 14
-  const plotH = h - 28
-  const slotW = w / pts.length
-  const barW = Math.max(4, Math.min(26, Math.round(slotW * 0.62)))
+  const g = chartGrid()
+  const plotW = g.plotRight - g.plotLeft
+  const plotH = g.plotBottom - g.plotTop
+  const totalViews = pts.reduce((a, b) => a + b.pageviews, 0) || 1
+  const slotW = plotW / pts.length
+  const barW = Math.max(4, Math.min(24, Math.round(slotW * 0.62)))
   return pts.map((pt, i) => {
-    const x = Math.round((i / (pts.length - 1)) * w)
-    const y = Math.round(plotBottom - (pt.pageviews / max) * plotH)
-    const yVis = Math.round(plotBottom - (pt.visitors / max) * plotH)
+    const x = Math.round((g.plotLeft + (i / (pts.length - 1)) * plotW) * 10) / 10
+    const y = Math.round((g.plotBottom - (pt.pageviews / g.maxVal) * plotH) * 10) / 10
+    const yVis = Math.round((g.plotBottom - (pt.visitors / g.maxVal) * plotH) * 10) / 10
+    const colX = Math.max(g.plotLeft, Math.round((x - slotW / 2) * 10) / 10)
     return {
       ...pt,
+      index: i,
       x,
       y,
-      barX: Math.max(0, Math.min(w - barW, Math.round(x - barW / 2))),
+      yVis,
+      colX,
+      colW: Math.max(6, Math.round(slotW * 10) / 10),
+      barX: Math.max(g.plotLeft, Math.min(g.plotRight - barW, Math.round(x - barW / 2))),
       barW,
-      viewsBarH: pt.pageviews > 0 ? Math.max(3, plotBottom - y) : 0,
-      visitorsBarH: pt.visitors > 0 ? Math.max(2, plotBottom - yVis) : 0,
+      viewsBarH: pt.pageviews > 0 ? Math.max(3, Math.round((g.plotBottom - y) * 10) / 10) : 0,
+      visitorsBarH: pt.visitors > 0 ? Math.max(2, Math.round((g.plotBottom - yVis) * 10) / 10) : 0,
+      sharePct: pt.pageviews > 0 ? Math.round((pt.pageviews / totalViews) * 1000) / 10 : 0,
     }
   })
+})
+
+const hoveredChartTip = derived(() => {
+  const pt = hoveredPoint()
+  if (!pt)
+    return null
+  const g = chartGrid()
+  const w = 166
+  const h = 50
+  const flipLeft = pt.x + w + 16 > g.plotRight
+  const x = flipLeft ? Math.max(g.plotLeft + 4, pt.x - w - 10) : pt.x + 10
+  const anchorY = chartSeries() === 'visitors' ? pt.yVis : Math.min(pt.y, pt.yVis)
+  const y = Math.max(g.plotTop + 2, Math.min(g.plotBottom - h - 4, anchorY - 12))
+  return { x, y, w, h }
 })
 
 const trackingSnippet = derived(() => {
@@ -1032,12 +1080,17 @@ onDestroy(() => {
                 <div>
                   <h2 class="font-semibold text-sm">Traffic Trend</h2>
                   @if(hoveredPoint())
-                    <p class="mt-0.5 text-[11px] hq-accent-text mono-num">{{ hoveredPoint()!.bucket }} · {{ formatNum(hoveredPoint()!.pageviews) }} {{ hoveredPoint()!.pageviews === 1 ? 'pageview' : 'pageviews' }} · {{ formatNum(hoveredPoint()!.visitors) }} {{ hoveredPoint()!.visitors === 1 ? 'visitor' : 'visitors' }}</p>
+                    <p class="mt-0.5 text-[11px] hq-accent-text mono-num">{{ hoveredPoint()?.bucket || '' }} · {{ formatNum(hoveredPoint()?.pageviews || 0) }} {{ (hoveredPoint()?.pageviews || 0) === 1 ? 'pageview' : 'pageviews' }} · {{ formatNum(hoveredPoint()?.visitors || 0) }} {{ (hoveredPoint()?.visitors || 0) === 1 ? 'visitor' : 'visitors' }}{{ (hoveredPoint()?.sharePct || 0) > 0 ? (' · ' + (hoveredPoint()?.sharePct || 0) + '%') : '' }}</p>
                   @else
                     <p class="text-[11px] hq-fg-3">Pageviews & visitors over {{ rangeKey() }} (peak {{ formatNum(peakSeries()) }} per bucket).</p>
                   @endif
                 </div>
-                <div class="flex gap-2 items-center">
+                <div class="flex flex-wrap gap-2 items-center">
+                  <div class="flex gap-0.5 p-0.5 rounded-lg hq-surface" role="tablist" aria-label="Chart series">
+                    <button type="button" role="tab" :aria-selected="chartSeries() === 'both'" class="px-2 py-0.5 text-[11px] rounded-md hq-ghost-btn" :class="chartSeries() === 'both' ? 'hq-nav-active font-semibold' : ''" @click="chartSeries.set('both')">Both</button>
+                    <button type="button" role="tab" :aria-selected="chartSeries() === 'views'" class="px-2 py-0.5 text-[11px] rounded-md hq-ghost-btn" :class="chartSeries() === 'views' ? 'hq-nav-active font-semibold' : ''" @click="chartSeries.set('views')">Views</button>
+                    <button type="button" role="tab" :aria-selected="chartSeries() === 'visitors'" class="px-2 py-0.5 text-[11px] rounded-md hq-ghost-btn" :class="chartSeries() === 'visitors' ? 'hq-nav-active font-semibold' : ''" @click="chartSeries.set('visitors')">Visitors</button>
+                  </div>
                   <div class="flex gap-0.5 p-0.5 rounded-lg hq-surface" role="tablist" aria-label="Chart style">
                     <button type="button" role="tab" :aria-selected="chartStyle() === 'area'" class="px-2 py-0.5 text-[11px] rounded-md hq-ghost-btn" :class="chartStyle() === 'area' ? 'hq-nav-active font-semibold' : ''" @click="chartStyle.set('area')">Area</button>
                     <button type="button" role="tab" :aria-selected="chartStyle() === 'bars'" class="px-2 py-0.5 text-[11px] rounded-md hq-ghost-btn" :class="chartStyle() === 'bars' ? 'hq-nav-active font-semibold' : ''" @click="chartStyle.set('bars')">Bars</button>
@@ -1049,43 +1102,71 @@ onDestroy(() => {
               @if(seriesPath())
                 <div class="pt-1">
                   <svg viewBox="0 0 680 156" class="overflow-visible h-44 w-full" role="img" aria-label="Traffic trend" @mouseleave="hoveredPoint.set(null)">
+                    @foreach(chartGrid().yTicks as tick)
+                      <line :x1="chartGrid().plotLeft" :y1="tick.y" :x2="chartGrid().plotRight" :y2="tick.y" stroke="currentColor" :stroke-opacity="tick.value === 0 ? 0.2 : 0.1" stroke-width="1" :stroke-dasharray="tick.value === 0 ? '' : '3 4'" />
+                      <text :x="chartGrid().plotLeft - 6" :y="tick.y + 3" text-anchor="end" fill="currentColor" fill-opacity="0.55" font-size="9.5" class="mono-num">{{ tick.label }}</text>
+                    @endforeach
+                    @if(chartGrid().avgVal > 0 && chartSeries() !== 'visitors')
+                      <line :x1="chartGrid().plotLeft" :y1="chartGrid().avgY" :x2="chartGrid().plotRight" :y2="chartGrid().avgY" stroke="#d97706" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="5 3" />
+                    @endif
                     @if(chartStyle() === 'area')
-                      <path :d="seriesArea()" fill="var(--accent-soft)" />
-                      <path :d="seriesPath()" fill="none" stroke="var(--accent)" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" />
-                      <path :d="visitorsPath()" fill="none" stroke="var(--ok)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-                      @foreach(seriesPoints() as pt)
-                        <circle :cx="pt.x" :cy="pt.y" r="6" fill="transparent" class="cursor-pointer" @mouseenter="hoveredPoint.set(pt)" />
-                        <circle :cx="pt.x" :cy="pt.y" r="3" fill="var(--accent)" />
-                      @endforeach
+                      @if(chartSeries() !== 'visitors')
+                        <path :d="seriesArea()" fill="var(--accent-soft)" />
+                        <path :d="seriesPath()" fill="none" stroke="var(--accent)" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" />
+                      @else
+                        <path :d="visitorsArea()" fill="var(--ok-soft, rgba(16,185,129,0.16))" />
+                      @endif
+                      @if(chartSeries() !== 'views')
+                        <path :d="visitorsPath()" fill="none" stroke="var(--ok)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+                      @endif
                     @else
                       @foreach(seriesPoints() as pt)
-                        <rect
-                          :x="pt.barX"
-                          :y="142 - pt.viewsBarH"
-                          :width="pt.barW"
-                          :height="pt.viewsBarH"
-                          rx="3"
-                          fill="var(--accent)"
-                          fill-opacity="0.78"
-                          class="cursor-pointer"
-                          @mouseenter="hoveredPoint.set(pt)"
-                        />
-                        @if(pt.visitorsBarH > 0)
+                        @if(chartSeries() !== 'visitors' && pt.viewsBarH > 0)
                           <rect
-                            :x="pt.barX + Math.round(pt.barW * 0.18)"
-                            :y="142 - pt.visitorsBarH"
-                            :width="Math.max(2, Math.round(pt.barW * 0.64))"
+                            :x="pt.barX"
+                            :y="chartGrid().plotBottom - pt.viewsBarH"
+                            :width="pt.barW"
+                            :height="pt.viewsBarH"
+                            rx="3"
+                            fill="var(--accent)"
+                            :fill-opacity="hoveredPoint()?.index === pt.index ? 0.96 : 0.74"
+                          />
+                        @endif
+                        @if(chartSeries() !== 'views' && pt.visitorsBarH > 0)
+                          <rect
+                            :x="chartSeries() === 'both' ? (pt.barX + Math.round(pt.barW * 0.18)) : pt.barX"
+                            :y="chartGrid().plotBottom - pt.visitorsBarH"
+                            :width="chartSeries() === 'both' ? Math.max(2, Math.round(pt.barW * 0.64)) : pt.barW"
                             :height="pt.visitorsBarH"
                             rx="2"
                             fill="var(--ok)"
-                            fill-opacity="0.88"
+                            :fill-opacity="hoveredPoint()?.index === pt.index ? 0.98 : 0.84"
                             class="pointer-events-none"
                           />
                         @endif
                       @endforeach
                     @endif
+                    @if(hoveredPoint())
+                      <line :x1="hoveredPoint()?.x ?? 0" :y1="chartGrid().plotTop" :x2="hoveredPoint()?.x ?? 0" :y2="chartGrid().plotBottom" stroke="var(--accent)" stroke-opacity="0.55" stroke-width="1.2" stroke-dasharray="3 3" class="pointer-events-none" />
+                      @if(chartSeries() !== 'visitors')
+                        <circle :cx="hoveredPoint()?.x ?? 0" :cy="hoveredPoint()?.y ?? 0" r="6" fill="var(--accent)" fill-opacity="0.22" class="pointer-events-none" />
+                        <circle :cx="hoveredPoint()?.x ?? 0" :cy="hoveredPoint()?.y ?? 0" r="3.4" fill="var(--accent)" stroke="#ffffff" stroke-width="1.4" class="pointer-events-none" />
+                      @endif
+                      @if(chartSeries() !== 'views')
+                        <circle :cx="hoveredPoint()?.x ?? 0" :cy="hoveredPoint()?.yVis ?? 0" r="3" fill="var(--ok)" stroke="#ffffff" stroke-width="1.2" class="pointer-events-none" />
+                      @endif
+                      @if(hoveredChartTip())
+                        <rect :x="hoveredChartTip()?.x ?? 0" :y="hoveredChartTip()?.y ?? 0" :width="hoveredChartTip()?.w ?? 0" :height="hoveredChartTip()?.h ?? 0" rx="7" fill="var(--surface, #0f172a)" fill-opacity="0.96" stroke="var(--line-strong, #334155)" stroke-width="1" class="pointer-events-none" />
+                        <text :x="(hoveredChartTip()?.x ?? 0) + 9" :y="(hoveredChartTip()?.y ?? 0) + 15" fill="currentColor" font-size="9.5" font-weight="600" class="pointer-events-none mono-num">{{ hoveredPoint()?.bucket || '' }}</text>
+                        <text :x="(hoveredChartTip()?.x ?? 0) + 9" :y="(hoveredChartTip()?.y ?? 0) + 30" fill="var(--accent)" font-size="9.5" font-weight="600" class="pointer-events-none mono-num">{{ formatNum(hoveredPoint()?.pageviews || 0) }} views{{ (hoveredPoint()?.sharePct || 0) > 0 ? (' (' + (hoveredPoint()?.sharePct || 0) + '%)') : '' }}</text>
+                        <text :x="(hoveredChartTip()?.x ?? 0) + 9" :y="(hoveredChartTip()?.y ?? 0) + 43" fill="var(--ok)" font-size="9.5" font-weight="500" class="pointer-events-none mono-num">{{ formatNum(hoveredPoint()?.visitors || 0) }} visitors</text>
+                      @endif
+                    @endif
+                    @foreach(seriesPoints() as pt)
+                      <rect :x="pt.colX" :y="chartGrid().plotTop" :width="pt.colW" :height="chartGrid().plotBottom - chartGrid().plotTop" fill="transparent" class="cursor-pointer" @mouseenter="hoveredPoint.set(pt)" />
+                    @endforeach
                   </svg>
-                  <div class="flex justify-between mt-1 text-[10px] hq-fg-3 mono-num">
+                  <div class="flex justify-between mt-1 pl-10 text-[10px] hq-fg-3 mono-num">
                     <span>{{ summary().timeseries[0]?.bucket || '' }}</span>
                     <span>{{ summary().timeseries[Math.floor(summary().timeseries.length / 2)]?.bucket || '' }}</span>
                     <span>{{ summary().timeseries[summary().timeseries.length - 1]?.bucket || '' }}</span>
@@ -1231,7 +1312,7 @@ onDestroy(() => {
                   <div class="py-6 text-center text-xs hq-fg-3">Waiting for live pageviews...</div>
                 @else
                   <div class="space-y-2">
-                    @foreach(summary().live!.topPages as lp)
+                    @foreach((summary().live?.topPages || []) as lp)
                       <div class="flex items-center justify-between py-1 text-xs">
                         <span class="font-medium truncate mono-num">{{ lp.path }}</span>
                         <span class="px-2 py-0.5 text-[11px] rounded-full ahq-pill-ok mono-num">{{ formatNum(lp.visitors) }}</span>
@@ -1247,7 +1328,7 @@ onDestroy(() => {
                   <div class="py-6 text-center text-xs hq-fg-3">Locations appear once visits clear the privacy floor.</div>
                 @else
                   <div class="space-y-2">
-                    @foreach(summary().live!.locations as loc)
+                    @foreach((summary().live?.locations || []) as loc)
                       <div class="flex items-center justify-between py-1 text-xs">
                         <span class="font-medium truncate">{{ loc.label }}</span>
                         <span class="hq-fg-2 mono-num">{{ formatNum(loc.visitors) }}</span>
@@ -1500,10 +1581,10 @@ onDestroy(() => {
                 @if(connectFlow())
                   <div class="p-4 space-y-3 border rounded-xl hq-line hq-surface-2">
                     <div class="font-medium text-xs">Approve in your browser and confirm this code:</div>
-                    <div class="py-2 font-bold text-2xl text-center tracking-[0.25em] rounded-lg hq-surface mono-num">{{ connectFlow()!.confirmCode || connectFlow()!.code }}</div>
+                    <div class="py-2 font-bold text-2xl text-center tracking-[0.25em] rounded-lg hq-surface mono-num">{{ connectFlow()?.confirmCode || connectFlow()?.code || '' }}</div>
                     <div class="flex items-center justify-between text-[11px] hq-fg-3">
                       <span>Waiting for approval...</span>
-                      <button type="button" class="underline" @click="openExternal(connectFlow()!.approveUrl)">Re-open browser</button>
+                      <button type="button" class="underline" @click="openExternal(connectFlow()?.approveUrl || '')">Re-open browser</button>
                     </div>
                   </div>
                 @endif

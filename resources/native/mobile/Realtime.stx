@@ -32,6 +32,7 @@ const streaming = state(false)
 const errorText = state('')
 const mapMode = state<'vector' | 'mapkit'>('vector')
 const mapRegion = state<'world' | 'na' | 'eu' | 'apac' | 'latam'>('world')
+const tappedCountry = state('')
 const liveHistory = state<number[]>([])
 const liveActivityId = state('')
 const liveActivityBusy = state(false)
@@ -108,7 +109,29 @@ function handleMapSegment(ev: unknown): void {
 function selectMapRegion(id: 'world' | 'na' | 'eu' | 'apac' | 'latam'): void {
   triggerHaptic('selection')
   mapRegion.set(id)
+  tappedCountry.set('')
 }
+
+function handleLiveMapTap(ev: unknown): void {
+  const raw = (ev && typeof ev === 'object' ? ev : {}) as { shapeId?: string, nativeEvent?: { shapeId?: string } }
+  const code = String(raw.nativeEvent?.shapeId ?? raw.shapeId ?? '').toUpperCase()
+  if (!code)
+    return
+  triggerHaptic('selection')
+  tappedCountry.set(tappedCountry() === code ? '' : code)
+}
+
+const tappedCountrySummary = derived(() => {
+  const code = tappedCountry()
+  if (!code)
+    return ''
+  const visitors = live().points
+    .filter(pt => pt.country.toUpperCase() === code)
+    .reduce((acc, pt) => acc + pt.visitors, 0)
+  const worldRow = NATIVE_WORLD_COUNTRIES.find(w => w.id === code)
+  const label = `${countryFlagEmoji(code)} ${worldRow?.name || code}`.trim()
+  return visitors > 0 ? `${label} · ${formatCount(visitors)} online now` : `${label} · No active visitors`
+})
 
 let stopStream: (() => void) | null = null
 
@@ -282,8 +305,15 @@ onMount(() => {
           </Pressable>
         </View>
 
+        <View :if="tappedCountrySummary()" class="flex-row items-center justify-between px-2.5 py-1.5 bg-emerald-50 dark:bg-emerald-950 rounded-xl">
+          <Text class="font-semibold text-[11px] text-emerald-700 dark:text-emerald-300" :text="tappedCountrySummary()" />
+          <Pressable @click="tappedCountry.set('')">
+            <Text class="font-semibold text-[11px] text-emerald-600 dark:text-emerald-400" :text="'Clear'" />
+          </Pressable>
+        </View>
+
         <View :if="mapMode() === 'vector'" class="overflow-hidden h-[205px] w-full bg-stone-100 dark:bg-neutral-950 rounded-xl">
-          <svg :viewBox="activeMapRegion().viewBox" class="h-[205px] w-full">
+          <svg :viewBox="activeMapRegion().viewBox" class="h-[205px] w-full" @click="handleLiveMapTap($event)">
             <path
               :d="NATIVE_MAP_OCEAN_PATH"
               fill="#0f172a"
@@ -303,11 +333,12 @@ onMount(() => {
               :stroke-dasharray="g.isEquator ? '4 4' : '2 5'"
             />
             <path
-              :for="c in NATIVE_WORLD_COUNTRIES"
-              :key="c.id"
+              :for="(c, ci) in NATIVE_WORLD_COUNTRIES"
+              :key="'mrt-c-' + c.id + '-' + ci"
+              :id="c.id"
               :d="c.d"
-              fill="#64748b"
-              fill-opacity="0.32"
+              :fill="tappedCountry() === c.id ? '#0d9488' : '#64748b'"
+              :fill-opacity="tappedCountry() === c.id ? 0.85 : 0.32"
               stroke="#0f172a"
               stroke-opacity="0.34"
               :stroke-width="Math.round(0.6 * mapZoomScale() * 100) / 100"

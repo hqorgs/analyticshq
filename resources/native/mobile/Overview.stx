@@ -20,6 +20,7 @@ import {
   hydrateSecureProfiles,
   loadCachedSnapshot,
   loadProfiles,
+  nearestBucketIndex,
   openExternalUrl,
   readEventText,
   referrerBrandColor,
@@ -50,6 +51,7 @@ const switchNotice = state('')
 const chartMode = state<'both' | 'pageviews' | 'visitors'>('both')
 const chartStyle = state<'area' | 'bars'>('area')
 const comparePrev = state(true)
+const selectedBucketIdx = state(-1)
 const pageTab = state<0 | 1 | 2>(0)
 const vitalsDevice = state<0 | 1 | 2>(0)
 const portfolioRows = state<PortfolioSiteRow[]>([])
@@ -64,6 +66,43 @@ const chart = derived(() => buildTimeseriesChart(
   { left: 32, right: 10, top: 12, bottom: 24 },
   summary().previousSeries,
 ))
+const inspectedBucket = derived(() => {
+  const idx = selectedBucketIdx()
+  const pts = chart().points
+  if (idx < 0 || idx >= pts.length)
+    return null
+  return pts[idx] ?? null
+})
+const mobilePrevBars = derived(() => {
+  if (chartStyle() !== 'bars' || !comparePrev() || !chart().hasPreviousSeries || chartMode() === 'visitors')
+    return []
+  return chart().points.filter(pt => pt.prevBarH > 0)
+})
+const mobileViewsBars = derived(() => {
+  if (chartStyle() !== 'bars' || chartMode() === 'visitors')
+    return []
+  return chart().points.filter(pt => pt.viewsBarH > 0)
+})
+const mobileVisitorsBars = derived(() => {
+  if (chartStyle() !== 'bars' || chartMode() === 'pageviews')
+    return []
+  return chart().points.filter(pt => pt.visitorsBarH > 0)
+})
+function handleChartTap(ev: unknown): void {
+  const pts = chart().points
+  if (pts.length === 0)
+    return
+  const raw = (ev && typeof ev === 'object' ? ev : {}) as { viewBoxX?: number, ratioX?: number, nativeEvent?: { viewBoxX?: number, ratioX?: number } }
+  const src = raw.nativeEvent && typeof raw.nativeEvent === 'object' ? { ...raw, ...raw.nativeEvent } : raw
+  const vx = typeof src.viewBoxX === 'number'
+    ? src.viewBoxX
+    : (typeof src.ratioX === 'number' ? src.ratioX * 340 : -1)
+  if (vx < 0)
+    return
+  const idx = nearestBucketIndex(pts, vx)
+  triggerHaptic('selection')
+  selectedBucketIdx.set(selectedBucketIdx() === idx ? -1 : idx)
+}
 const pvDelta = derived(() => formatDelta(summary().pageviews, summary().previous?.pageviews))
 const visDelta = derived(() => formatDelta(summary().visitors, summary().previous?.visitors))
 const bounceDelta = derived(() => formatDelta(summary().bounceRate, summary().previous?.bounceRate, true))
@@ -478,8 +517,14 @@ onMount(() => {
           :selectedIndex="chartMode() === 'pageviews' ? 1 : (chartMode() === 'visitors' ? 2 : 0)"
           @change="handleChartModeChange($event)"
         />
+        <View :if="inspectedBucket()" class="flex-row items-center justify-between px-2.5 py-1.5 bg-blue-50 dark:bg-blue-950 rounded-xl">
+          <Text class="font-semibold text-[11px] text-blue-800 dark:text-blue-200" :text="(inspectedBucket()?.fullLabel || '') + ' · ' + formatCountWithUnit(inspectedBucket()?.pageviews || 0, 'view') + ' · ' + formatCountWithUnit(inspectedBucket()?.visitors || 0, 'visitor')" />
+          <Pressable @click="selectedBucketIdx.set(-1)">
+            <Text class="font-semibold text-[11px] text-blue-600 dark:text-blue-300" :text="'Clear'" />
+          </Pressable>
+        </View>
         <View :if="summary().timeseries.length > 0" class="h-[174px] w-full">
-          <svg viewBox="0 0 340 174" class="h-[174px] w-full">
+          <svg viewBox="0 0 340 174" class="h-[174px] w-full" @click="handleChartTap($event)">
             <line
               :for="tick in chart().yTicks"
               :key="'my-' + tick.value"
@@ -537,9 +582,8 @@ onMount(() => {
             <path :if="chartStyle() === 'area' && chartMode() !== 'visitors'" :d="chart().viewsLine" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
             <path :if="chartStyle() === 'area' && chartMode() !== 'pageviews'" :d="chart().visitorsLine" fill="none" stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
             <rect
-              :for="pt in (chartStyle() === 'bars' && comparePrev() && chart().hasPreviousSeries && chartMode() !== 'visitors' ? chart().points : [])"
+              :for="pt in mobilePrevBars()"
               :key="'mpbar-' + pt.index"
-              :if="pt.prevBarH > 0"
               :x="pt.barX"
               :y="chart().plotBottom - pt.prevBarH"
               :width="pt.barW"
@@ -549,28 +593,55 @@ onMount(() => {
               fill-opacity="0.24"
             />
             <rect
-              :for="pt in (chartStyle() === 'bars' && chartMode() !== 'visitors' ? chart().points : [])"
+              :for="pt in mobileViewsBars()"
               :key="'mvbar-' + pt.index"
-              :if="pt.viewsBarH > 0"
               :x="pt.barX"
               :y="chart().plotBottom - pt.viewsBarH"
               :width="pt.barW"
               :height="pt.viewsBarH"
               rx="2"
               fill="#2563eb"
-              fill-opacity="0.78"
+              :fill-opacity="selectedBucketIdx() === pt.index ? 0.98 : 0.78"
             />
             <rect
-              :for="pt in (chartStyle() === 'bars' && chartMode() !== 'pageviews' ? chart().points : [])"
+              :for="pt in mobileVisitorsBars()"
               :key="'mvisbar-' + pt.index"
-              :if="pt.visitorsBarH > 0"
               :x="chartMode() === 'both' ? (pt.barX + Math.round(pt.barW * 0.16 * 10) / 10) : pt.barX"
               :y="chart().plotBottom - pt.visitorsBarH"
               :width="chartMode() === 'both' ? Math.max(2, Math.round(pt.barW * 0.68 * 10) / 10) : pt.barW"
               :height="pt.visitorsBarH"
               rx="1.5"
               fill="#10b981"
-              fill-opacity="0.86"
+              :fill-opacity="selectedBucketIdx() === pt.index ? 0.98 : 0.86"
+            />
+            <line
+              :if="inspectedBucket()"
+              :x1="inspectedBucket()?.x ?? 0"
+              :y1="chart().plotTop"
+              :x2="inspectedBucket()?.x ?? 0"
+              :y2="chart().plotBottom"
+              stroke="#2563eb"
+              stroke-opacity="0.55"
+              stroke-width="1.1"
+              stroke-dasharray="3 2"
+            />
+            <circle
+              :if="inspectedBucket() && chartMode() !== 'visitors'"
+              :cx="inspectedBucket()?.x ?? 0"
+              :cy="inspectedBucket()?.yViews ?? 0"
+              r="3.8"
+              fill="#2563eb"
+              stroke="#ffffff"
+              stroke-width="1.3"
+            />
+            <circle
+              :if="inspectedBucket() && chartMode() !== 'pageviews'"
+              :cx="inspectedBucket()?.x ?? 0"
+              :cy="inspectedBucket()?.yVisitors ?? 0"
+              r="3.2"
+              fill="#10b981"
+              stroke="#ffffff"
+              stroke-width="1.2"
             />
           </svg>
         </View>
@@ -584,7 +655,7 @@ onMount(() => {
               <View class="h-2 w-2 bg-emerald-500 rounded-full" />
               <Text class="text-[10px] text-neutral-500 dark:text-neutral-400" :text="'Visitors'" />
             </View>
-            <Text :if="chart().peakPoint" class="text-[10px] text-neutral-500 dark:text-neutral-400" :text="'Peak ' + formatCount(chart().peakPoint!.pageviews)" />
+            <Text :if="chart().peakPoint" class="text-[10px] text-neutral-500 dark:text-neutral-400" :text="'Peak ' + formatCount(chart().peakPoint?.pageviews || 0)" />
           </View>
           <Text class="text-[10px] text-neutral-400" :text="formatCountWithUnit(summary().sessions, 'session') + ' · ' + formatPagesPerSession(summary().pageviews, summary().sessions) + ' pg/sess'" />
         </View>
