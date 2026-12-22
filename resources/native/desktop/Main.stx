@@ -92,7 +92,7 @@ import {
   sourceLabel,
   updateMenuBarStatusItem,
 } from '../desktop-sync'
-import { desktopTheme, selectedTheme } from './appearance'
+import { desktopTheme, selectedSidebarIconMode, selectedTheme, sidebarIcon } from './appearance'
 import {
   countryFlagEmoji,
   NATIVE_COUNTRY_CENTROIDS,
@@ -259,6 +259,7 @@ const VITALS_DEVICE_ITEMS = [
 const activeSection = state<Section>('overview')
 const scheme = state(desktopScheme())
 const themeId = state(selectedTheme(scheme()))
+const iconMode = state(selectedSidebarIconMode())
 const theme = derived(() => desktopTheme(scheme(), themeId()))
 const activeTheme = derived(() => SECTION_THEMES[activeSection()])
 const rootCanvasStyle = derived(() => theme().canvas)
@@ -2236,8 +2237,12 @@ onMount(() => {
     themeId.set(selectedTheme(next))
   })
   const stopMessages = onDesktopMessage((msg) => {
-    if (msg.type === 'analyticshq:theme' && typeof msg.id === 'string' && msg.scheme === scheme())
-      themeId.set(msg.id)
+    if (msg.type === 'analyticshq:theme') {
+      if (typeof msg.id === 'string' && msg.scheme === scheme())
+        themeId.set(msg.id)
+      if (msg.iconMode === 'theme' || msg.iconMode === 'rex-green' || msg.iconMode === 'monochrome')
+        iconMode.set(msg.iconMode)
+    }
     if (msg.type === 'hq:sync') {
       const prevId = profile()?.id
       const store = loadProfiles()
@@ -2372,7 +2377,7 @@ onMount(() => {
           :style="activeSection() === 'portfolio' ? theme().selection : theme().plain"
           @click="openSection('portfolio')"
         >
-          <Image testID="sidebar-icon-portfolio" source="bundle://sidebar/portfolio.svg" class="shrink-0 h-[17px] w-[20px] rounded-[5px]" :style="theme().sidebarIcon" :accessibilityHidden="true" />
+          <Image testID="sidebar-icon-portfolio" :source="sidebarIcon(\'portfolio\', scheme(), themeId(), iconMode(), activeSection() === \'portfolio\')" class="shrink-0 h-[17px] w-[20px] rounded-[5px]" :style="theme().sidebarIcon" :accessibilityHidden="true" />
           <DesktopSidebarLabel :style="activeSection() === 'portfolio' ? theme().text : theme().sidebarText" :text="'All Sites'" />
           <View class="items-center justify-center px-[6px] h-[18px] min-w-[18px] rounded-full" :style="theme().tint">
             <Text class="font-bold text-[10px] text-center" :style="theme().link" :text="String(profiles().length)" />
@@ -2387,7 +2392,7 @@ onMount(() => {
           :style="activeSection() === 'overview' ? theme().selection : theme().plain"
           @click="openSection('overview')"
         >
-          <Image testID="sidebar-icon-overview" source="bundle://sidebar/overview.svg" class="shrink-0 h-[17px] w-[20px] rounded-[5px]" :style="theme().sidebarIcon" :accessibilityHidden="true" />
+          <Image testID="sidebar-icon-overview" :source="sidebarIcon(\'overview\', scheme(), themeId(), iconMode(), activeSection() === \'overview\')" class="shrink-0 h-[17px] w-[20px] rounded-[5px]" :style="theme().sidebarIcon" :accessibilityHidden="true" />
           <DesktopSidebarLabel :style="activeSection() === 'overview' ? theme().text : theme().sidebarText" :text="'Overview'" />
           <Text :if="cmdPressed()" class="font-semibold text-[10px]" :style="theme().secondary" :text="'⌘1'" />
         </DesktopSidebarItem>
@@ -2403,7 +2408,7 @@ onMount(() => {
             :style="activeSection() === 'realtime' ? theme().selection : theme().plain"
             @click="openSection('realtime')"
           >
-            <Image testID="sidebar-icon-realtime" source="bundle://sidebar/realtime.svg" class="shrink-0 h-[17px] w-[20px] rounded-[5px]" :style="theme().sidebarIcon" :accessibilityHidden="true" />
+            <Image testID="sidebar-icon-realtime" :source="sidebarIcon(\'realtime\', scheme(), themeId(), iconMode(), activeSection() === \'realtime\')" class="shrink-0 h-[17px] w-[20px] rounded-[5px]" :style="theme().sidebarIcon" :accessibilityHidden="true" />
             <DesktopSidebarLabel :style="activeSection() === 'realtime' ? theme().text : theme().sidebarText" :text="'Realtime'" />
             <View :if="summary().realtimeVisitors > 0" class="items-center justify-center px-[6px] h-[18px] min-w-[18px] rounded-full" :style="theme().primary">
               <Text class="font-bold text-[10px] text-center" :style="theme().onPrimary" :text="formatCount(summary().realtimeVisitors)" />
@@ -2417,7 +2422,7 @@ onMount(() => {
             :style="activeSection() === 'pages' ? theme().selection : theme().plain"
             @click="openSection('pages')"
           >
-            <Image testID="sidebar-icon-pages" source="bundle://sidebar/pages.svg" class="shrink-0 h-[17px] w-[20px] rounded-[5px]" :style="theme().sidebarIcon" :accessibilityHidden="true" />
+            <Image testID="sidebar-icon-pages" :source="sidebarIcon(\'pages\', scheme(), themeId(), iconMode(), activeSection() === \'pages\')" class="shrink-0 h-[17px] w-[20px] rounded-[5px]" :style="theme().sidebarIcon" :accessibilityHidden="true" />
             <DesktopSidebarLabel :style="activeSection() === 'pages' ? theme().text : theme().sidebarText" :text="'Pages & Events'" />
             <Text :if="cmdPressed()" class="font-semibold text-[10px]" :style="theme().secondary" :text="'⌘3'" />
           </DesktopSidebarItem>
@@ -2428,7 +2433,7 @@ onMount(() => {
             :style="activeSection() === 'audience' ? theme().selection : theme().plain"
             @click="openSection('audience')"
           >
-            <Image testID="sidebar-icon-audience" source="bundle://sidebar/audience.svg" class="shrink-0 h-[17px] w-[20px] rounded-[5px]" :style="theme().sidebarIcon" :accessibilityHidden="true" />
+            <Image testID="sidebar-icon-audience" :source="sidebarIcon(\'audience\', scheme(), themeId(), iconMode(), activeSection() === \'audience\')" class="shrink-0 h-[17px] w-[20px] rounded-[5px]" :style="theme().sidebarIcon" :accessibilityHidden="true" />
             <DesktopSidebarLabel :style="activeSection() === 'audience' ? theme().text : theme().sidebarText" :text="'Audience & Geo'" />
             <Text :if="cmdPressed()" class="font-semibold text-[10px]" :style="theme().secondary" :text="'⌘4'" />
           </DesktopSidebarItem>
@@ -2439,7 +2444,7 @@ onMount(() => {
             :style="activeSection() === 'vitals' ? theme().selection : theme().plain"
             @click="openSection('vitals')"
           >
-            <Image testID="sidebar-icon-vitals" source="bundle://sidebar/vitals.svg" class="shrink-0 h-[17px] w-[20px] rounded-[5px]" :style="theme().sidebarIcon" :accessibilityHidden="true" />
+            <Image testID="sidebar-icon-vitals" :source="sidebarIcon(\'vitals\', scheme(), themeId(), iconMode(), activeSection() === \'vitals\')" class="shrink-0 h-[17px] w-[20px] rounded-[5px]" :style="theme().sidebarIcon" :accessibilityHidden="true" />
             <DesktopSidebarLabel :style="activeSection() === 'vitals' ? theme().text : theme().sidebarText" :text="'Web Vitals'" />
             <Text :if="cmdPressed()" class="font-semibold text-[10px]" :style="theme().secondary" :text="'⌘5'" />
           </DesktopSidebarItem>
