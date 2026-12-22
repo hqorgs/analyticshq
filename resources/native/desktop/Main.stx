@@ -3256,12 +3256,12 @@ onMount(() => {
   <!-- MODE B: Rex Floating Workspace Pane (Tool Pages with Native AppKit Controls) -->
   <DesktopPane :if="activeSection() !== 'overview'" testID="workspace" :style="theme().pane">
     <!-- Native Sheet Top Bar -->
-    <View class="flex-row items-center justify-between shrink-0 px-[16px] h-[48px] border-b" style="border-color: separator">
+    <View class="flex-row items-center justify-between shrink-0 px-[16px] h-[48px] border-b" :style="theme().line">
       <View class="flex-row gap-[8px] items-center">
         <View class="h-[8px] w-[8px] rounded-full" :style="'background-color: ' + activeSiteColor()" />
-        <Text class="text-[13px]" style="color: secondaryLabel" :text="profileName()" />
-        <Text class="text-[12px]" style="color: secondaryLabel" :text="'›'" />
-        <Text class="font-semibold text-[13px]" style="color: label" :text="sectionHeading()" />
+        <Text class="text-[13px]" :style="theme().secondary" :text="profileName()" />
+        <Text class="text-[12px]" :style="theme().secondary" :text="'›'" />
+        <Text class="font-semibold text-[13px]" :style="theme().text" :text="sectionHeading()" />
         <View :if="profile()" class="flex-row gap-[5px] items-center ml-[4px] px-[8px] h-[22px] rounded-full" style="background-color: #10b9811a">
           <View class="h-[6px] w-[6px] rounded-full" style="background-color: #10b981" />
           <Text class="font-semibold text-[11px]" style="color: #059669" :text="formatCount(summary().realtimeVisitors) + ' online'" />
@@ -3274,7 +3274,7 @@ onMount(() => {
 
       <View class="flex-row gap-[8px] items-center">
         <ActivityIndicator :if="loading()" class="h-[14px] w-[14px]" />
-        <Text :if="fetchedAt()" class="text-[11px]" style="color: secondaryLabel" :text="(isCached() ? 'Cached · ' : 'Synced ') + fetchedAt()" />
+        <Text :if="fetchedAt()" class="text-[11px]" :style="theme().secondary" :text="(isCached() ? 'Cached · ' : 'Synced ') + fetchedAt()" />
         <!-- Native AppKit NSSegmentedControl + Custom Date Range -->
         <NativeSegmentedControl
           :if="profile()"
@@ -3308,17 +3308,17 @@ onMount(() => {
           <Button title="Open Settings" controlSize="small" @click="openSettings('workspaces')" />
         </View>
 
-        <View :if="noticeBanner()" class="flex-row gap-[8px] items-center px-[14px] py-[9px] border rounded-[10px]" :style="'background-color: ' + activeTheme().accentSoft + '; border-color: separator'">
+        <View :if="noticeBanner()" class="flex-row gap-[8px] items-center px-[14px] py-[9px] border rounded-[10px]" :style="theme().tint">
           <Icon symbol="checkmark.circle.fill" class="h-[13px] w-[13px]" :style="'color: ' + activeTheme().accent" />
-          <Text class="font-medium text-[12px]" style="color: label" :text="noticeBanner()" />
+          <Text class="font-medium text-[12px]" :style="theme().text" :text="noticeBanner()" />
         </View>
 
         <!-- Custom Date Range Bar (Sheet) -->
-        <View :if="profile() && customPickerOpen()" testID="custom-range-panel-sheet" class="flex-col gap-[10px] p-[14px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+        <View :if="profile() && customPickerOpen()" testID="custom-range-panel-sheet" class="flex-col gap-[10px] p-[14px] border rounded-[12px]" :style="theme().card">
           <View class="flex-row items-center justify-between">
             <View class="flex-row gap-[6px] items-center">
               <Icon symbol="calendar" class="h-[12px] w-[12px]" :style="theme().link" />
-              <Text class="font-semibold text-[12px]" style="color: label" :text="'Custom Date Window'" />
+              <Text class="font-semibold text-[12px]" :style="theme().text" :text="'Custom Date Window'" />
             </View>
             <View class="flex-row gap-[6px] items-center">
               <Button title="Last 14d" controlSize="mini" @click="applyCustomPreset('14d')" />
@@ -3327,10 +3327,10 @@ onMount(() => {
             </View>
           </View>
           <View class="flex-row gap-[10px] items-center">
-            <Text class="text-[11px]" style="color: secondaryLabel" :text="'From'" />
-            <TextInput class="px-[8px] h-[26px] w-[120px] text-[12px] border rounded-[6px]" style="border-color: separator" placeholder="YYYY-MM-DD" :value="customFromInput()" @input="customFromInput.set(readEventText($event))" />
-            <Text class="text-[11px]" style="color: secondaryLabel" :text="'To'" />
-            <TextInput class="px-[8px] h-[26px] w-[120px] text-[12px] border rounded-[6px]" style="border-color: separator" placeholder="YYYY-MM-DD" :value="customToInput()" @input="customToInput.set(readEventText($event))" />
+            <Text class="text-[11px]" :style="theme().secondary" :text="'From'" />
+            <TextInput class="px-[8px] h-[26px] w-[120px] text-[12px] border rounded-[6px]" :style="theme().line" placeholder="YYYY-MM-DD" :value="customFromInput()" @input="customFromInput.set(readEventText($event))" />
+            <Text class="text-[11px]" :style="theme().secondary" :text="'To'" />
+            <TextInput class="px-[8px] h-[26px] w-[120px] text-[12px] border rounded-[6px]" :style="theme().line" placeholder="YYYY-MM-DD" :value="customToInput()" @input="customToInput.set(readEventText($event))" />
             <Button variant="primary" title="Apply" controlSize="small" @click="applyCustomDates()" />
             <Button :if="customWindow()" title="Reset" controlSize="small" @click="clearCustomWindow()" />
             <Text :if="customPickerError()" class="flex-1 text-[11px]" style="color: #dc2626" :text="customPickerError()" />
@@ -3341,48 +3341,48 @@ onMount(() => {
         <View :if="activeSection() === 'portfolio'" testID="portfolio-section" class="flex-col gap-[16px]">
           <!-- Combined Portfolio KPI Strip -->
           <View class="flex-row gap-[12px]">
-            <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" :style="theme().card">
               <View class="flex-row items-center justify-between">
-                <Text class="font-medium text-[11px]" style="color: secondaryLabel" :text="'Live Across All Sites'" />
+                <Text class="font-medium text-[11px]" :style="theme().secondary" :text="'Live Across All Sites'" />
                 <Icon symbol="waveform.path.ecg" class="h-[12px] w-[12px]" style="color: #0d9488" />
               </View>
               <Text class="font-bold text-[22px]" style="color: #0d9488" :text="formatCount(portfolioTotals().live)" />
-              <Text class="text-[11px]" style="color: secondaryLabel" :text="formatCountWithUnit(portfolioTotals().sites, 'connected site')" />
+              <Text class="text-[11px]" :style="theme().secondary" :text="formatCountWithUnit(portfolioTotals().sites, 'connected site')" />
             </View>
 
-            <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" :style="theme().card">
               <View class="flex-row items-center justify-between">
-                <Text class="font-medium text-[11px]" style="color: secondaryLabel" :text="'Total Pageviews'" />
+                <Text class="font-medium text-[11px]" :style="theme().secondary" :text="'Total Pageviews'" />
                 <Icon symbol="chart.xyaxis.line" class="h-[12px] w-[12px]" :style="theme().link" />
               </View>
-              <Text class="font-bold text-[22px]" style="color: label" :text="formatCount(portfolioTotals().pageviews)" />
-              <Text class="text-[11px]" style="color: secondaryLabel" :text="'Window: ' + activeRangeLabel()" />
+              <Text class="font-bold text-[22px]" :style="theme().text" :text="formatCount(portfolioTotals().pageviews)" />
+              <Text class="text-[11px]" :style="theme().secondary" :text="'Window: ' + activeRangeLabel()" />
             </View>
 
-            <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" :style="theme().card">
               <View class="flex-row items-center justify-between">
-                <Text class="font-medium text-[11px]" style="color: secondaryLabel" :text="'Total Visitors'" />
+                <Text class="font-medium text-[11px]" :style="theme().secondary" :text="'Total Visitors'" />
                 <Icon symbol="person.2.fill" class="h-[12px] w-[12px]" style="color: #4f46e5" />
               </View>
-              <Text class="font-bold text-[22px]" style="color: label" :text="formatCount(portfolioTotals().visitors)" />
-              <Text class="text-[11px]" style="color: secondaryLabel" :text="formatCountWithUnit(portfolioTotals().sessions, 'session')" />
+              <Text class="font-bold text-[22px]" :style="theme().text" :text="formatCount(portfolioTotals().visitors)" />
+              <Text class="text-[11px]" :style="theme().secondary" :text="formatCountWithUnit(portfolioTotals().sessions, 'session')" />
             </View>
 
-            <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" :style="theme().card">
               <View class="flex-row items-center justify-between">
-                <Text class="font-medium text-[11px]" style="color: secondaryLabel" :text="'Core Web Vitals'" />
+                <Text class="font-medium text-[11px]" :style="theme().secondary" :text="'Core Web Vitals'" />
                 <Icon symbol="gauge.with.dots.needle.67percent" class="h-[12px] w-[12px]" style="color: #059669" />
               </View>
-              <Text class="font-bold text-[22px]" style="color: label" :text="portfolioTotals().vitalsTotal > 0 ? (portfolioTotals().vitalsPassing + '/' + portfolioTotals().vitalsTotal) : '0'" />
-              <Text class="text-[11px]" style="color: secondaryLabel" :text="portfolioTotals().vitalsTotal > 0 ? 'Vitals passing p75' : 'Awaiting samples'" />
+              <Text class="font-bold text-[22px]" :style="theme().text" :text="portfolioTotals().vitalsTotal > 0 ? (portfolioTotals().vitalsPassing + '/' + portfolioTotals().vitalsTotal) : '0'" />
+              <Text class="text-[11px]" :style="theme().secondary" :text="portfolioTotals().vitalsTotal > 0 ? 'Vitals passing p75' : 'Awaiting samples'" />
             </View>
           </View>
 
           <!-- Portfolio Controls & Comparison Rows -->
-          <View class="flex-col gap-[12px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+          <View class="flex-col gap-[12px] p-[16px] border rounded-[12px]" :style="theme().card">
             <View class="flex-row items-center justify-between">
               <View class="flex-row gap-[8px] items-center">
-                <Text class="font-semibold text-[13px]" style="color: label" :text="'Connected Sites (' + profiles().length + ')'" />
+                <Text class="font-semibold text-[13px]" :style="theme().text" :text="'Connected Sites (' + profiles().length + ')'" />
                 <ActivityIndicator :if="portfolioLoading()" class="h-[13px] w-[13px]" />
               </View>
               <View class="flex-row gap-[8px] items-center">
@@ -3411,7 +3411,7 @@ onMount(() => {
                   <View class="shrink-0 h-[10px] w-[10px] rounded-full" :style="'background-color: ' + row.color" />
                   <View class="flex-1 flex-col gap-[2px] min-w-0">
                     <View class="flex-row gap-[6px] items-center">
-                      <Text class="font-bold text-[13px]" style="color: label" :numberOfLines="1" :text="row.profile.name" />
+                      <Text class="font-bold text-[13px]" :style="theme().text" :numberOfLines="1" :text="row.profile.name" />
                       <View :if="row.summary.realtimeVisitors > 0" class="flex-row gap-[4px] items-center px-[7px] py-[1px] rounded-full" style="background-color: #10b9811f">
                         <View class="h-[5px] w-[5px] rounded-full" style="background-color: #10b981" />
                         <Text class="font-semibold text-[10px]" style="color: #059669" :text="formatCount(row.summary.realtimeVisitors) + ' live'" />
@@ -3420,7 +3420,7 @@ onMount(() => {
                         <Text class="font-semibold text-[10px]" :style="row.vitalsPassing === row.vitalsTotal ? 'color: #059669' : 'color: #d97706'" :text="'CWV ' + row.vitalsPassing + '/' + row.vitalsTotal" />
                       </View>
                     </View>
-                    <Text class="text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="row.error ? row.error : (row.profile.localPath ? abbreviateLocalPath(row.profile.localPath) : row.profile.url.replace(/^https?:\/\//, ''))" />
+                    <Text class="text-[11px]" :style="theme().secondary" :numberOfLines="1" :text="row.error ? row.error : (row.profile.localPath ? abbreviateLocalPath(row.profile.localPath) : row.profile.url.replace(/^https?:\/\//, ''))" />
                   </View>
                 </View>
 
@@ -3433,50 +3433,50 @@ onMount(() => {
 
                 <View class="flex-row gap-[14px] items-center shrink-0">
                   <View class="flex-col items-end w-[72px]">
-                    <Text class="font-bold text-[14px]" style="color: label" :text="formatCount(row.summary.pageviews)" />
-                    <Text class="text-[10px]" style="color: secondaryLabel" :text="'pageviews'" />
+                    <Text class="font-bold text-[14px]" :style="theme().text" :text="formatCount(row.summary.pageviews)" />
+                    <Text class="text-[10px]" :style="theme().secondary" :text="'pageviews'" />
                   </View>
                   <View class="flex-col items-end w-[64px]">
-                    <Text class="font-semibold text-[13px]" style="color: label" :text="formatCount(row.summary.visitors)" />
-                    <Text class="text-[10px]" style="color: secondaryLabel" :text="'visitors'" />
+                    <Text class="font-semibold text-[13px]" :style="theme().text" :text="formatCount(row.summary.visitors)" />
+                    <Text class="text-[10px]" :style="theme().secondary" :text="'visitors'" />
                   </View>
                   <View class="items-end w-[54px]">
                     <View :if="!row.pvDelta.neutral" class="px-[7px] py-[2px] rounded-full" :style="row.pvDelta.positive ? 'background-color: #10b9811c' : 'background-color: #ef44441c'">
                       <Text class="font-bold text-[10px]" :style="row.pvDelta.positive ? 'color: #059669' : 'color: #dc2626'" :text="row.pvDelta.label" />
                     </View>
-                    <Text :if="row.pvDelta.neutral" class="text-[10px]" style="color: secondaryLabel" :text="Math.round(row.summary.bounceRate) + '% bnc'" />
+                    <Text :if="row.pvDelta.neutral" class="text-[10px]" :style="theme().secondary" :text="Math.round(row.summary.bounceRate) + '% bnc'" />
                   </View>
-                  <Icon symbol="chevron.right" class="h-[11px] w-[11px]" style="color: secondaryLabel" />
+                  <Icon symbol="chevron.right" class="h-[11px] w-[11px]" :style="theme().secondary" />
                 </View>
               </Pressable>
             </View>
-            <Text :if="sortedPortfolioRows().length === 0 && !portfolioLoading()" class="py-[12px] text-[12px]" style="color: secondaryLabel" :text="'Click Refresh All to load side-by-side metrics across your connected sites.'" />
+            <Text :if="sortedPortfolioRows().length === 0 && !portfolioLoading()" class="py-[12px] text-[12px]" :style="theme().secondary" :text="'Click Refresh All to load side-by-side metrics across your connected sites.'" />
           </View>
         </View>
 
         <!-- Empty State when no site connected -->
         <View :if="!profile()" class="flex-col gap-[12px] items-center justify-center py-[64px]">
           <Icon symbol="globe" class="h-[36px] w-[36px]" :style="'color: ' + activeTheme().accent" />
-          <Text class="font-semibold text-[16px] text-center" style="color: label" :text="'No AnalyticsHQ site connected'" />
-          <Text class="text-[13px] text-center" style="color: secondaryLabel" :text="'Sign in with your browser or enter a read key in Settings to stream analytics.'" />
+          <Text class="font-semibold text-[16px] text-center" :style="theme().text" :text="'No AnalyticsHQ site connected'" />
+          <Text class="text-[13px] text-center" :style="theme().secondary" :text="'Sign in with your browser or enter a read key in Settings to stream analytics.'" />
           <Button variant="primary" title="Open Connection Settings" @click="openSettings('connect')" />
         </View>
 
         <!-- SECTION 2: REALTIME -->
         <View :if="profile() && activeSection() === 'realtime'" class="flex-col gap-[16px]">
-          <View class="flex-row items-center justify-between p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+          <View class="flex-row items-center justify-between p-[16px] border rounded-[12px]" :style="theme().card">
             <View class="flex-row gap-[14px] items-center">
               <View class="items-center justify-center h-[52px] w-[52px] rounded-full" style="background-color: #0d948822">
                 <Text class="font-bold text-[22px]" style="color: #0d9488" :text="formatCount(summary().realtimeVisitors)" />
               </View>
               <View class="flex-col gap-[2px]">
-                <Text class="font-bold text-[16px]" style="color: label" :text="summary().realtimeVisitors === 1 ? 'Active visitor right now' : 'Active visitors right now'" />
-                <Text class="text-[12px]" style="color: secondaryLabel" :text="liveConnected() ? 'Streaming live via SSE from ' + profileHost() : 'Synced from ' + profileHost()" />
+                <Text class="font-bold text-[16px]" :style="theme().text" :text="summary().realtimeVisitors === 1 ? 'Active visitor right now' : 'Active visitors right now'" />
+                <Text class="text-[12px]" :style="theme().secondary" :text="liveConnected() ? 'Streaming live via SSE from ' + profileHost() : 'Synced from ' + profileHost()" />
               </View>
             </View>
             <View class="flex-row gap-[14px] items-center">
               <View :if="liveHistory().length > 1" class="flex-col gap-[2px] items-end">
-                <Text class="font-semibold text-[9px]" :style="hoveredLivePoint() ? 'color: #0d9488' : 'color: secondaryLabel'" :text="hoveredLivePoint() ? ('Tick #' + ((hoveredLivePoint()?.index ?? 0) + 1) + ': ' + formatCount(hoveredLivePoint()?.value ?? 0) + ' online') : ('LIVE MOMENTUM (' + liveHistory().length + ' ticks)')" />
+                <Text class="font-semibold text-[9px]" :style="hoveredLivePoint() ? theme().good : theme().secondary" :text="hoveredLivePoint() ? ('Tick #' + ((hoveredLivePoint()?.index ?? 0) + 1) + ': ' + formatCount(hoveredLivePoint()?.value ?? 0) + ' online') : ('LIVE MOMENTUM (' + liveHistory().length + ' ticks)')" />
                 <svg
                   testID="live-momentum-sparkline"
                   viewBox="0 0 156 36"
@@ -3519,10 +3519,10 @@ onMount(() => {
           </View>
 
           <!-- Live World Map (Interactive Hover & Click to Inspect in Audience & Geo) -->
-          <View class="flex-col gap-[10px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+          <View class="flex-col gap-[10px] p-[16px] border rounded-[12px]" :style="theme().card">
             <View class="flex-row items-center justify-between">
               <View class="flex-row gap-[8px] items-center">
-                <Text class="font-semibold text-[12px]" style="color: label" :text="'Live Global Pulse'" />
+                <Text class="font-semibold text-[12px]" :style="theme().text" :text="'Live Global Pulse'" />
                 <View :if="hoveredCountryDetail()" class="flex-row gap-[5px] items-center px-[8px] h-[20px] rounded-full" style="background-color: #0d94881c">
                   <Text class="font-semibold text-[10px]" style="color: #0d9488" :text="((hoveredCountryDetail()?.flag || '') + ' ' + (hoveredCountryDetail()?.displayName || '')).trim() + ' · Click to inspect'" />
                 </View>
@@ -3542,12 +3542,12 @@ onMount(() => {
                 </View>
                 <View class="flex-row gap-[5px] items-center px-[8px] h-[20px] rounded-full" :style="liveConnected() ? 'background-color: #10b9811c' : 'background-color: #94a3b81c'">
                   <View class="h-[6px] w-[6px] rounded-full" :style="liveConnected() ? 'background-color: #10b981' : 'background-color: #94a3b8'" />
-                  <Text class="font-semibold text-[10px]" :style="liveConnected() ? 'color: #059669' : 'color: secondaryLabel'" :text="liveConnected() ? 'Live SSE' : 'Polling'" />
+                  <Text class="font-semibold text-[10px]" :style="liveConnected() ? theme().good : theme().secondary" :text="liveConnected() ? 'Live SSE' : 'Polling'" />
                 </View>
-                <Text class="text-[11px]" style="color: secondaryLabel" :text="formatCountWithUnit(summary().live.points.length, 'active region')" />
+                <Text class="text-[11px]" :style="theme().secondary" :text="formatCountWithUnit(summary().live.points.length, 'active region')" />
               </View>
             </View>
-            <View :if="realtimeMapMode() === 'vector'" class="overflow-hidden h-[296px] w-full border rounded-[10px]" style="background-color: windowBackground; border-color: separator">
+            <View :if="realtimeMapMode() === 'vector'" class="overflow-hidden h-[296px] w-full border rounded-[10px]" :style="theme().card">
               <svg
                 testID="realtime-world-map"
                 :viewBox="activeMapViewport().viewBox"
@@ -3672,10 +3672,10 @@ onMount(() => {
           </View>
 
           <View class="flex-row gap-[14px]">
-            <View class="flex-1 flex-col gap-[8px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <View class="flex-1 flex-col gap-[8px] p-[16px] border rounded-[12px]" :style="theme().card">
               <View class="flex-row items-center justify-between">
-                <Text class="font-semibold text-[12px]" style="color: label" :text="'Active Pages'" />
-                <Text class="text-[10px]" style="color: secondaryLabel" :text="formatCountWithUnit(summary().live.topPages.length, 'path')" />
+                <Text class="font-semibold text-[12px]" :style="theme().text" :text="'Active Pages'" />
+                <Text class="text-[10px]" :style="theme().secondary" :text="formatCountWithUnit(summary().live.topPages.length, 'path')" />
               </View>
               <Pressable
                 :for="p in summary().live.topPages"
@@ -3685,16 +3685,16 @@ onMount(() => {
                 @click="inspectPageFromOverview(p.path)"
                 @contextmenu="openPageContextMenu(p.path)"
               >
-                <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="p.path" />
+                <Text class="flex-1 font-medium text-[12px]" :style="theme().text" :numberOfLines="1" :text="p.path" />
                 <Text class="font-semibold text-[12px]" style="color: #0d9488" :text="formatCount(p.visitors) + ' live'" />
               </Pressable>
-              <Text :if="summary().live.topPages.length === 0" class="py-[8px] text-[12px]" style="color: secondaryLabel" :text="'Waiting for active pageviews...'" />
+              <Text :if="summary().live.topPages.length === 0" class="py-[8px] text-[12px]" :style="theme().secondary" :text="'Waiting for active pageviews...'" />
             </View>
 
-            <View class="flex-1 flex-col gap-[8px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <View class="flex-1 flex-col gap-[8px] p-[16px] border rounded-[12px]" :style="theme().card">
               <View class="flex-row items-center justify-between">
-                <Text class="font-semibold text-[12px]" style="color: label" :text="'Active Locations'" />
-                <Text class="text-[10px]" style="color: secondaryLabel" :text="'Click to inspect geo'" />
+                <Text class="font-semibold text-[12px]" :style="theme().text" :text="'Active Locations'" />
+                <Text class="text-[10px]" :style="theme().secondary" :text="'Click to inspect geo'" />
               </View>
               <Pressable
                 :for="loc in summary().live.locations"
@@ -3702,10 +3702,10 @@ onMount(() => {
                 class="flex-row items-center justify-between py-[4px]"
                 @click="inspectCountryFromRealtime(loc.country)"
               >
-                <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="(countryFlagEmoji(loc.country) + ' ' + loc.label).trim()" />
+                <Text class="flex-1 font-medium text-[12px]" :style="theme().text" :numberOfLines="1" :text="(countryFlagEmoji(loc.country) + ' ' + loc.label).trim()" />
                 <Text class="font-semibold text-[12px]" style="color: #0d9488" :text="formatCount(loc.visitors)" />
               </Pressable>
-              <Text :if="summary().live.locations.length === 0" class="py-[8px] text-[12px]" style="color: secondaryLabel" :text="'Locations appear once visits clear the privacy floor.'" />
+              <Text :if="summary().live.locations.length === 0" class="py-[8px] text-[12px]" :style="theme().secondary" :text="'Locations appear once visits clear the privacy floor.'" />
             </View>
           </View>
         </View>
@@ -3713,40 +3713,40 @@ onMount(() => {
         <!-- SECTION 3: PAGES & EVENTS (KPI Strip + Sortable Table + Context Menus + Event/Goal Bars) -->
         <View :if="profile() && activeSection() === 'pages'" class="flex-col gap-[16px]">
           <View class="flex-row gap-[12px]">
-            <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" :style="theme().card">
               <View class="flex-row items-center justify-between">
-                <Text class="font-medium text-[11px]" style="color: secondaryLabel" :text="'Total Pageviews'" />
+                <Text class="font-medium text-[11px]" :style="theme().secondary" :text="'Total Pageviews'" />
                 <Icon symbol="doc.richtext.fill" class="h-[12px] w-[12px]" :style="theme().link" />
               </View>
-              <Text class="font-bold text-[22px]" style="color: label" :text="formatCount(summary().pageviews)" />
-              <Text class="text-[11px]" style="color: secondaryLabel" :text="formatCountWithUnit(summary().visitors, 'unique visitor')" />
+              <Text class="font-bold text-[22px]" :style="theme().text" :text="formatCount(summary().pageviews)" />
+              <Text class="text-[11px]" :style="theme().secondary" :text="formatCountWithUnit(summary().visitors, 'unique visitor')" />
             </View>
 
-            <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" :style="theme().card">
               <View class="flex-row items-center justify-between">
-                <Text class="font-medium text-[11px]" style="color: secondaryLabel" :text="'Active Paths'" />
+                <Text class="font-medium text-[11px]" :style="theme().secondary" :text="'Active Paths'" />
                 <Icon symbol="list.bullet" class="h-[12px] w-[12px]" :style="theme().link" />
               </View>
-              <Text class="font-bold text-[22px]" style="color: label" :text="formatCount(summary().topPages.length)" />
-              <Text class="text-[11px]" style="color: secondaryLabel" :text="summary().topPages[0] ? ('Top: ' + summary().topPages[0].path) : 'No paths yet'" :numberOfLines="1" />
+              <Text class="font-bold text-[22px]" :style="theme().text" :text="formatCount(summary().topPages.length)" />
+              <Text class="text-[11px]" :style="theme().secondary" :text="summary().topPages[0] ? ('Top: ' + summary().topPages[0].path) : 'No paths yet'" :numberOfLines="1" />
             </View>
 
-            <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" :style="theme().card">
               <View class="flex-row items-center justify-between">
-                <Text class="font-medium text-[11px]" style="color: secondaryLabel" :text="'Custom Events'" />
+                <Text class="font-medium text-[11px]" :style="theme().secondary" :text="'Custom Events'" />
                 <Icon symbol="bolt.fill" class="h-[12px] w-[12px]" style="color: #4f46e5" />
               </View>
-              <Text class="font-bold text-[22px]" style="color: label" :text="formatCount(totalEventsCount())" />
-              <Text class="text-[11px]" style="color: secondaryLabel" :text="formatCountWithUnit(summary().events.length, 'event type')" />
+              <Text class="font-bold text-[22px]" :style="theme().text" :text="formatCount(totalEventsCount())" />
+              <Text class="text-[11px]" :style="theme().secondary" :text="formatCountWithUnit(summary().events.length, 'event type')" />
             </View>
 
-            <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" :style="theme().card">
               <View class="flex-row items-center justify-between">
-                <Text class="font-medium text-[11px]" style="color: secondaryLabel" :text="'Goal Conversions'" />
+                <Text class="font-medium text-[11px]" :style="theme().secondary" :text="'Goal Conversions'" />
                 <Icon symbol="flag.checkered" class="h-[12px] w-[12px]" style="color: #059669" />
               </View>
-              <Text class="font-bold text-[22px]" style="color: label" :text="formatCount(totalGoalConversions())" />
-              <Text class="text-[11px]" style="color: secondaryLabel" :text="formatCountWithUnit(summary().goals.length, 'goal')" />
+              <Text class="font-bold text-[22px]" :style="theme().text" :text="formatCount(totalGoalConversions())" />
+              <Text class="text-[11px]" :style="theme().secondary" :text="formatCountWithUnit(summary().goals.length, 'goal')" />
             </View>
           </View>
 
@@ -3778,10 +3778,10 @@ onMount(() => {
             />
           </View>
 
-          <View :if="pagesTab() === 'top'" class="flex-col gap-[8px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+          <View :if="pagesTab() === 'top'" class="flex-col gap-[8px] p-[16px] border rounded-[12px]" :style="theme().card">
             <View class="flex-row items-center justify-between">
-              <Text class="font-semibold text-[12px]" style="color: label" :text="'Top Pages (' + rankedPages().length + ')'" />
-              <Text class="text-[11px]" style="color: secondaryLabel" :text="formatCountWithUnit(summary().pageviews, 'total pageview') + ' · Right-click any row for actions'" />
+              <Text class="font-semibold text-[12px]" :style="theme().text" :text="'Top Pages (' + rankedPages().length + ')'" />
+              <Text class="text-[11px]" :style="theme().secondary" :text="formatCountWithUnit(summary().pageviews, 'total pageview') + ' · Right-click any row for actions'" />
             </View>
             <Pressable
               :for="item in rankedPages()"
@@ -3791,23 +3791,23 @@ onMount(() => {
               @contextmenu="openPageContextMenu(item.path)"
             >
               <View class="flex-row gap-[10px] items-center justify-between">
-                <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="item.path" />
-                <Text class="text-[10px]" style="color: secondaryLabel" :text="item.viewsPerVisitor + 'x / visitor'" />
-                <Text class="w-[44px] text-[10px] text-right" style="color: secondaryLabel" :text="item.sharePct + '%'" />
-                <Text class="w-[74px] text-[11px] text-right" style="color: secondaryLabel" :text="formatCountWithUnit(item.visitors, 'visitor')" />
-                <Text class="w-[74px] font-semibold text-[12px] text-right" style="color: label" :text="formatCountWithUnit(item.pageviews, 'view')" />
+                <Text class="flex-1 font-medium text-[12px]" :style="theme().text" :numberOfLines="1" :text="item.path" />
+                <Text class="text-[10px]" :style="theme().secondary" :text="item.viewsPerVisitor + 'x / visitor'" />
+                <Text class="w-[44px] text-[10px] text-right" :style="theme().secondary" :text="item.sharePct + '%'" />
+                <Text class="w-[74px] text-[11px] text-right" :style="theme().secondary" :text="formatCountWithUnit(item.visitors, 'visitor')" />
+                <Text class="w-[74px] font-semibold text-[12px] text-right" :style="theme().text" :text="formatCountWithUnit(item.pageviews, 'view')" />
               </View>
-              <View class="overflow-hidden h-[4px] rounded-full" style="background-color: separator">
+              <View class="overflow-hidden h-[4px] rounded-full" :style="theme().track">
                 <View class="h-[4px] rounded-full" :style="'background-color: ' + theme().accentSolid + '; width: ' + item.pct + '%'" />
               </View>
             </Pressable>
-            <Text :if="rankedPages().length === 0" class="py-[12px] text-[12px]" style="color: secondaryLabel" :text="'No matching pages in this range.'" />
+            <Text :if="rankedPages().length === 0" class="py-[12px] text-[12px]" :style="theme().secondary" :text="'No matching pages in this range.'" />
           </View>
 
-          <View :if="pagesTab() === 'entry'" class="flex-col gap-[8px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+          <View :if="pagesTab() === 'entry'" class="flex-col gap-[8px] p-[16px] border rounded-[12px]" :style="theme().card">
             <View class="flex-row items-center justify-between">
-              <Text class="font-semibold text-[12px]" style="color: label" :text="'Entry Pages (' + rankedEntryPages().length + ')'" />
-              <Text class="text-[11px]" style="color: secondaryLabel" :text="'First page seen when a session starts'" />
+              <Text class="font-semibold text-[12px]" :style="theme().text" :text="'Entry Pages (' + rankedEntryPages().length + ')'" />
+              <Text class="text-[11px]" :style="theme().secondary" :text="'First page seen when a session starts'" />
             </View>
             <Pressable
               :for="item in rankedEntryPages()"
@@ -3817,21 +3817,21 @@ onMount(() => {
               @contextmenu="openPageContextMenu(item.path)"
             >
               <View class="flex-row gap-[10px] items-center justify-between">
-                <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="item.path" />
-                <Text class="w-[44px] text-[10px] text-right" style="color: secondaryLabel" :text="item.sharePct + '%'" />
+                <Text class="flex-1 font-medium text-[12px]" :style="theme().text" :numberOfLines="1" :text="item.path" />
+                <Text class="w-[44px] text-[10px] text-right" :style="theme().secondary" :text="item.sharePct + '%'" />
                 <Text class="w-[82px] font-semibold text-[12px] text-right" style="color: #059669" :text="formatCountWithUnit(item.entries, 'entry', 'entries')" />
               </View>
-              <View class="overflow-hidden h-[4px] rounded-full" style="background-color: separator">
+              <View class="overflow-hidden h-[4px] rounded-full" :style="theme().track">
                 <View class="h-[4px] rounded-full" :style="'background-color: #059669; width: ' + item.pct + '%'" />
               </View>
             </Pressable>
-            <Text :if="rankedEntryPages().length === 0" class="py-[12px] text-[12px]" style="color: secondaryLabel" :text="'No session entry pages recorded in this range yet.'" />
+            <Text :if="rankedEntryPages().length === 0" class="py-[12px] text-[12px]" :style="theme().secondary" :text="'No session entry pages recorded in this range yet.'" />
           </View>
 
-          <View :if="pagesTab() === 'exit'" class="flex-col gap-[8px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+          <View :if="pagesTab() === 'exit'" class="flex-col gap-[8px] p-[16px] border rounded-[12px]" :style="theme().card">
             <View class="flex-row items-center justify-between">
-              <Text class="font-semibold text-[12px]" style="color: label" :text="'Exit Pages (' + rankedExitPages().length + ')'" />
-              <Text class="text-[11px]" style="color: secondaryLabel" :text="'Last page visited before leaving'" />
+              <Text class="font-semibold text-[12px]" :style="theme().text" :text="'Exit Pages (' + rankedExitPages().length + ')'" />
+              <Text class="text-[11px]" :style="theme().secondary" :text="'Last page visited before leaving'" />
             </View>
             <Pressable
               :for="item in rankedExitPages()"
@@ -3841,52 +3841,52 @@ onMount(() => {
               @contextmenu="openPageContextMenu(item.path)"
             >
               <View class="flex-row gap-[10px] items-center justify-between">
-                <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="item.path" />
-                <Text class="w-[44px] text-[10px] text-right" style="color: secondaryLabel" :text="item.sharePct + '%'" />
+                <Text class="flex-1 font-medium text-[12px]" :style="theme().text" :numberOfLines="1" :text="item.path" />
+                <Text class="w-[44px] text-[10px] text-right" :style="theme().secondary" :text="item.sharePct + '%'" />
                 <Text class="w-[82px] font-semibold text-[12px] text-right" style="color: #d97706" :text="formatCountWithUnit(item.exits, 'exit')" />
               </View>
-              <View class="overflow-hidden h-[4px] rounded-full" style="background-color: separator">
+              <View class="overflow-hidden h-[4px] rounded-full" :style="theme().track">
                 <View class="h-[4px] rounded-full" :style="'background-color: #f59e0b; width: ' + item.pct + '%'" />
               </View>
             </Pressable>
-            <Text :if="rankedExitPages().length === 0" class="py-[12px] text-[12px]" style="color: secondaryLabel" :text="'No session exit pages recorded in this range yet.'" />
+            <Text :if="rankedExitPages().length === 0" class="py-[12px] text-[12px]" :style="theme().secondary" :text="'No session exit pages recorded in this range yet.'" />
           </View>
 
           <View class="flex-row gap-[14px]">
-            <View class="flex-1 flex-col gap-[10px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <View class="flex-1 flex-col gap-[10px] p-[16px] border rounded-[12px]" :style="theme().card">
               <View class="flex-row items-center justify-between">
-                <Text class="font-semibold text-[12px]" style="color: label" :text="'Custom Events'" />
+                <Text class="font-semibold text-[12px]" :style="theme().text" :text="'Custom Events'" />
                 <Button :if="rankedEvents().length === 0" symbol="doc.on.clipboard" title="Copy Event Snippet" controlSize="mini" @click="copyEventSnippetAction()" />
               </View>
               <View :for="ev in rankedEvents()" :key="ev.name" class="flex-col gap-[4px]">
                 <View class="flex-row gap-[8px] items-center justify-between">
-                  <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="ev.name" />
-                  <Text class="text-[10px]" style="color: secondaryLabel" :text="ev.sharePct + '%'" />
+                  <Text class="flex-1 font-medium text-[12px]" :style="theme().text" :numberOfLines="1" :text="ev.name" />
+                  <Text class="text-[10px]" :style="theme().secondary" :text="ev.sharePct + '%'" />
                   <Text class="font-semibold text-[12px]" style="color: #4f46e5" :text="formatCount(ev.count)" />
                 </View>
-                <View class="overflow-hidden h-[4px] rounded-full" style="background-color: separator">
+                <View class="overflow-hidden h-[4px] rounded-full" :style="theme().track">
                   <View class="h-[4px] rounded-full" :style="'background-color: #4f46e5; width: ' + ev.pct + '%'" />
                 </View>
               </View>
-              <Text :if="rankedEvents().length === 0" class="py-[6px] text-[12px]" style="color: secondaryLabel" :text="'No custom events recorded yet. Call window.analyticshq.track() to log key actions.'" />
+              <Text :if="rankedEvents().length === 0" class="py-[6px] text-[12px]" :style="theme().secondary" :text="'No custom events recorded yet. Call window.analyticshq.track() to log key actions.'" />
             </View>
 
-            <View class="flex-1 flex-col gap-[10px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <View class="flex-1 flex-col gap-[10px] p-[16px] border rounded-[12px]" :style="theme().card">
               <View class="flex-row items-center justify-between">
-                <Text class="font-semibold text-[12px]" style="color: label" :text="'Goals & Conversions'" />
+                <Text class="font-semibold text-[12px]" :style="theme().text" :text="'Goals & Conversions'" />
                 <Button :if="rankedGoals().length === 0" symbol="safari" title="Configure in Web" controlSize="mini" @click="openExternalUrl(profileDashboardUrl())" />
               </View>
               <View :for="g in rankedGoals()" :key="g.name" class="flex-col gap-[4px]">
                 <View class="flex-row gap-[8px] items-center justify-between">
-                  <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="g.name" />
+                  <Text class="flex-1 font-medium text-[12px]" :style="theme().text" :numberOfLines="1" :text="g.name" />
                   <Text :if="g.revenueMinor > 0" class="font-semibold text-[11px]" style="color: #059669" :text="formatCurrencyMinor(g.revenueMinor)" />
                   <Text class="font-semibold text-[12px]" style="color: #059669" :text="formatCount(g.conversions) + ' (' + g.rate.toFixed(1) + '%)'" />
                 </View>
-                <View class="overflow-hidden h-[4px] rounded-full" style="background-color: separator">
+                <View class="overflow-hidden h-[4px] rounded-full" :style="theme().track">
                   <View class="h-[4px] rounded-full" :style="'background-color: #059669; width: ' + g.pct + '%'" />
                 </View>
               </View>
-              <Text :if="rankedGoals().length === 0" class="py-[6px] text-[12px]" style="color: secondaryLabel" :text="'No goals configured for this site yet.'" />
+              <Text :if="rankedGoals().length === 0" class="py-[6px] text-[12px]" :style="theme().secondary" :text="'No goals configured for this site yet.'" />
             </View>
           </View>
         </View>
@@ -3895,52 +3895,52 @@ onMount(() => {
         <View :if="profile() && activeSection() === 'audience'" class="flex-col gap-[16px]">
           <!-- Audience Summary Strip -->
           <View class="flex-row gap-[12px]">
-            <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" :style="theme().card">
               <View class="flex-row items-center justify-between">
-                <Text class="font-medium text-[11px]" style="color: secondaryLabel" :text="'Unique Visitors'" />
+                <Text class="font-medium text-[11px]" :style="theme().secondary" :text="'Unique Visitors'" />
                 <Icon symbol="person.2.fill" class="h-[12px] w-[12px]" style="color: #4f46e5" />
               </View>
-              <Text class="font-bold text-[22px]" style="color: label" :text="formatCount(summary().visitors)" />
-              <Text class="text-[11px]" style="color: secondaryLabel" :text="formatCountWithUnit(summary().sessions, 'session') + ' · ' + Math.round(summary().bounceRate) + '% bounce'" />
+              <Text class="font-bold text-[22px]" :style="theme().text" :text="formatCount(summary().visitors)" />
+              <Text class="text-[11px]" :style="theme().secondary" :text="formatCountWithUnit(summary().sessions, 'session') + ' · ' + Math.round(summary().bounceRate) + '% bounce'" />
             </View>
 
-            <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" :style="theme().card">
               <View class="flex-row items-center justify-between">
-                <Text class="font-medium text-[11px]" style="color: secondaryLabel" :text="'Geographic Reach'" />
+                <Text class="font-medium text-[11px]" :style="theme().secondary" :text="'Geographic Reach'" />
                 <Icon symbol="globe.americas.fill" class="h-[12px] w-[12px]" style="color: #4f46e5" />
               </View>
-              <Text class="font-bold text-[22px]" style="color: label" :text="formatCountWithUnit(rankedCountries().length, 'country', 'countries')" />
-              <Text class="text-[11px]" style="color: secondaryLabel" :text="regionSummaries().length > 0 ? ('Across ' + formatCountWithUnit(regionSummaries().length, 'region')) : 'No regions yet'" />
+              <Text class="font-bold text-[22px]" :style="theme().text" :text="formatCountWithUnit(rankedCountries().length, 'country', 'countries')" />
+              <Text class="text-[11px]" :style="theme().secondary" :text="regionSummaries().length > 0 ? ('Across ' + formatCountWithUnit(regionSummaries().length, 'region')) : 'No regions yet'" />
             </View>
 
-            <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" :style="theme().card">
               <View class="flex-row items-center justify-between">
-                <Text class="font-medium text-[11px]" style="color: secondaryLabel" :text="'Top Country'" />
+                <Text class="font-medium text-[11px]" :style="theme().secondary" :text="'Top Country'" />
                 <Icon symbol="flag.fill" class="h-[12px] w-[12px]" style="color: #4f46e5" />
               </View>
-              <Text class="font-bold text-[18px]" style="color: label" :numberOfLines="1" :text="rankedCountries()[0] ? (rankedCountries()[0].flag + ' ' + rankedCountries()[0].displayName).trim() : 'None yet'" />
-              <Text class="text-[11px]" style="color: secondaryLabel" :text="rankedCountries()[0] ? (rankedCountries()[0].sharePct + '% share · ' + formatCountWithUnit(rankedCountries()[0].count, 'pageview')) : 'Waiting for geo data'" />
+              <Text class="font-bold text-[18px]" :style="theme().text" :numberOfLines="1" :text="rankedCountries()[0] ? (rankedCountries()[0].flag + ' ' + rankedCountries()[0].displayName).trim() : 'None yet'" />
+              <Text class="text-[11px]" :style="theme().secondary" :text="rankedCountries()[0] ? (rankedCountries()[0].sharePct + '% share · ' + formatCountWithUnit(rankedCountries()[0].count, 'pageview')) : 'Waiting for geo data'" />
             </View>
 
-            <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <View class="flex-1 flex-col gap-[4px] p-[14px] border rounded-[12px]" :style="theme().card">
               <View class="flex-row items-center justify-between">
-                <Text class="font-medium text-[11px]" style="color: secondaryLabel" :text="'Primary Device'" />
+                <Text class="font-medium text-[11px]" :style="theme().secondary" :text="'Primary Device'" />
                 <Icon :symbol="rankedDevices()[0] ? rankedDevices()[0].symbol : 'desktopcomputer'" class="h-[12px] w-[12px]" style="color: #4f46e5" />
               </View>
-              <Text class="font-bold text-[18px]" style="color: label" :numberOfLines="1" :text="rankedDevices()[0] ? rankedDevices()[0].device : 'None yet'" />
-              <Text class="text-[11px]" style="color: secondaryLabel" :text="rankedDevices()[0] ? (rankedDevices()[0].pct + '% of traffic · ' + formatCountWithUnit(rankedDevices()[0].count, 'pageview')) : 'Waiting for device data'" />
+              <Text class="font-bold text-[18px]" :style="theme().text" :numberOfLines="1" :text="rankedDevices()[0] ? rankedDevices()[0].device : 'None yet'" />
+              <Text class="text-[11px]" :style="theme().secondary" :text="rankedDevices()[0] ? (rankedDevices()[0].pct + '% of traffic · ' + formatCountWithUnit(rankedDevices()[0].count, 'pageview')) : 'Waiting for device data'" />
             </View>
           </View>
 
           <!-- Interactive Global Audience Map Card -->
-          <View class="flex-col gap-[12px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+          <View class="flex-col gap-[12px] p-[16px] border rounded-[12px]" :style="theme().card">
             <View class="flex-row items-center justify-between">
               <View class="flex-row gap-[10px] items-center">
-                <Text class="font-semibold text-[13px]" style="color: label" :text="'Global Audience Map'" />
+                <Text class="font-semibold text-[13px]" :style="theme().text" :text="'Global Audience Map'" />
                 <View :if="hoveredCountryDetail()" testID="geo-hover-pill" class="flex-row gap-[6px] items-center px-[10px] h-[22px] rounded-full" style="background-color: #4f46e51c">
                   <Text class="font-semibold text-[11px]" style="color: #4f46e5" :text="((hoveredCountryDetail()?.flag || '') + ' ' + (hoveredCountryDetail()?.displayName || '')).trim() + ' · ' + ((mapMetric() === 'visitors' ? (hoveredCountryDetail()?.visitors || 0) : (hoveredCountryDetail()?.count || 0)) > 0 ? (formatCountWithUnit(mapMetric() === 'visitors' ? (hoveredCountryDetail()?.visitors || 0) : (hoveredCountryDetail()?.count || 0), mapMetric() === 'visitors' ? 'visitor' : 'pageview') + ' (' + (hoveredCountryDetail()?.sharePct || 0) + '%)') : 'No traffic in ' + range())" />
                 </View>
-                <Text :if="!hoveredCountryDetail()" class="text-[11px]" style="color: secondaryLabel" :text="formatCountWithUnit(rankedCountries().length, 'country', 'countries') + ' · Hover or click any country to inspect'" />
+                <Text :if="!hoveredCountryDetail()" class="text-[11px]" :style="theme().secondary" :text="formatCountWithUnit(rankedCountries().length, 'country', 'countries') + ' · Hover or click any country to inspect'" />
               </View>
               <View class="flex-row gap-[8px] items-center">
                 <NativeSegmentedControl
@@ -3974,7 +3974,7 @@ onMount(() => {
             </View>
 
             <!-- Interactive CoreGraphics Natural Earth I World Choropleth -->
-            <View :if="audienceMapMode() === 'vector'" class="overflow-hidden h-[320px] w-full border rounded-[10px]" style="background-color: windowBackground; border-color: separator">
+            <View :if="audienceMapMode() === 'vector'" class="overflow-hidden h-[320px] w-full border rounded-[10px]" :style="theme().card">
               <svg
                 testID="audience-world-map"
                 :viewBox="activeMapViewport().viewBox"
@@ -4115,20 +4115,20 @@ onMount(() => {
             <!-- Choropleth Intensity Legend -->
             <View :if="audienceMapMode() === 'vector'" class="flex-row items-center justify-between pt-[2px]">
               <View class="flex-row gap-[8px] items-center">
-                <Text class="text-[10px]" style="color: secondaryLabel" :text="mapMetric() === 'visitors' ? 'Visitors scale:' : 'Pageviews scale:'" />
+                <Text class="text-[10px]" :style="theme().secondary" :text="mapMetric() === 'visitors' ? 'Visitors scale:' : 'Pageviews scale:'" />
                 <View class="flex-row gap-[4px] items-center">
                   <View class="h-[8px] w-[14px] rounded-[2px]" style="background-color: #94a3b844" />
-                  <Text class="text-[10px]" style="color: secondaryLabel" :text="'0'" />
+                  <Text class="text-[10px]" :style="theme().secondary" :text="'0'" />
                 </View>
                 <View class="flex-row gap-[3px] items-center">
                   <View class="h-[8px] w-[14px] rounded-[2px]" style="background-color: #4f46e55c" />
                   <View class="h-[8px] w-[14px] rounded-[2px]" style="background-color: #4f46e599" />
                   <View class="h-[8px] w-[14px] rounded-[2px]" style="background-color: #4f46e5cc" />
                   <View class="h-[8px] w-[14px] rounded-[2px]" style="background-color: #4f46e5" />
-                  <Text class="ml-[2px] text-[10px]" style="color: secondaryLabel" :text="rankedCountries().length > 0 ? formatCountWithUnit(maxCountryCount(), mapMetric() === 'visitors' ? 'visitor' : 'view') : 'High'" />
+                  <Text class="ml-[2px] text-[10px]" :style="theme().secondary" :text="rankedCountries().length > 0 ? formatCountWithUnit(maxCountryCount(), mapMetric() === 'visitors' ? 'visitor' : 'view') : 'High'" />
                 </View>
               </View>
-              <Text class="text-[10px]" style="color: secondaryLabel" :text="(mapZoomLevel() > 1 ? (mapZoomLevel().toFixed(1) + 'x zoom · ') : '') + 'Natural Earth I · 100% offline vectors'" />
+              <Text class="text-[10px]" :style="theme().secondary" :text="(mapZoomLevel() > 1 ? (mapZoomLevel().toFixed(1) + 'x zoom · ') : '') + 'Natural Earth I · 100% offline vectors'" />
             </View>
 
             <!-- Selected Country Inspector Card -->
@@ -4153,16 +4153,16 @@ onMount(() => {
             </View>
 
             <!-- Interactive Regional Distribution Bar & Filter Chips -->
-            <View :if="regionSummaries().length > 0" class="flex-col gap-[8px] pt-[6px] border-t" style="border-color: separator">
+            <View :if="regionSummaries().length > 0" class="flex-col gap-[8px] pt-[6px] border-t" :style="theme().line">
               <View class="flex-row items-center justify-between">
                 <View class="flex-row gap-[8px] items-center">
-                  <Text class="font-semibold text-[11px]" style="color: label" :text="'Regional Share'" />
-                  <Text class="text-[10px]" style="color: secondaryLabel" :text="'Click any region to zoom and filter'" />
+                  <Text class="font-semibold text-[11px]" :style="theme().text" :text="'Regional Share'" />
+                  <Text class="text-[10px]" :style="theme().secondary" :text="'Click any region to zoom and filter'" />
                 </View>
                 <Button :if="selectedRegion()" title="All Regions" controlSize="mini" @click="selectedRegion.set(''); mapRegion.set('world')" />
-                <Text :if="!selectedRegion()" class="text-[10px]" style="color: secondaryLabel" :text="formatCountWithUnit(regionSummaries().length, 'active region')" />
+                <Text :if="!selectedRegion()" class="text-[10px]" :style="theme().secondary" :text="formatCountWithUnit(regionSummaries().length, 'active region')" />
               </View>
-              <View class="overflow-hidden flex-row gap-[2px] h-[8px] w-full rounded-full" style="background-color: separator">
+              <View class="overflow-hidden flex-row gap-[2px] h-[8px] w-full rounded-full" :style="theme().track">
                 <View
                   :for="reg in regionSummaries()"
                   :key="'bar-' + reg.region"
@@ -4175,18 +4175,18 @@ onMount(() => {
                   :for="reg in regionSummaries()"
                   :key="'chip-' + reg.region"
                   class="flex-row gap-[5px] items-center px-[8px] py-[4px] border rounded-full"
-                  :style="selectedRegion() === reg.region ? ('background-color: ' + reg.color + '24; border-color: ' + reg.color) : 'background-color: windowBackground; border-color: separator'"
+                  :style="selectedRegion() === reg.region ? theme().selected : theme().card"
                   @click="selectRegionFilter(reg.region)"
                 >
                   <View class="h-[7px] w-[7px] rounded-full" :style="'background-color: ' + reg.color" />
-                  <Text class="font-medium text-[11px]" style="color: label" :text="reg.region" />
-                  <Text class="text-[10px]" style="color: secondaryLabel" :text="reg.sharePct + '% (' + formatCountWithUnit(reg.countries, 'country', 'countries') + ')'" />
+                  <Text class="font-medium text-[11px]" :style="theme().text" :text="reg.region" />
+                  <Text class="text-[10px]" :style="theme().secondary" :text="reg.sharePct + '% (' + formatCountWithUnit(reg.countries, 'country', 'countries') + ')'" />
                 </Pressable>
               </View>
             </View>
 
             <!-- Searchable Ranked Countries / Regions / Cities Breakdown -->
-            <View :if="rankedCountries().length > 0 || rankedRegions().length > 0 || rankedCities().length > 0" class="flex-col gap-[10px] pt-[6px] border-t" style="border-color: separator">
+            <View :if="rankedCountries().length > 0 || rankedRegions().length > 0 || rankedCities().length > 0" class="flex-col gap-[10px] pt-[6px] border-t" :style="theme().line">
               <View class="flex-row gap-[10px] items-center justify-between">
                 <NativeSegmentedControl
                   :items="GEO_TAB_ITEMS"
@@ -4211,18 +4211,18 @@ onMount(() => {
                     :for="c in topCountriesLeft()"
                     :key="'cl-' + c.code"
                     class="flex-col gap-[4px] px-[10px] py-[8px] border rounded-[9px]"
-                    :style="selectedCountry() === c.code ? 'background-color: #4f46e51a; border-color: #4f46e5' : 'background-color: windowBackground; border-color: separator'"
+                    :style="selectedCountry() === c.code ? theme().selected : theme().card"
                     tooltip="Click to inspect on map, or right-click for actions"
                     @click="selectedCountry.set(selectedCountry() === c.code ? '' : c.code)"
                     @contextmenu="openCountryContextMenu(c.code, c.displayName, c.count, c.sharePct)"
                   >
                     <View class="flex-row gap-[8px] items-center justify-between">
-                      <Text class="w-[18px] font-semibold text-[10px]" style="color: secondaryLabel" :text="'#' + c.rank" />
-                      <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="(c.flag + ' ' + c.displayName).trim()" />
-                      <Text class="text-[10px]" style="color: secondaryLabel" :text="formatCountWithUnit(c.visitors, 'visitor') + ' · ' + c.sharePct + '%'" />
-                      <Text class="w-[42px] font-semibold text-[12px] text-right" :style="selectedCountry() === c.code ? 'color: #4f46e5' : 'color: label'" :text="formatCount(c.count)" />
+                      <Text class="w-[18px] font-semibold text-[10px]" :style="theme().secondary" :text="'#' + c.rank" />
+                      <Text class="flex-1 font-medium text-[12px]" :style="theme().text" :numberOfLines="1" :text="(c.flag + ' ' + c.displayName).trim()" />
+                      <Text class="text-[10px]" :style="theme().secondary" :text="formatCountWithUnit(c.visitors, 'visitor') + ' · ' + c.sharePct + '%'" />
+                      <Text class="w-[42px] font-semibold text-[12px] text-right" :style="selectedCountry() === c.code ? theme().link : theme().text" :text="formatCount(c.count)" />
                     </View>
-                    <View class="overflow-hidden h-[3px] rounded-full" style="background-color: separator">
+                    <View class="overflow-hidden h-[3px] rounded-full" :style="theme().track">
                       <View class="h-[3px] rounded-full" :style="'background-color: #4f46e5; width: ' + c.pct + '%'" />
                     </View>
                   </Pressable>
@@ -4233,44 +4233,44 @@ onMount(() => {
                     :for="c in topCountriesRight()"
                     :key="'cr-' + c.code"
                     class="flex-col gap-[4px] px-[10px] py-[8px] border rounded-[9px]"
-                    :style="selectedCountry() === c.code ? 'background-color: #4f46e51a; border-color: #4f46e5' : 'background-color: windowBackground; border-color: separator'"
+                    :style="selectedCountry() === c.code ? theme().selected : theme().card"
                     tooltip="Click to inspect on map, or right-click for actions"
                     @click="selectedCountry.set(selectedCountry() === c.code ? '' : c.code)"
                     @contextmenu="openCountryContextMenu(c.code, c.displayName, c.count, c.sharePct)"
                   >
                     <View class="flex-row gap-[8px] items-center justify-between">
-                      <Text class="w-[18px] font-semibold text-[10px]" style="color: secondaryLabel" :text="'#' + c.rank" />
-                      <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="(c.flag + ' ' + c.displayName).trim()" />
-                      <Text class="text-[10px]" style="color: secondaryLabel" :text="formatCountWithUnit(c.visitors, 'visitor') + ' · ' + c.sharePct + '%'" />
-                      <Text class="w-[42px] font-semibold text-[12px] text-right" :style="selectedCountry() === c.code ? 'color: #4f46e5' : 'color: label'" :text="formatCount(c.count)" />
+                      <Text class="w-[18px] font-semibold text-[10px]" :style="theme().secondary" :text="'#' + c.rank" />
+                      <Text class="flex-1 font-medium text-[12px]" :style="theme().text" :numberOfLines="1" :text="(c.flag + ' ' + c.displayName).trim()" />
+                      <Text class="text-[10px]" :style="theme().secondary" :text="formatCountWithUnit(c.visitors, 'visitor') + ' · ' + c.sharePct + '%'" />
+                      <Text class="w-[42px] font-semibold text-[12px] text-right" :style="selectedCountry() === c.code ? theme().link : theme().text" :text="formatCount(c.count)" />
                     </View>
-                    <View class="overflow-hidden h-[3px] rounded-full" style="background-color: separator">
+                    <View class="overflow-hidden h-[3px] rounded-full" :style="theme().track">
                       <View class="h-[3px] rounded-full" :style="'background-color: #4f46e5; width: ' + c.pct + '%'" />
                     </View>
                   </Pressable>
                 </View>
               </View>
-              <Text :if="geoTab() === 'countries' && filteredCountries().length === 0" class="py-[8px] text-[12px]" style="color: secondaryLabel" :text="'No countries match your filter.'" />
+              <Text :if="geoTab() === 'countries' && filteredCountries().length === 0" class="py-[8px] text-[12px]" :style="theme().secondary" :text="'No countries match your filter.'" />
 
               <View :if="geoTab() === 'regions'" class="flex-col gap-[6px]">
                 <Pressable
                   :for="reg in rankedRegions()"
                   :key="'sub-' + reg.code"
                   class="flex-col gap-[4px] px-[10px] py-[8px] border rounded-[9px]"
-                  style="background-color: windowBackground; border-color: separator"
+                  :style="theme().card"
                   tooltip="Right-click to copy or open filtered in web dashboard"
                   @contextmenu="openGeoTextContextMenu('region', reg.name, 'region')"
                 >
                   <View class="flex-row gap-[8px] items-center justify-between">
-                    <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="(reg.flag + ' ' + reg.name).trim()" />
-                    <Text class="text-[10px]" style="color: secondaryLabel" :text="formatCountWithUnit(reg.visitors, 'visitor') + ' · ' + reg.sharePct + '%'" />
-                    <Text class="w-[46px] font-semibold text-[12px] text-right" style="color: label" :text="formatCount(reg.count)" />
+                    <Text class="flex-1 font-medium text-[12px]" :style="theme().text" :numberOfLines="1" :text="(reg.flag + ' ' + reg.name).trim()" />
+                    <Text class="text-[10px]" :style="theme().secondary" :text="formatCountWithUnit(reg.visitors, 'visitor') + ' · ' + reg.sharePct + '%'" />
+                    <Text class="w-[46px] font-semibold text-[12px] text-right" :style="theme().text" :text="formatCount(reg.count)" />
                   </View>
-                  <View class="overflow-hidden h-[3px] rounded-full" style="background-color: separator">
+                  <View class="overflow-hidden h-[3px] rounded-full" :style="theme().track">
                     <View class="h-[3px] rounded-full" :style="'background-color: #0ea5e9; width: ' + reg.pct + '%'" />
                   </View>
                 </Pressable>
-                <Text :if="rankedRegions().length === 0" class="py-[8px] text-[12px]" style="color: secondaryLabel" :text="'States and regions appear once region geo opt-in is enabled and visits pass the 5-visitor privacy floor.'" />
+                <Text :if="rankedRegions().length === 0" class="py-[8px] text-[12px]" :style="theme().secondary" :text="'States and regions appear once region geo opt-in is enabled and visits pass the 5-visitor privacy floor.'" />
               </View>
 
               <View :if="geoTab() === 'cities'" class="flex-col gap-[6px]">
@@ -4278,30 +4278,30 @@ onMount(() => {
                   :for="city in rankedCities()"
                   :key="'city-' + city.code"
                   class="flex-col gap-[4px] px-[10px] py-[8px] border rounded-[9px]"
-                  style="background-color: windowBackground; border-color: separator"
+                  :style="theme().card"
                   tooltip="Right-click to copy or open filtered in web dashboard"
                   @contextmenu="openGeoTextContextMenu('city', city.name, 'city')"
                 >
                   <View class="flex-row gap-[8px] items-center justify-between">
-                    <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="(city.flag + ' ' + city.name).trim()" />
-                    <Text class="text-[10px]" style="color: secondaryLabel" :text="formatCountWithUnit(city.visitors, 'visitor') + ' · ' + city.sharePct + '%'" />
-                    <Text class="w-[46px] font-semibold text-[12px] text-right" style="color: label" :text="formatCount(city.count)" />
+                    <Text class="flex-1 font-medium text-[12px]" :style="theme().text" :numberOfLines="1" :text="(city.flag + ' ' + city.name).trim()" />
+                    <Text class="text-[10px]" :style="theme().secondary" :text="formatCountWithUnit(city.visitors, 'visitor') + ' · ' + city.sharePct + '%'" />
+                    <Text class="w-[46px] font-semibold text-[12px] text-right" :style="theme().text" :text="formatCount(city.count)" />
                   </View>
-                  <View class="overflow-hidden h-[3px] rounded-full" style="background-color: separator">
+                  <View class="overflow-hidden h-[3px] rounded-full" :style="theme().track">
                     <View class="h-[3px] rounded-full" :style="'background-color: #10b981; width: ' + city.pct + '%'" />
                   </View>
                 </Pressable>
-                <Text :if="rankedCities().length === 0" class="py-[8px] text-[12px]" style="color: secondaryLabel" :text="'Cities appear once city geo opt-in is enabled and visits pass the 5-visitor privacy floor.'" />
+                <Text :if="rankedCities().length === 0" class="py-[8px] text-[12px]" :style="theme().secondary" :text="'Cities appear once city geo opt-in is enabled and visits pass the 5-visitor privacy floor.'" />
               </View>
             </View>
           </View>
 
           <!-- Acquisition: Referrers, UTM Sources & UTM Campaigns -->
-          <View class="flex-col gap-[12px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+          <View class="flex-col gap-[12px] p-[16px] border rounded-[12px]" :style="theme().card">
             <View class="flex-row items-center justify-between">
               <View class="flex-row gap-[8px] items-center">
-                <Text class="font-semibold text-[13px]" style="color: label" :text="'Acquisition & Sources'" />
-                <Text class="text-[11px]" style="color: secondaryLabel" :text="formatCountWithUnit(rankedReferrers().length, 'referrer') + ' · ' + formatCountWithUnit(rankedUtmCampaigns().length, 'campaign')" />
+                <Text class="font-semibold text-[13px]" :style="theme().text" :text="'Acquisition & Sources'" />
+                <Text class="text-[11px]" :style="theme().secondary" :text="formatCountWithUnit(rankedReferrers().length, 'referrer') + ' · ' + formatCountWithUnit(rankedUtmCampaigns().length, 'campaign')" />
               </View>
               <NativeSegmentedControl
                 :items="ACQUISITION_ITEMS"
@@ -4323,68 +4323,68 @@ onMount(() => {
                     <Text class="font-bold text-[10px] text-center" style="color: #ffffff" :text="ref.initial" />
                     <Image :if="ref.faviconUrl" :src="ref.faviconUrl" class="h-[18px] w-[18px] rounded-[5px]" style="position: absolute; top: 0; left: 0" />
                   </View>
-                  <View :if="!ref.domain" class="items-center justify-center shrink-0 h-[18px] w-[18px] rounded-[5px]" style="background-color: separator">
-                    <Icon symbol="safari" class="h-[10px] w-[10px]" style="color: secondaryLabel" />
+                  <View :if="!ref.domain" class="items-center justify-center shrink-0 h-[18px] w-[18px] rounded-[5px]" :style="theme().track">
+                    <Icon symbol="safari" class="h-[10px] w-[10px]" :style="theme().secondary" />
                   </View>
-                  <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="ref.source" />
-                  <Text class="text-[11px]" style="color: secondaryLabel" :text="ref.sharePct + '%'" />
-                  <Text class="w-[82px] font-semibold text-[12px] text-right" style="color: label" :text="formatCountWithUnit(ref.metric, 'visitor')" />
+                  <Text class="flex-1 font-medium text-[12px]" :style="theme().text" :numberOfLines="1" :text="ref.source" />
+                  <Text class="text-[11px]" :style="theme().secondary" :text="ref.sharePct + '%'" />
+                  <Text class="w-[82px] font-semibold text-[12px] text-right" :style="theme().text" :text="formatCountWithUnit(ref.metric, 'visitor')" />
                 </View>
-                <View class="overflow-hidden h-[4px] rounded-full" style="background-color: separator">
+                <View class="overflow-hidden h-[4px] rounded-full" :style="theme().track">
                   <View class="h-[4px] rounded-full" :style="'background-color: #0d9488; width: ' + ref.pct + '%'" />
                 </View>
               </Pressable>
-              <Text :if="rankedReferrers().length === 0" class="py-[6px] text-[12px]" style="color: secondaryLabel" :text="'No referrers recorded in this range yet.'" />
+              <Text :if="rankedReferrers().length === 0" class="py-[6px] text-[12px]" :style="theme().secondary" :text="'No referrers recorded in this range yet.'" />
             </View>
 
             <View :if="acquisitionTab() === 'utm-sources'" class="flex-col gap-[7px]">
               <Pressable :for="u in rankedUtmSources().slice(0, 8)" :key="u.source" class="flex-col gap-[3px] py-[2px]" @contextmenu="openSourceContextMenu(u.source)">
                 <View class="flex-row gap-[8px] items-center justify-between">
-                  <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="u.source" />
-                  <Text class="text-[11px]" style="color: secondaryLabel" :text="u.sharePct + '%'" />
-                  <Text class="w-[82px] font-semibold text-[12px] text-right" style="color: label" :text="formatCountWithUnit(u.count, 'view')" />
+                  <Text class="flex-1 font-medium text-[12px]" :style="theme().text" :numberOfLines="1" :text="u.source" />
+                  <Text class="text-[11px]" :style="theme().secondary" :text="u.sharePct + '%'" />
+                  <Text class="w-[82px] font-semibold text-[12px] text-right" :style="theme().text" :text="formatCountWithUnit(u.count, 'view')" />
                 </View>
-                <View class="overflow-hidden h-[4px] rounded-full" style="background-color: separator">
+                <View class="overflow-hidden h-[4px] rounded-full" :style="theme().track">
                   <View class="h-[4px] rounded-full" :style="'background-color: #4f46e5; width: ' + u.pct + '%'" />
                 </View>
               </Pressable>
-              <Text :if="rankedUtmSources().length === 0" class="py-[6px] text-[12px]" style="color: secondaryLabel" :text="'No UTM sources recorded in this range yet.'" />
+              <Text :if="rankedUtmSources().length === 0" class="py-[6px] text-[12px]" :style="theme().secondary" :text="'No UTM sources recorded in this range yet.'" />
             </View>
 
             <View :if="acquisitionTab() === 'utm-mediums'" class="flex-col gap-[7px]">
               <Pressable :for="u in rankedUtmMediums().slice(0, 8)" :key="u.medium" class="flex-col gap-[3px] py-[2px]" @contextmenu="openSourceContextMenu(u.medium)">
                 <View class="flex-row gap-[8px] items-center justify-between">
-                  <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="u.medium" />
-                  <Text class="text-[11px]" style="color: secondaryLabel" :text="u.sharePct + '%'" />
-                  <Text class="w-[82px] font-semibold text-[12px] text-right" style="color: label" :text="formatCountWithUnit(u.count, 'view')" />
+                  <Text class="flex-1 font-medium text-[12px]" :style="theme().text" :numberOfLines="1" :text="u.medium" />
+                  <Text class="text-[11px]" :style="theme().secondary" :text="u.sharePct + '%'" />
+                  <Text class="w-[82px] font-semibold text-[12px] text-right" :style="theme().text" :text="formatCountWithUnit(u.count, 'view')" />
                 </View>
-                <View class="overflow-hidden h-[4px] rounded-full" style="background-color: separator">
+                <View class="overflow-hidden h-[4px] rounded-full" :style="theme().track">
                   <View class="h-[4px] rounded-full" :style="'background-color: #0ea5e9; width: ' + u.pct + '%'" />
                 </View>
               </Pressable>
-              <Text :if="rankedUtmMediums().length === 0" class="py-[6px] text-[12px]" style="color: secondaryLabel" :text="'No UTM mediums recorded in this range yet.'" />
+              <Text :if="rankedUtmMediums().length === 0" class="py-[6px] text-[12px]" :style="theme().secondary" :text="'No UTM mediums recorded in this range yet.'" />
             </View>
 
             <View :if="acquisitionTab() === 'utm-campaigns'" class="flex-col gap-[7px]">
               <Pressable :for="u in rankedUtmCampaigns().slice(0, 8)" :key="u.campaign" class="flex-col gap-[3px] py-[2px]" @contextmenu="openSourceContextMenu(u.campaign)">
                 <View class="flex-row gap-[8px] items-center justify-between">
-                  <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="u.campaign" />
-                  <Text class="text-[11px]" style="color: secondaryLabel" :text="u.sharePct + '%'" />
-                  <Text class="w-[82px] font-semibold text-[12px] text-right" style="color: label" :text="formatCountWithUnit(u.count, 'view')" />
+                  <Text class="flex-1 font-medium text-[12px]" :style="theme().text" :numberOfLines="1" :text="u.campaign" />
+                  <Text class="text-[11px]" :style="theme().secondary" :text="u.sharePct + '%'" />
+                  <Text class="w-[82px] font-semibold text-[12px] text-right" :style="theme().text" :text="formatCountWithUnit(u.count, 'view')" />
                 </View>
-                <View class="overflow-hidden h-[4px] rounded-full" style="background-color: separator">
+                <View class="overflow-hidden h-[4px] rounded-full" :style="theme().track">
                   <View class="h-[4px] rounded-full" :style="'background-color: ' + theme().accentSolid + '; width: ' + u.pct + '%'" />
                 </View>
               </Pressable>
-              <Text :if="rankedUtmCampaigns().length === 0" class="py-[6px] text-[12px]" style="color: secondaryLabel" :text="'No UTM campaigns recorded in this range yet.'" />
+              <Text :if="rankedUtmCampaigns().length === 0" class="py-[6px] text-[12px]" :style="theme().secondary" :text="'No UTM campaigns recorded in this range yet.'" />
             </View>
           </View>
 
           <!-- Devices / Browsers / Operating Systems -->
           <View class="flex-row gap-[14px]">
-            <View class="flex-1 flex-col gap-[10px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
-              <Text class="font-semibold text-[12px]" style="color: label" :text="'Devices'" />
-              <View :if="rankedDevices().length > 0" class="overflow-hidden flex-row gap-[2px] h-[7px] w-full rounded-full" style="background-color: separator">
+            <View class="flex-1 flex-col gap-[10px] p-[16px] border rounded-[12px]" :style="theme().card">
+              <Text class="font-semibold text-[12px]" :style="theme().text" :text="'Devices'" />
+              <View :if="rankedDevices().length > 0" class="overflow-hidden flex-row gap-[2px] h-[7px] w-full rounded-full" :style="theme().track">
                 <View
                   :for="d in rankedDevices()"
                   :key="'dbar-' + d.device"
@@ -4396,61 +4396,61 @@ onMount(() => {
                 <View class="flex-row gap-[6px] items-center justify-between">
                   <View class="flex-row gap-[6px] items-center">
                     <Icon :symbol="d.symbol" class="h-[12px] w-[12px]" :style="'color: ' + d.color" />
-                    <Text class="font-medium text-[12px]" style="color: label" :text="d.device" />
+                    <Text class="font-medium text-[12px]" :style="theme().text" :text="d.device" />
                   </View>
-                  <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="d.pct + '% (' + formatCount(d.count) + ')'" />
+                  <Text class="font-semibold text-[11px]" :style="theme().secondary" :text="d.pct + '% (' + formatCount(d.count) + ')'" />
                 </View>
-                <View class="overflow-hidden h-[4px] rounded-full" style="background-color: separator">
+                <View class="overflow-hidden h-[4px] rounded-full" :style="theme().track">
                   <View class="h-[4px] rounded-full" :style="'background-color: ' + d.color + '; width: ' + d.pct + '%'" />
                 </View>
               </View>
-              <Text :if="rankedDevices().length === 0" class="text-[12px]" style="color: secondaryLabel" :text="'No device data yet.'" />
+              <Text :if="rankedDevices().length === 0" class="text-[12px]" :style="theme().secondary" :text="'No device data yet.'" />
             </View>
 
-            <View class="flex-1 flex-col gap-[8px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
-              <Text class="font-semibold text-[12px]" style="color: label" :text="'Browsers'" />
+            <View class="flex-1 flex-col gap-[8px] p-[16px] border rounded-[12px]" :style="theme().card">
+              <Text class="font-semibold text-[12px]" :style="theme().text" :text="'Browsers'" />
               <View :for="b in rankedBrowsers().slice(0, 6)" :key="b.browser" class="flex-col gap-[3px]">
                 <View class="flex-row gap-[6px] items-center justify-between">
                   <Icon :symbol="b.symbol" class="h-[11px] w-[11px]" :style="theme().link" />
-                  <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="b.browser" />
-                  <Text class="text-[10px]" style="color: secondaryLabel" :text="b.sharePct + '%'" />
-                  <Text class="w-[36px] font-semibold text-[11px] text-right" style="color: label" :text="formatCount(b.count)" />
+                  <Text class="flex-1 font-medium text-[12px]" :style="theme().text" :numberOfLines="1" :text="b.browser" />
+                  <Text class="text-[10px]" :style="theme().secondary" :text="b.sharePct + '%'" />
+                  <Text class="w-[36px] font-semibold text-[11px] text-right" :style="theme().text" :text="formatCount(b.count)" />
                 </View>
-                <View class="overflow-hidden h-[3px] rounded-full" style="background-color: separator">
+                <View class="overflow-hidden h-[3px] rounded-full" :style="theme().track">
                   <View class="h-[3px] rounded-full" :style="'background-color: ' + theme().accentSolid + '; width: ' + b.pct + '%'" />
                 </View>
               </View>
-              <Text :if="rankedBrowsers().length === 0" class="text-[12px]" style="color: secondaryLabel" :text="'No browser data yet.'" />
+              <Text :if="rankedBrowsers().length === 0" class="text-[12px]" :style="theme().secondary" :text="'No browser data yet.'" />
             </View>
 
-            <View class="flex-1 flex-col gap-[8px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
-              <Text class="font-semibold text-[12px]" style="color: label" :text="'Operating Systems'" />
+            <View class="flex-1 flex-col gap-[8px] p-[16px] border rounded-[12px]" :style="theme().card">
+              <Text class="font-semibold text-[12px]" :style="theme().text" :text="'Operating Systems'" />
               <View :for="o in rankedOs().slice(0, 6)" :key="o.os" class="flex-col gap-[3px]">
                 <View class="flex-row gap-[6px] items-center justify-between">
                   <Icon :symbol="o.symbol" class="h-[11px] w-[11px]" style="color: #0d9488" />
-                  <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="o.os" />
-                  <Text class="text-[10px]" style="color: secondaryLabel" :text="o.sharePct + '%'" />
-                  <Text class="w-[36px] font-semibold text-[11px] text-right" style="color: label" :text="formatCount(o.count)" />
+                  <Text class="flex-1 font-medium text-[12px]" :style="theme().text" :numberOfLines="1" :text="o.os" />
+                  <Text class="text-[10px]" :style="theme().secondary" :text="o.sharePct + '%'" />
+                  <Text class="w-[36px] font-semibold text-[11px] text-right" :style="theme().text" :text="formatCount(o.count)" />
                 </View>
-                <View class="overflow-hidden h-[3px] rounded-full" style="background-color: separator">
+                <View class="overflow-hidden h-[3px] rounded-full" :style="theme().track">
                   <View class="h-[3px] rounded-full" :style="'background-color: #0d9488; width: ' + o.pct + '%'" />
                 </View>
               </View>
-              <Text :if="rankedOs().length === 0" class="text-[12px]" style="color: secondaryLabel" :text="'No OS data yet.'" />
+              <Text :if="rankedOs().length === 0" class="text-[12px]" :style="theme().secondary" :text="'No OS data yet.'" />
             </View>
           </View>
         </View>
 
         <!-- SECTION 5: WEB VITALS & QUOTAS (Health Banner + 3-Zone Threshold Gauges + Semantic Quotas) -->
         <View :if="profile() && activeSection() === 'vitals'" class="flex-col gap-[16px]">
-          <View class="flex-row items-center justify-between p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+          <View class="flex-row items-center justify-between p-[16px] border rounded-[12px]" :style="theme().card">
             <View class="flex-row gap-[12px] items-center">
               <View class="items-center justify-center h-[42px] w-[42px] rounded-full" :style="'background-color: ' + vitalsHealthSummary().bg">
                 <Icon symbol="gauge.with.dots.needle.67percent" class="h-[20px] w-[20px]" :style="'color: ' + vitalsHealthSummary().tone" />
               </View>
               <View class="flex-col gap-[2px]">
-                <Text class="font-bold text-[15px]" style="color: label" :text="vitalsHealthSummary().headline" />
-                <Text class="text-[12px]" style="color: secondaryLabel" :text="'Real-user 75th percentile (p75) performance measured across ' + profileName() + ' in the last ' + range() + '.'" />
+                <Text class="font-bold text-[15px]" :style="theme().text" :text="vitalsHealthSummary().headline" />
+                <Text class="text-[12px]" :style="theme().secondary" :text="'Real-user 75th percentile (p75) performance measured across ' + profileName() + ' in the last ' + range() + '.'" />
               </View>
             </View>
             <View class="flex-row gap-[6px] items-center px-[10px] py-[4px] rounded-full" :style="'background-color: ' + vitalsHealthSummary().bg">
@@ -4459,9 +4459,9 @@ onMount(() => {
             </View>
           </View>
 
-          <View class="flex-col gap-[12px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+          <View class="flex-col gap-[12px] p-[16px] border rounded-[12px]" :style="theme().card">
             <View class="flex-row items-center justify-between">
-              <Text class="font-semibold text-[13px]" style="color: label" :text="'Core Web Vitals Breakdown'" />
+              <Text class="font-semibold text-[13px]" :style="theme().text" :text="'Core Web Vitals Breakdown'" />
               <View class="flex-row gap-[10px] items-center">
                 <NativeSegmentedControl
                   :if="hasDeviceVitals()"
@@ -4475,32 +4475,32 @@ onMount(() => {
                 <View class="flex-row gap-[10px] items-center">
                   <View class="flex-row gap-[4px] items-center">
                     <View class="h-[7px] w-[7px] rounded-full" style="background-color: #10b981" />
-                    <Text class="text-[10px]" style="color: secondaryLabel" :text="'Good'" />
+                    <Text class="text-[10px]" :style="theme().secondary" :text="'Good'" />
                   </View>
                   <View class="flex-row gap-[4px] items-center">
                     <View class="h-[7px] w-[7px] rounded-full" style="background-color: #f59e0b" />
-                    <Text class="text-[10px]" style="color: secondaryLabel" :text="'Needs Work'" />
+                    <Text class="text-[10px]" :style="theme().secondary" :text="'Needs Work'" />
                   </View>
                   <View class="flex-row gap-[4px] items-center">
                     <View class="h-[7px] w-[7px] rounded-full" style="background-color: #ef4444" />
-                    <Text class="text-[10px]" style="color: secondaryLabel" :text="'Poor'" />
+                    <Text class="text-[10px]" :style="theme().secondary" :text="'Poor'" />
                   </View>
                 </View>
               </View>
             </View>
 
             <View class="flex-col gap-[10px]">
-              <View :for="v in enrichedVitals()" :key="v.metric" class="flex-col gap-[8px] p-[14px] border rounded-[10px]" style="background-color: windowBackground; border-color: separator">
+              <View :for="v in enrichedVitals()" :key="v.metric" class="flex-col gap-[8px] p-[14px] border rounded-[10px]" :style="theme().card">
                 <View class="flex-row items-center justify-between">
                   <View class="flex-col gap-[2px]">
                     <View class="flex-row gap-[8px] items-center">
-                      <Text class="font-bold text-[13px]" style="color: label" :text="v.metric" />
-                      <Text class="font-medium text-[12px]" style="color: secondaryLabel" :text="v.meta.fullName" />
+                      <Text class="font-bold text-[13px]" :style="theme().text" :text="v.metric" />
+                      <Text class="font-medium text-[12px]" :style="theme().secondary" :text="v.meta.fullName" />
                     </View>
-                    <Text class="text-[11px]" style="color: secondaryLabel" :text="v.meta.description" />
+                    <Text class="text-[11px]" :style="theme().secondary" :text="v.meta.description" />
                   </View>
                   <View class="flex-row gap-[10px] items-center">
-                    <Text class="font-bold text-[22px]" style="color: label" :text="formatVitalValue(v.metric, v.value)" />
+                    <Text class="font-bold text-[22px]" :style="theme().text" :text="formatVitalValue(v.metric, v.value)" />
                     <View class="flex-row gap-[5px] items-center px-[8px] py-[3px] rounded-full" :style="'background-color: ' + vitalBgColor(v.rating)">
                       <View class="h-[6px] w-[6px] rounded-full" :style="'background-color: ' + vitalColor(v.rating)" />
                       <Text class="font-semibold text-[10px]" :style="'color: ' + vitalColor(v.rating)" :text="vitalLabel(v.rating)" />
@@ -4517,39 +4517,39 @@ onMount(() => {
                   </View>
                   <View :if="v.meta.markerPct !== null" class="flex-row items-center">
                     <View :style="'width: ' + v.meta.markerPct + '%'" />
-                    <View class="h-[8px] w-[8px] border-[2px] rounded-full" :style="'background-color: ' + vitalColor(v.rating) + '; border-color: windowBackground'" />
+                    <View class="h-[8px] w-[8px] border-[2px] rounded-full" :style="'background-color: ' + vitalColor(v.rating) + '; border-color: ' + theme().terminalBackground" />
                   </View>
                   <View class="flex-row items-center justify-between">
-                    <Text class="text-[10px]" style="color: secondaryLabel" :text="'Good ' + v.meta.goodLabel + ' · Poor ' + v.meta.poorLabel" />
-                    <Text class="text-[10px]" style="color: secondaryLabel" :text="formatCountWithUnit(v.samples, 'field sample')" />
+                    <Text class="text-[10px]" :style="theme().secondary" :text="'Good ' + v.meta.goodLabel + ' · Poor ' + v.meta.poorLabel" />
+                    <Text class="text-[10px]" :style="theme().secondary" :text="formatCountWithUnit(v.samples, 'field sample')" />
                   </View>
                   <View :if="v.tip" class="flex-row gap-[6px] items-center mt-[2px] px-[8px] py-[5px] rounded-[7px]" :style="'background-color: ' + vitalBgColor(v.rating)">
                     <Icon symbol="lightbulb.fill" class="h-[11px] w-[11px]" :style="'color: ' + vitalColor(v.rating)" />
-                    <Text class="flex-1 text-[11px]" style="color: label" :text="v.tip" />
+                    <Text class="flex-1 text-[11px]" :style="theme().text" :text="v.tip" />
                   </View>
                 </View>
               </View>
             </View>
-            <Text :if="enrichedVitals().length === 0" class="text-[12px]" style="color: secondaryLabel" :text="'No Core Web Vitals recorded in this range yet. They stream automatically as visitors load pages.'" />
+            <Text :if="enrichedVitals().length === 0" class="text-[12px]" :style="theme().secondary" :text="'No Core Web Vitals recorded in this range yet. They stream automatically as visitors load pages.'" />
           </View>
 
-          <View class="flex-col gap-[10px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
-            <Text class="font-semibold text-[13px]" style="color: label" :text="'Plan Usage & Quotas'" />
+          <View class="flex-col gap-[10px] p-[16px] border rounded-[12px]" :style="theme().card">
+            <Text class="font-semibold text-[13px]" :style="theme().text" :text="'Plan Usage & Quotas'" />
             <View :for="m in enrichedUsage()" :key="m.label" class="flex-col gap-[5px] py-[4px]">
               <View class="flex-row items-center justify-between">
                 <View class="flex-row gap-[8px] items-center">
-                  <Text class="font-medium text-[12px]" style="color: label" :text="m.displayLabel" />
+                  <Text class="font-medium text-[12px]" :style="theme().text" :text="m.displayLabel" />
                   <View :if="m.limit" class="px-[6px] py-[1px] rounded-full" :style="'background-color: ' + m.color + '1c'">
                     <Text class="font-semibold text-[10px]" :style="'color: ' + m.color" :text="m.pct + '% used'" />
                   </View>
                 </View>
-                <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="m.limit ? (formatCount(m.used) + ' / ' + formatCount(m.limit) + ' (' + formatCount(m.remaining || 0) + ' left)') : formatCount(m.used)" />
+                <Text class="font-semibold text-[12px]" :style="theme().secondary" :text="m.limit ? (formatCount(m.used) + ' / ' + formatCount(m.limit) + ' (' + formatCount(m.remaining || 0) + ' left)') : formatCount(m.used)" />
               </View>
-              <View class="overflow-hidden h-[6px] rounded-full" style="background-color: separator">
+              <View class="overflow-hidden h-[6px] rounded-full" :style="theme().track">
                 <View class="h-[6px] rounded-full" :style="'background-color: ' + m.color + '; width: ' + Math.max(4, m.pct) + '%'" />
               </View>
             </View>
-            <Text :if="enrichedUsage().length === 0" class="text-[12px]" style="color: secondaryLabel" :text="'No usage meters reported for this plan.'" />
+            <Text :if="enrichedUsage().length === 0" class="text-[12px]" :style="theme().secondary" :text="'No usage meters reported for this plan.'" />
           </View>
         </View>
       </View>
@@ -4558,16 +4558,16 @@ onMount(() => {
 
   <!-- Native macOS Sheet Modal for Mobile App QR Pairing (Core Image CIQRCodeGenerator) -->
   <Modal :visible="qrModalOpen()" title="Pair AnalyticsHQ Mobile">
-    <View class="flex-col gap-[14px] items-center p-[24px]" style="background-color: windowBackground">
+    <View class="flex-col gap-[14px] items-center p-[24px]" :style="{ backgroundColor: theme().terminalBackground }">
       <View class="flex-row gap-[8px] items-center">
         <View class="h-[8px] w-[8px] rounded-full" :style="'background-color: ' + activeSiteColor()" />
-        <Text class="font-bold text-[15px]" style="color: label" :text="'Pair ' + profileName()" />
+        <Text class="font-bold text-[15px]" :style="theme().text" :text="'Pair ' + profileName()" />
       </View>
-      <Text class="text-[12px] text-center" style="color: secondaryLabel" :text="'Open AnalyticsHQ on iPhone or Android, go to Settings, and tap Scan QR Code to connect this site instantly.'" />
-      <View :if="qrCodeDataUrl()" class="p-[14px] bg-white border rounded-[14px]" style="border-color: separator">
+      <Text class="text-[12px] text-center" :style="theme().secondary" :text="'Open AnalyticsHQ on iPhone or Android, go to Settings, and tap Scan QR Code to connect this site instantly.'" />
+      <View :if="qrCodeDataUrl()" class="p-[14px] bg-white border rounded-[14px]" :style="theme().line">
         <Image :src="qrCodeDataUrl()" class="h-[196px] w-[196px]" />
       </View>
-      <Text :if="!qrCodeDataUrl()" class="py-[24px] text-[12px]" style="color: secondaryLabel" :text="'Generating QR code...'" />
+      <Text :if="!qrCodeDataUrl()" class="py-[24px] text-[12px]" :style="theme().secondary" :text="'Generating QR code...'" />
       <View class="flex-row gap-[8px] items-center justify-end pt-[4px] w-full">
         <Button symbol="doc.on.clipboard" title="Copy Pairing Link" @click="copyPairingLinkAction()" />
         <Button variant="primary" title="Done" @click="qrModalOpen.set(false)" />

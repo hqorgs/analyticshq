@@ -556,7 +556,7 @@ onMount(() => {
         keywords="active current site"
       >
         <View class="flex-row gap-[8px] items-center">
-          <Text class="font-medium text-[12px]" style="color: secondaryLabel" :text="activeSourceText()" />
+          <Text class="font-medium text-[12px]" :style="theme().secondary" :text="activeSourceText()" />
           <Button variant="primary" :title="scanning() ? 'Scanning...' : 'Rescan'" controlSize="small" @click="refreshDiscovery(true)" />
         </View>
       </SettingsRow>
@@ -607,10 +607,10 @@ onMount(() => {
 
     <SettingsGroup :if="showMobileQr() && mobileQrDataUrl()" header="Scan with AnalyticsHQ Mobile" footer="Point your iPhone or Android camera inside AnalyticsHQ -> Settings -> Scan QR Code.">
       <View class="flex-col gap-[8px] items-center py-[14px]">
-        <View class="p-[10px] bg-white border rounded-[12px]" style="border-color: separator">
+        <View class="p-[10px] bg-white border rounded-[12px]" :style="theme().line">
           <Image :src="mobileQrDataUrl()" class="h-[164px] w-[164px]" />
         </View>
-        <Text class="font-medium text-[11px]" style="color: secondaryLabel" :text="activeWorkspaceLabel()" />
+        <Text class="font-medium text-[11px]" :style="theme().secondary" :text="activeWorkspaceLabel()" />
       </View>
     </SettingsGroup>
 
@@ -645,8 +645,8 @@ onMount(() => {
         <View class="flex-row gap-[8px] items-center">
           <View class="h-[8px] w-[8px] rounded-full" :style="'background-color: ' + siteIdentityColor(item.id || item.name)" />
           <Button :if="!isProfileActive(item)" title="Use" controlSize="small" @click="chooseWorkspace(item.id)" />
-          <View :if="isProfileActive(item)" class="items-center justify-center px-[9px] h-[24px] rounded-full" style="background-color: #2563eb20">
-            <Text class="font-semibold text-[11px]" style="color: #2563eb" :text="'Active'" />
+          <View :if="isProfileActive(item)" class="items-center justify-center px-[9px] h-[24px] rounded-full" :style="theme().tint">
+            <Text class="font-semibold text-[11px]" :style="theme().link" :text="'Active'" />
           </View>
           <Button
             :if="isManualProfile(item)"
@@ -678,7 +678,7 @@ onMount(() => {
       <SettingsRow label="Host URL" setting="manual-host" keywords="url server host">
         <TextInput
           class="px-[8px] h-[28px] w-[240px] text-[12px] border rounded-[6px]"
-          style="border-color: separator"
+          :style="theme().line"
           placeholder="https://analyticshq.org"
           :value="formUrl()"
           @input="formUrl.set(readEventText($event))"
@@ -687,7 +687,7 @@ onMount(() => {
       <SettingsRow label="Site ID" setting="manual-site" keywords="site id">
         <TextInput
           class="px-[8px] h-[28px] w-[240px] text-[12px] border rounded-[6px]"
-          style="border-color: separator"
+          :style="theme().line"
           placeholder="69c8bfbf9ceec19f..."
           :value="formSiteId()"
           @input="formSiteId.set(readEventText($event))"
@@ -696,7 +696,7 @@ onMount(() => {
       <SettingsRow label="Read Key" setting="manual-key" keywords="read key token secret">
         <TextInput
           class="px-[8px] h-[28px] w-[240px] text-[12px] border rounded-[6px]"
-          style="border-color: separator"
+          :style="theme().line"
           placeholder="ahq_read_..."
           :secure="true"
           :value="formKey()"
@@ -706,7 +706,7 @@ onMount(() => {
       <SettingsRow label="Display Name" description="Optional label shown in the sidebar." setting="manual-name" keywords="name label">
         <TextInput
           class="px-[8px] h-[28px] w-[240px] text-[12px] border rounded-[6px]"
-          style="border-color: separator"
+          :style="theme().line"
           placeholder="My Site"
           :value="formName()"
           @input="formName.set(readEventText($event))"
@@ -755,7 +755,7 @@ onMount(() => {
         <View class="flex-row gap-[6px] items-center">
           <TextInput
             class="px-[8px] h-[26px] w-[156px] text-[12px] border rounded-[6px]"
-            style="border-color: separator"
+            :style="theme().line"
             placeholder="~/Code/Clients"
             :value="newRootInput()"
             @input="newRootInput.set(readEventText($event))"
@@ -870,46 +870,46 @@ onMount(() => {
 
     <SettingsGroup header="Keyboard Shortcuts">
       <SettingsRow label="All Sites portfolio" description="Compare live visitors, pageviews, deltas, and Web Vitals across every connected site." setting="shortcut-portfolio" keywords="keyboard shortcut portfolio all sites">
-        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘0'" />
+        <Text class="font-semibold text-[12px]" :style="theme().secondary" :text="'⌘0'" />
       </SettingsRow>
       <SettingsRow label="Switch sections" description="Jump between Overview, Realtime, Pages & Events, Audience & Geo, and Web Vitals." setting="shortcut-sections" keywords="keyboard shortcut cmd">
-        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘1 - ⌘5'" />
+        <Text class="font-semibold text-[12px]" :style="theme().secondary" :text="'⌘1 - ⌘5'" />
       </SettingsRow>
       <SettingsRow label="Quick site switcher" description="Open the searchable site switcher with arrow-key navigation." setting="shortcut-switcher" keywords="keyboard shortcut switch site">
-        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘K'" />
+        <Text class="font-semibold text-[12px]" :style="theme().secondary" :text="'⌘K'" />
       </SettingsRow>
       <SettingsRow label="Cycle previous / next site" description="Step directly through your connected sites without opening the switcher." setting="shortcut-cycle-site" keywords="keyboard shortcut previous next site">
-        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘[ / ⌘]'" />
+        <Text class="font-semibold text-[12px]" :style="theme().secondary" :text="'⌘[ / ⌘]'" />
       </SettingsRow>
       <SettingsRow label="Peek shortcut badges" description="Hold the Command key to reveal sidebar and toolbar keyboard shortcuts." setting="shortcut-peek" keywords="keyboard shortcut command hold peek">
-        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'Hold ⌘'" />
+        <Text class="font-semibold text-[12px]" :style="theme().secondary" :text="'Hold ⌘'" />
       </SettingsRow>
       <SettingsRow label="Find / filter current view" description="Focus the search box in Pages, Audience & Geo, or open the site switcher." setting="shortcut-find" keywords="keyboard shortcut find filter search">
-        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘F'" />
+        <Text class="font-semibold text-[12px]" :style="theme().secondary" :text="'⌘F'" />
       </SettingsRow>
       <SettingsRow label="Switch time range" description="Jump directly to 24h, 7d, 30d, or 90d telemetry windows." setting="shortcut-range" keywords="keyboard shortcut time range 24h 7d 30d 90d">
-        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⇧⌘1 - ⇧⌘4'" />
+        <Text class="font-semibold text-[12px]" :style="theme().secondary" :text="'⇧⌘1 - ⇧⌘4'" />
       </SettingsRow>
       <SettingsRow label="Copy Markdown report" description="Copy a formatted Markdown traffic report for Slack, Linear, or Notion." setting="shortcut-markdown" keywords="keyboard shortcut markdown report copy">
-        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⇧⌘M'" />
+        <Text class="font-semibold text-[12px]" :style="theme().secondary" :text="'⇧⌘M'" />
       </SettingsRow>
       <SettingsRow label="Refresh live telemetry" description="Fetch the latest pageviews, referrers, and live visitor metrics." setting="shortcut-refresh" keywords="keyboard shortcut reload refresh">
-        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘R'" />
+        <Text class="font-semibold text-[12px]" :style="theme().secondary" :text="'⌘R'" />
       </SettingsRow>
       <SettingsRow label="Copy tracking snippet" description="Copy the active site's first-party script tag to your clipboard." setting="shortcut-script" keywords="keyboard shortcut script copy embed">
-        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘⇧C'" />
+        <Text class="font-semibold text-[12px]" :style="theme().secondary" :text="'⌘⇧C'" />
       </SettingsRow>
       <SettingsRow label="Export CSV report" description="Export the active site metrics and timeseries as CSV." setting="shortcut-export" keywords="keyboard shortcut csv export">
-        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘E'" />
+        <Text class="font-semibold text-[12px]" :style="theme().secondary" :text="'⌘E'" />
       </SettingsRow>
       <SettingsRow label="Export JSON snapshot" description="Export the full structured analytics payload as JSON." setting="shortcut-export-json" keywords="keyboard shortcut json export">
-        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⇧⌘E'" />
+        <Text class="font-semibold text-[12px]" :style="theme().secondary" :text="'⇧⌘E'" />
       </SettingsRow>
       <SettingsRow label="Clear selection or map zoom" description="Dismiss popovers, unpin chart buckets, or reset country and region focus." setting="shortcut-escape" keywords="keyboard shortcut escape clear reset">
-        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'Esc'" />
+        <Text class="font-semibold text-[12px]" :style="theme().secondary" :text="'Esc'" />
       </SettingsRow>
       <SettingsRow label="Open web dashboard" description="Launch the active site in your default browser." setting="shortcut-web" keywords="keyboard shortcut browser web">
-        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘⇧O'" />
+        <Text class="font-semibold text-[12px]" :style="theme().secondary" :text="'⌘⇧O'" />
       </SettingsRow>
     </SettingsGroup>
 
