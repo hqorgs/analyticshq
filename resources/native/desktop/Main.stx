@@ -2416,7 +2416,7 @@ onMount(() => {
         <!-- Unconnected Hero Stage -->
         <View :if="!profile()" class="flex-col gap-[24px] pt-[24px]">
           <View class="flex-col gap-[18px] items-center">
-            <View class="items-center justify-center h-[108px] w-[108px] bg-gradient-to-br from-[#60a5fa] to-[#2563eb] border-[2px] rounded-full shadow-lg" :style="{ borderColor: theme().hairline }">
+            <View class="items-center justify-center h-[108px] w-[108px] bg-gradient-to-br from-[#60a5fa] to-[#2563eb] border-[2px] rounded-full" :style="{ borderColor: theme().hairline }">
               <Icon symbol="chart.xyaxis.line" class="h-[48px] w-[48px]" style="color: #ffffff" />
             </View>
             <View class="flex-col gap-[8px] items-center max-w-[560px]">
@@ -2424,7 +2424,7 @@ onMount(() => {
               <Text class="text-[14px] text-center" :style="theme().secondary" :text="'Privacy-first realtime traffic, offline vector maps, top pages, and Core Web Vitals right on your Mac.'" />
             </View>
             <View class="flex-row gap-[12px] items-center pt-[4px]">
-              <Pressable class="flex-row gap-[8px] items-center justify-center px-[20px] h-[40px] rounded-full shadow-md" :style="theme().primary" @click="beginConnect()">
+              <Pressable class="flex-row gap-[8px] items-center justify-center px-[20px] h-[40px] rounded-full" :style="theme().primary" @click="beginConnect()">
                 <Icon symbol="safari.fill" class="h-[15px] w-[15px]" :style="theme().onPrimary" />
                 <Text class="font-bold text-[13px] text-center" :style="theme().onPrimary" :text="'Sign In with Browser'" />
               </Pressable>
