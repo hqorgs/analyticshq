@@ -92,7 +92,7 @@ import {
   sourceLabel,
   updateMenuBarStatusItem,
 } from '../desktop-sync'
-import { desktopTheme, selectedSidebarIconMode, selectedTheme, sidebarIcon } from './appearance'
+import { desktopTheme, selectedSidebarIconMode, selectedTheme, sidebarIconPath, sidebarIconStroke, sidebarIconTile } from './appearance'
 import {
   countryFlagEmoji,
   NATIVE_COUNTRY_CENTROIDS,
@@ -2377,7 +2377,12 @@ onMount(() => {
           :style="activeSection() === 'portfolio' ? theme().selection : theme().plain"
           @click="openSection('portfolio')"
         >
-          <Image testID="sidebar-icon-portfolio" :source="sidebarIcon(\'portfolio\', scheme(), themeId(), iconMode(), activeSection() === \'portfolio\')" class="shrink-0 h-[17px] w-[20px] rounded-[5px]" :style="theme().sidebarIcon" :accessibilityHidden="true" />
+          <svg testID="sidebar-icon-portfolio" viewBox="0 0 40 34" class="shrink-0 h-[17px] w-[20px]">
+  <rect :if="scheme() === 'light'" x="1.25" y="1.25" width="37.5" height="31.5" rx="9.25" fill="none" stroke="#ffffff" stroke-opacity="0.6" stroke-width="0.9" />
+  <rect x="2" y="2" width="36" height="30" rx="8.5" :fill="sidebarIconTile(scheme())" :fill-opacity="scheme() === 'dark' ? 0.82 : 0.9" stroke="#000000" :stroke-opacity="scheme() === 'dark' ? 0.45 : 0.24" stroke-width="0.85" />
+  <rect x="2.7" y="2.7" width="34.6" height="28.6" rx="7.9" fill="none" stroke="#ffffff" :stroke-opacity="scheme() === 'dark' ? 0.22 : 0.38" stroke-width="0.85" />
+  <path :d="sidebarIconPath('portfolio')" fill="none" :stroke="sidebarIconStroke(scheme(), themeId(), iconMode())" :stroke-opacity="activeSection() === 'portfolio' ? 1 : 0.92" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+</svg>
           <DesktopSidebarLabel :style="activeSection() === 'portfolio' ? theme().text : theme().sidebarText" :text="'All Sites'" />
           <View class="items-center justify-center px-[6px] h-[18px] min-w-[18px] rounded-full" :style="theme().tint">
             <Text class="font-bold text-[10px] text-center" :style="theme().link" :text="String(profiles().length)" />
@@ -2392,7 +2397,12 @@ onMount(() => {
           :style="activeSection() === 'overview' ? theme().selection : theme().plain"
           @click="openSection('overview')"
         >
-          <Image testID="sidebar-icon-overview" :source="sidebarIcon(\'overview\', scheme(), themeId(), iconMode(), activeSection() === \'overview\')" class="shrink-0 h-[17px] w-[20px] rounded-[5px]" :style="theme().sidebarIcon" :accessibilityHidden="true" />
+          <svg testID="sidebar-icon-overview" viewBox="0 0 40 34" class="shrink-0 h-[17px] w-[20px]">
+  <rect :if="scheme() === 'light'" x="1.25" y="1.25" width="37.5" height="31.5" rx="9.25" fill="none" stroke="#ffffff" stroke-opacity="0.6" stroke-width="0.9" />
+  <rect x="2" y="2" width="36" height="30" rx="8.5" :fill="sidebarIconTile(scheme())" :fill-opacity="scheme() === 'dark' ? 0.82 : 0.9" stroke="#000000" :stroke-opacity="scheme() === 'dark' ? 0.45 : 0.24" stroke-width="0.85" />
+  <rect x="2.7" y="2.7" width="34.6" height="28.6" rx="7.9" fill="none" stroke="#ffffff" :stroke-opacity="scheme() === 'dark' ? 0.22 : 0.38" stroke-width="0.85" />
+  <path :d="sidebarIconPath('overview')" fill="none" :stroke="sidebarIconStroke(scheme(), themeId(), iconMode())" :stroke-opacity="activeSection() === 'overview' ? 1 : 0.92" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+</svg>
           <DesktopSidebarLabel :style="activeSection() === 'overview' ? theme().text : theme().sidebarText" :text="'Overview'" />
           <Text :if="cmdPressed()" class="font-semibold text-[10px]" :style="theme().secondary" :text="'⌘1'" />
         </DesktopSidebarItem>
@@ -2408,7 +2418,12 @@ onMount(() => {
             :style="activeSection() === 'realtime' ? theme().selection : theme().plain"
             @click="openSection('realtime')"
           >
-            <Image testID="sidebar-icon-realtime" :source="sidebarIcon(\'realtime\', scheme(), themeId(), iconMode(), activeSection() === \'realtime\')" class="shrink-0 h-[17px] w-[20px] rounded-[5px]" :style="theme().sidebarIcon" :accessibilityHidden="true" />
+            <svg testID="sidebar-icon-realtime" viewBox="0 0 40 34" class="shrink-0 h-[17px] w-[20px]">
+  <rect :if="scheme() === 'light'" x="1.25" y="1.25" width="37.5" height="31.5" rx="9.25" fill="none" stroke="#ffffff" stroke-opacity="0.6" stroke-width="0.9" />
+  <rect x="2" y="2" width="36" height="30" rx="8.5" :fill="sidebarIconTile(scheme())" :fill-opacity="scheme() === 'dark' ? 0.82 : 0.9" stroke="#000000" :stroke-opacity="scheme() === 'dark' ? 0.45 : 0.24" stroke-width="0.85" />
+  <rect x="2.7" y="2.7" width="34.6" height="28.6" rx="7.9" fill="none" stroke="#ffffff" :stroke-opacity="scheme() === 'dark' ? 0.22 : 0.38" stroke-width="0.85" />
+  <path :d="sidebarIconPath('realtime')" fill="none" :stroke="sidebarIconStroke(scheme(), themeId(), iconMode())" :stroke-opacity="activeSection() === 'realtime' ? 1 : 0.92" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+</svg>
             <DesktopSidebarLabel :style="activeSection() === 'realtime' ? theme().text : theme().sidebarText" :text="'Realtime'" />
             <View :if="summary().realtimeVisitors > 0" class="items-center justify-center px-[6px] h-[18px] min-w-[18px] rounded-full" :style="theme().primary">
               <Text class="font-bold text-[10px] text-center" :style="theme().onPrimary" :text="formatCount(summary().realtimeVisitors)" />
@@ -2422,7 +2437,12 @@ onMount(() => {
             :style="activeSection() === 'pages' ? theme().selection : theme().plain"
             @click="openSection('pages')"
           >
-            <Image testID="sidebar-icon-pages" :source="sidebarIcon(\'pages\', scheme(), themeId(), iconMode(), activeSection() === \'pages\')" class="shrink-0 h-[17px] w-[20px] rounded-[5px]" :style="theme().sidebarIcon" :accessibilityHidden="true" />
+            <svg testID="sidebar-icon-pages" viewBox="0 0 40 34" class="shrink-0 h-[17px] w-[20px]">
+  <rect :if="scheme() === 'light'" x="1.25" y="1.25" width="37.5" height="31.5" rx="9.25" fill="none" stroke="#ffffff" stroke-opacity="0.6" stroke-width="0.9" />
+  <rect x="2" y="2" width="36" height="30" rx="8.5" :fill="sidebarIconTile(scheme())" :fill-opacity="scheme() === 'dark' ? 0.82 : 0.9" stroke="#000000" :stroke-opacity="scheme() === 'dark' ? 0.45 : 0.24" stroke-width="0.85" />
+  <rect x="2.7" y="2.7" width="34.6" height="28.6" rx="7.9" fill="none" stroke="#ffffff" :stroke-opacity="scheme() === 'dark' ? 0.22 : 0.38" stroke-width="0.85" />
+  <path :d="sidebarIconPath('pages')" fill="none" :stroke="sidebarIconStroke(scheme(), themeId(), iconMode())" :stroke-opacity="activeSection() === 'pages' ? 1 : 0.92" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+</svg>
             <DesktopSidebarLabel :style="activeSection() === 'pages' ? theme().text : theme().sidebarText" :text="'Pages & Events'" />
             <Text :if="cmdPressed()" class="font-semibold text-[10px]" :style="theme().secondary" :text="'⌘3'" />
           </DesktopSidebarItem>
@@ -2433,7 +2453,12 @@ onMount(() => {
             :style="activeSection() === 'audience' ? theme().selection : theme().plain"
             @click="openSection('audience')"
           >
-            <Image testID="sidebar-icon-audience" :source="sidebarIcon(\'audience\', scheme(), themeId(), iconMode(), activeSection() === \'audience\')" class="shrink-0 h-[17px] w-[20px] rounded-[5px]" :style="theme().sidebarIcon" :accessibilityHidden="true" />
+            <svg testID="sidebar-icon-audience" viewBox="0 0 40 34" class="shrink-0 h-[17px] w-[20px]">
+  <rect :if="scheme() === 'light'" x="1.25" y="1.25" width="37.5" height="31.5" rx="9.25" fill="none" stroke="#ffffff" stroke-opacity="0.6" stroke-width="0.9" />
+  <rect x="2" y="2" width="36" height="30" rx="8.5" :fill="sidebarIconTile(scheme())" :fill-opacity="scheme() === 'dark' ? 0.82 : 0.9" stroke="#000000" :stroke-opacity="scheme() === 'dark' ? 0.45 : 0.24" stroke-width="0.85" />
+  <rect x="2.7" y="2.7" width="34.6" height="28.6" rx="7.9" fill="none" stroke="#ffffff" :stroke-opacity="scheme() === 'dark' ? 0.22 : 0.38" stroke-width="0.85" />
+  <path :d="sidebarIconPath('audience')" fill="none" :stroke="sidebarIconStroke(scheme(), themeId(), iconMode())" :stroke-opacity="activeSection() === 'audience' ? 1 : 0.92" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+</svg>
             <DesktopSidebarLabel :style="activeSection() === 'audience' ? theme().text : theme().sidebarText" :text="'Audience & Geo'" />
             <Text :if="cmdPressed()" class="font-semibold text-[10px]" :style="theme().secondary" :text="'⌘4'" />
           </DesktopSidebarItem>
@@ -2444,7 +2469,12 @@ onMount(() => {
             :style="activeSection() === 'vitals' ? theme().selection : theme().plain"
             @click="openSection('vitals')"
           >
-            <Image testID="sidebar-icon-vitals" :source="sidebarIcon(\'vitals\', scheme(), themeId(), iconMode(), activeSection() === \'vitals\')" class="shrink-0 h-[17px] w-[20px] rounded-[5px]" :style="theme().sidebarIcon" :accessibilityHidden="true" />
+            <svg testID="sidebar-icon-vitals" viewBox="0 0 40 34" class="shrink-0 h-[17px] w-[20px]">
+  <rect :if="scheme() === 'light'" x="1.25" y="1.25" width="37.5" height="31.5" rx="9.25" fill="none" stroke="#ffffff" stroke-opacity="0.6" stroke-width="0.9" />
+  <rect x="2" y="2" width="36" height="30" rx="8.5" :fill="sidebarIconTile(scheme())" :fill-opacity="scheme() === 'dark' ? 0.82 : 0.9" stroke="#000000" :stroke-opacity="scheme() === 'dark' ? 0.45 : 0.24" stroke-width="0.85" />
+  <rect x="2.7" y="2.7" width="34.6" height="28.6" rx="7.9" fill="none" stroke="#ffffff" :stroke-opacity="scheme() === 'dark' ? 0.22 : 0.38" stroke-width="0.85" />
+  <path :d="sidebarIconPath('vitals')" fill="none" :stroke="sidebarIconStroke(scheme(), themeId(), iconMode())" :stroke-opacity="activeSection() === 'vitals' ? 1 : 0.92" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+</svg>
             <DesktopSidebarLabel :style="activeSection() === 'vitals' ? theme().text : theme().sidebarText" :text="'Web Vitals'" />
             <Text :if="cmdPressed()" class="font-semibold text-[10px]" :style="theme().secondary" :text="'⌘5'" />
           </DesktopSidebarItem>
