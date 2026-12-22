@@ -1547,19 +1547,24 @@ a.cell:hover {
   background: var(--surface);
 }
 .cmp-dim {
-  color: var(--faint);
-  font-size: 0.72rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.3;
 }
 .cmp-ga, .cmp-ours {
-  padding-left: 0.75rem;
-  border-left: 2px solid var(--line);
   font-size: 0.92rem;
   line-height: 1.45;
 }
-.cmp-ga { color: var(--muted); font-weight: 300; }
-.cmp-ours { color: var(--ink); border-left-color: var(--accent); }
+.cmp-ga { color: var(--muted); }
+.cmp-ours { color: var(--ink); }
+.cmp-cell strong {
+  display: block;
+  margin-bottom: 0.2rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.cmp-ours strong { color: var(--accent); }
 
 /* final cta */
 .cta-band {
@@ -2806,7 +2811,6 @@ export default {
      */
     'mono': "[font-family:var(--mono)] [font-feature-settings:'tnum'_1]",
     'stat-key': '[font-family:var(--mono)] text-[11px] tracking-[0.04em] uppercase text-text-3',
-    'step-rail': 'border-l border-solid border-border',
     'step-row': "relative before:content-[''] before:absolute before:left-[-20px] before:top-[11px] "
     + 'before:w-[7px] before:h-[7px] before:rounded-pill before:bg-border '
     + 'data-[kind=conversion]:before:bg-accent data-[kind=event]:before:bg-text-3',

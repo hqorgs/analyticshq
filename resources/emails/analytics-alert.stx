@@ -45,7 +45,7 @@ const year = props.year || new Date().getFullYear()
           </tr>
 
           <tr>
-            <td style="background-color: #1a1a1a; border-radius: 12px; padding: 40px; border-left: 3px solid {{ accent }};">
+            <td style="background-color: #1a1a1a; border-radius: 12px; padding: 40px;">
 
               <div style="color: {{ accent }}; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 8px;">{{ alertName }}</div>
               <h2 style="color: #ececec; font-size: 22px; font-weight: 600; margin: 0 0 4px;">{{ headline }}</h2>
