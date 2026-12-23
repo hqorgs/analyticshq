@@ -1,5 +1,6 @@
 <script client>
-import { playLaunch, takeLaunch } from '../launch-intro'
+import type { LaunchSplashFrame, LaunchSplashPhase } from '@stacksjs/stx/native/desktop'
+import { computeLaunchSplashVisuals, playLaunchSplash, takeLaunchSplash } from '@stacksjs/stx/native/desktop'
 import type {
   AnalyticsLiveSnapshot,
   AnalyticsProfile,
@@ -2162,12 +2163,52 @@ function handleDeepLink(rawUrl: string): void {
   void refresh(true)
 }
 
-const launchPhase = state(takeLaunch() ? 'start' : 'done')
-onMount(() => {
-  if (launchPhase() !== 'done')
-    return playLaunch(phase => launchPhase.set(phase))
-})
 
+
+const _initialLaunchSplash = takeLaunchSplash()
+const _splashPhase = state<LaunchSplashPhase>(_initialLaunchSplash ? 'full' : 'done')
+const _splashCollapse = state(_initialLaunchSplash ? 0 : 1)
+const _splashOpacity = state(_initialLaunchSplash ? 1 : 0)
+const _splashExit = state(_initialLaunchSplash ? 0 : 1)
+const _splashGlyphs = [
+  { char: "A", base: [251, 251, 252] as const, muted: [91, 111, 116] as const, x: 0, cx: 13.78 },
+  { char: "n", base: [251, 251, 252] as const, muted: [91, 111, 116] as const, x: 27.6, cx: 38.76 },
+  { char: "a", base: [251, 251, 252] as const, muted: [91, 111, 116] as const, x: 50, cx: 60.59 },
+  { char: "l", base: [251, 251, 252] as const, muted: [91, 111, 116] as const, x: 71.2, cx: 75.75 },
+  { char: "y", base: [251, 251, 252] as const, muted: [91, 111, 116] as const, x: 80.3, cx: 90.74 },
+  { char: "t", base: [251, 251, 252] as const, muted: [91, 111, 116] as const, x: 101.2, cx: 107.99 },
+  { char: "i", base: [251, 251, 252] as const, muted: [91, 111, 116] as const, x: 114.8, cx: 119.28 },
+  { char: "c", base: [251, 251, 252] as const, muted: [91, 111, 116] as const, x: 123.8, cx: 134.36 },
+  { char: "s", base: [251, 251, 252] as const, muted: [91, 111, 116] as const, x: 144.9, cx: 154.92 },
+  { char: "H", base: [45, 212, 191] as const, muted: [23, 98, 95] as const, x: 164.9, cx: 179.17 },
+  { char: "Q", base: [45, 212, 191] as const, muted: [23, 98, 95] as const, x: 193.4, cx: 208.43 },
+] as const
+const splash = derived(() => computeLaunchSplashVisuals({
+  phase: _splashPhase(),
+  collapse: _splashCollapse(),
+  opacity: _splashOpacity(),
+  exit: _splashExit(),
+  scheme: scheme(),
+  backgroundHex: theme().backgroundHex || '#121214',
+  cursorHex: theme().cursorHex,
+  darkStartRgb: [12, 42, 48],
+  lightStartRgb: [12, 42, 48],
+  glyphs: _splashGlyphs,
+  stageWidth: 316,
+}))
+const dashboardShellStyle = derived(() => splash().dashboardStyle(theme().canvas))
+onMount(() => {
+  if (_splashPhase() === 'done')
+    return
+  return playLaunchSplash((frame: LaunchSplashFrame) => {
+    batch(() => {
+      _splashPhase.set(frame.phase)
+      _splashCollapse.set(frame.collapse)
+      _splashOpacity.set(frame.opacity)
+      _splashExit.set(frame.exit)
+    })
+  })
+})
 onMount(() => {
   syncNativeMenus()
   void getDesktopUpdateStatus().then((st) => {
@@ -2288,7 +2329,7 @@ onMount(() => {
 </script>
 
 <DesktopWindow testID="analyticshq-main">
-  <DesktopLayout :style="theme().canvas">
+  <DesktopLayout :style="dashboardShellStyle()">
     <!-- Rex-styled Translucent Sidebar -->
     <DesktopSidebar class="justify-between pb-[14px] pt-[44px] px-[12px] w-[224px]">
       <View class="flex-col">
@@ -4643,4 +4684,5 @@ onMount(() => {
     </View>
   </View>
   </DesktopLayout>
+  <NativeLaunchSplash :splash="splash()" baseBgClass="bg-[#0c2a30]" :stageWidth="316" :wordmarkWidth="230" />
 </DesktopWindow>

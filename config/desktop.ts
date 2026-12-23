@@ -40,7 +40,7 @@ const config: DesktopConfig = {
     // @stacksjs/types declares macos.assets only from 0.75.883; this app still
     // installs 0.75.832. Delete this line when Stacks is upgraded.
     // @ts-expect-error not in MacosDesktopConfig before 0.75.883
-    assets: { sidebar: 'resources/desktop/sidebar' },
+    assets: { sidebar: 'resources/desktop/sidebar', 'launch-lockup.png': 'resources/desktop/launch-lockup.png' },
     sandbox: true,
     privacy: {
       tracking: false,
