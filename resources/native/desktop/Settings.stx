@@ -573,6 +573,7 @@ onMount(() => {
 
   <SettingsPane id="workspaces" title="Workspaces" :active="true" keywords="sites projects switch active">
     <SettingsPaneHeader
+      appIcon="bundle://AppIcon"
       symbol="chart.bar.xaxis"
       tone="blue"
       title="AnalyticsHQ Sites"
