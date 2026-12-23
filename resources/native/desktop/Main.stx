@@ -2544,14 +2544,18 @@ onMount(() => {
       </View>
 
       <View class="flex-row gap-[8px] items-center">
-        <!-- Native macOS Segmented Control for Range Selection + Custom Date Range -->
-        <View :if="profile()" testID="range-switcher-overview" :appearance="scheme()">
-          <NativeSegmentedControl
-            :items="RANGE_ITEMS"
-            :value="range()"
-            accessibilityLabel="Time range"
-            @change="handleRangeSegmentChange($event)"
-          />
+        <!-- Theme-matched Segmented Control for Range Selection + Custom Date Range -->
+        <View :if="profile()" testID="range-switcher-overview" class="flex-row items-center gap-[2px] p-[2px] border rounded-[8px]" :style="theme().button">
+          <Pressable
+            :for="opt in RANGE_ITEMS"
+            :key="opt.value"
+            :testID="'range-' + opt.value"
+            class="items-center justify-center px-[9px] h-[22px] rounded-[6px]"
+            :style="range() === opt.value ? theme().primary : theme().plain"
+            @click="handleRangeSegmentChange(opt.value)"
+          >
+            <Text class="font-semibold text-[11px] text-center" :style="range() === opt.value ? theme().onPrimary : theme().secondary" :text="opt.label" />
+          </Pressable>
         </View>
         <Pressable
           :if="profile()"
@@ -2689,7 +2693,7 @@ onMount(() => {
           <View class="flex-row gap-[26px] items-center pt-[4px]">
             <View class="gap-[2px] items-center justify-center h-[126px] w-[126px] border-[9px] rounded-full" :style="{ backgroundColor: theme().card.backgroundColor, borderColor: theme().accentSolid }">
               <Text class="font-bold text-[32px] text-center" :style="theme().text" :text="formatCount(summary().visitors)" />
-              <Text class="font-bold text-[9px] text-center" :style="theme().secondary" :text="pluralize(summary().visitors, 'VISITOR')" />
+              <Text class="font-bold text-[9px] text-center" :style="theme().secondary" :text="summary().visitors === 1 ? 'VISITOR' : 'VISITORS'" />
             </View>
             <View class="flex-1 flex-col gap-[10px]">
               <View class="flex-row gap-[10px] items-center">
@@ -2866,20 +2870,28 @@ onMount(() => {
                   <View class="h-[6px] w-[6px] rounded-full" :style="comparePrevious() ? 'background-color: #7c3aed' : theme().dotMuted" />
                   <Text class="font-semibold text-[10px]" :style="theme().text" :text="'Compare'" />
                 </Pressable>
-                <NativeSegmentedControl
-                  :items="CHART_STYLE_ITEMS"
-                  :value="chartStyle()"
-                  controlSize="mini"
-                  accessibilityLabel="Chart style"
-                  @change="handleChartStyleChange($event)"
-                />
-                <NativeSegmentedControl
-                  :items="CHART_METRIC_ITEMS"
-                  :value="chartMetricMode()"
-                  controlSize="mini"
-                  accessibilityLabel="Chart series"
-                  @change="handleChartMetricChange($event)"
-                />
+                <View class="flex-row items-center gap-[2px] p-[2px] border rounded-[7px]" :style="theme().button">
+                  <Pressable
+                    :for="opt in CHART_STYLE_ITEMS"
+                    :key="opt.value"
+                    class="items-center justify-center px-[8px] h-[18px] rounded-[5px]"
+                    :style="chartStyle() === opt.value ? theme().primary : theme().plain"
+                    @click="handleChartStyleChange(opt.value)"
+                  >
+                    <Text class="font-semibold text-[10px] text-center" :style="chartStyle() === opt.value ? theme().onPrimary : theme().secondary" :text="opt.label" />
+                  </Pressable>
+                </View>
+                <View class="flex-row items-center gap-[2px] p-[2px] border rounded-[7px]" :style="theme().button">
+                  <Pressable
+                    :for="opt in CHART_METRIC_ITEMS"
+                    :key="opt.value"
+                    class="items-center justify-center px-[8px] h-[18px] rounded-[5px]"
+                    :style="chartMetricMode() === opt.value ? theme().primary : theme().plain"
+                    @click="handleChartMetricChange(opt.value)"
+                  >
+                    <Text class="font-semibold text-[10px] text-center" :style="chartMetricMode() === opt.value ? theme().onPrimary : theme().secondary" :text="opt.label" />
+                  </Pressable>
+                </View>
               </View>
             </View>
 
