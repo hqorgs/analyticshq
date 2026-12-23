@@ -1,7 +1,6 @@
 import { route } from '@stacksjs/router'
 import { analyticsAction, analyticsCorsAction, topDimensionAction } from '../app/Actions/Analytics/AnalyticsAction'
 import { countryFromIp, geoHasCities, geoHasRegions } from '../app/Analytics/geo'
-import { fetchFaviconResponse } from '../app/Support/favicon'
 
 /**
  * AnalyticsHQ ingest, site management, reporting, imports, realtime, and health endpoints.
@@ -111,11 +110,7 @@ route.get('/api/sites/{siteId}/exit-pages', analyticsAction('GET /api/sites/{sit
 route.get('/api/sites/{siteId}/realtime', analyticsAction('GET /api/sites/{siteId}/realtime', 'GET')).middleware('auth')
 route.get('/api/sites/{siteId}/live', analyticsAction('GET /api/sites/{siteId}/live', 'GET')).middleware('auth')
 route.get('/api/health/capacity', analyticsAction('GET /api/health/capacity', 'GET'))
-route.get('/api/favicon', (request: Request) => {
-  const url = new URL(request.url)
-  const format = url.searchParams.get('format') === 'raster' ? 'raster' : 'auto'
-  return fetchFaviconResponse(url.searchParams.get('domain'), format)
-}).rateLimit(180, 'minute')
+route.get('/api/favicon', 'Actions/FaviconAction').rateLimit(180, 'minute')
 route.options('/api/prefs/timezone', cors)
 route.post('/api/prefs/timezone', analyticsAction('POST /api/prefs/timezone', 'POST')).skipCsrf().rateLimit(30, 'minute')
 route.health({
