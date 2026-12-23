@@ -273,36 +273,107 @@ const APP_VIEWS = `.panel { background: var(--panel); border: 1px solid var(--bo
  */
 const DASHBOARD_CSS = `.pill { border-radius: 999px; transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease; }
 
-.workspace-header {
-  border-bottom: 1px solid var(--border);
-}
-.workspace-primary,
 .workspace-range {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
 }
-.workspace-primary { padding: 0 0 1.1rem; }
-.workspace-range { padding: 0.85rem 0; }
-.workspace-brand,
-.workspace-actions,
 .range-presets,
 .range-actions {
   display: flex;
   align-items: center;
   gap: 0.5rem;
 }
-.workspace-brand { min-width: 0; gap: 0.9rem; }
-.workspace-actions { flex-shrink: 0; }
-.site-switcher {
-  min-width: 11rem;
-  max-width: 18rem;
-  height: 2.25rem;
-  padding: 0 0.75rem;
-  font-size: 0.875rem;
-  font-weight: 500;
+
+/* The HQ top bar, ported from bughq's dashboard so the apps read as one family:
+   brand, a divider, the site as a dropdown, and the account pill on the right.
+   The bar's inner column matches the page's (max-w-[1400px] inside px-4 /
+   md:px-8 / lg:px-10), so every edge lines up with the report below it. */
+.app-topbar { border-bottom: 1px solid var(--border); background: var(--bg); }
+.app-topbar-inner { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; max-width: calc(1400px + 32px); margin: 0 auto; padding: 12px 16px; }
+@media (min-width: 768px) { .app-topbar-inner { max-width: calc(1400px + 64px); padding: 12px 32px; } }
+@media (min-width: 1024px) { .app-topbar-inner { max-width: calc(1400px + 80px); padding: 12px 40px; } }
+.app-brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); font: 700 19px/1 var(--sans, ui-sans-serif); letter-spacing: -0.02em; text-decoration: none; }
+.app-divider { width: 1px; height: 22px; background: var(--border); }
+.app-tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+
+/* Site switcher: a details popover in place of the native select. */
+.proj-menu { position: relative; min-width: 0; }
+.proj-menu > summary { list-style: none; }
+.proj-menu > summary::-webkit-details-marker { display: none; }
+.proj-trigger { display: flex; align-items: center; gap: 10px; min-height: 40px; max-width: 19rem; padding: 4px 10px 4px 5px; border-radius: 11px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 14px; font-weight: 500; cursor: pointer; user-select: none; transition: border-color 0.15s ease; }
+.proj-trigger:hover, .proj-menu[open] > .proj-trigger { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.proj-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.proj-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proj-chev { flex: none; width: 16px; height: 16px; margin-left: auto; color: var(--text-3); }
+.proj-tile { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 16%, var(--panel)); color: var(--accent-text, var(--accent)); font-size: 13px; font-weight: 700; }
+.proj-pop { position: absolute; left: 0; top: calc(100% + 8px); z-index: 40; width: min(21rem, calc(100vw - 2rem)); padding: 6px; border: 1px solid var(--border); border-radius: 14px; background: var(--panel); box-shadow: 0 18px 50px color-mix(in srgb, var(--text) 12%, transparent); transform-origin: top left; animation: proj-pop-in 0.14s ease-out; }
+@keyframes proj-pop-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .proj-pop { animation: none; } }
+.proj-pop-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 6px; color: var(--text-3); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+.proj-count { font-family: var(--mono); letter-spacing: 0; }
+.proj-list { display: flex; flex-direction: column; gap: 2px; max-height: min(22rem, 60dvh); margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
+.proj-opt { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 6px 8px; border: 0; border-radius: 10px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: background-color 0.12s ease; }
+.proj-opt:hover, .proj-opt:focus-visible { background: color-mix(in srgb, var(--text) 6%, var(--panel)); outline: none; }
+.proj-opt.is-current { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.proj-opt.is-current .proj-tile { background: var(--accent); color: var(--accent-ink); }
+.proj-opt-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.proj-opt-name { overflow: hidden; font-size: 14px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.proj-opt-meta { overflow: hidden; color: var(--text-3); font-family: var(--mono); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.proj-check { flex: none; width: 16px; height: 16px; margin-left: auto; color: var(--accent); }
+.proj-pop-foot { display: grid; gap: 4px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
+.proj-pop-foot a { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; border-radius: 9px; color: var(--text-2); font-size: 13px; font-weight: 500; text-decoration: none; }
+.proj-pop-foot a:hover { background: color-mix(in srgb, var(--text) 6%, var(--panel)); color: var(--text); }
+.proj-pop-foot i { width: 15px; height: 15px; }
+
+/* Key metrics as separate cards, bughq's stat-card shape: a label, a large
+   mono value, the change against the previous period, and a sparkline of the
+   chart's own buckets on the two counts that have one. */
+.kpi-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+/* An odd card out on a phone takes the whole row rather than half of it. */
+.kpi-grid > .kpi-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
+@media (min-width: 640px) {
+  .kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .kpi-grid > .kpi-card:last-child:nth-child(odd) { grid-column: auto; }
 }
+/* All seven on one row from 1024px. The value steps down a little so a
+   five-digit count still fits the narrowest card at exactly 1024. */
+@media (min-width: 1024px) {
+  .kpi-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .kpi-card { padding: 14px 16px; }
+  /* Two label lines reserved on every card, so the values line up across
+     the row whether or not a label wraps. */
+  .kpi-grid .kpi-label { min-height: 2.6em; line-height: 1.3; }
+  .kpi-delta { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .kpi-grid .kpi-value { font-size: clamp(1.5rem, 2.1vw, 1.875rem); line-height: 1.2; }
+}
+.kpi-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 16px 18px; border: 1px solid var(--border); border-radius: 16px; background: var(--panel); }
+.kpi-label { color: var(--text-2); font-size: 13px; font-weight: 500; }
+.kpi-row { display: flex; flex-direction: column; gap: 10px; }
+.kpi-spark { width: 100%; max-width: 160px; height: 28px; }
+.kpi-spark svg { display: block; width: 100%; height: 100%; }
+.kpi-spark rect { fill: color-mix(in srgb, var(--accent) 70%, var(--panel)); }
+.kpi-spark rect.zero { fill: var(--border); }
+.kpi-delta { margin-top: auto; color: var(--text-3); font-size: 12px; font-weight: 500; }
+.kpi-delta.is-good { color: var(--good); }
+.kpi-delta.is-bad { color: var(--bad); }
+.kpi-delta span { color: var(--text-3); }
+
+/* The app footer: one quiet row on the page's column, wrapping on a phone. */
+.app-footer { margin-top: 3rem; border-top: 1px solid var(--border); }
+.app-footer-inner { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; max-width: calc(1400px + 32px); margin: 0 auto; padding: 20px 16px 28px; color: var(--text-3); font-size: 13px; }
+@media (min-width: 768px) { .app-footer-inner { max-width: calc(1400px + 64px); padding: 22px 32px 30px; } }
+@media (min-width: 1024px) { .app-footer-inner { max-width: calc(1400px + 80px); padding: 22px 40px 30px; } }
+.app-footer-brand { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); font-weight: 600; }
+.app-footer-links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-left: auto; }
+.app-footer-links a { color: var(--text-3); text-decoration: none; transition: color 0.15s ease; }
+.app-footer-links a:hover { color: var(--text); }
+
+/* Account page photo picker: a label around a visually hidden file input. */
+.avatar-pick { display: inline-flex; align-items: center; gap: 7px; }
+.avatar-pick:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.avatar-pick[aria-busy="true"] { opacity: 0.6; cursor: progress; }
 .site-static {
   max-width: 18rem;
   overflow: hidden;
@@ -492,32 +563,40 @@ ${APP} .range-tool:focus-visible, ${APP} .range-link:focus-visible, ${APP} .chro
 .account-menu { position: relative; }
 .account-menu > summary { list-style: none; }
 .account-menu > summary::-webkit-details-marker { display: none; }
+/* bughq's account pill: photo or initial, first name, then the menu chevron. */
 .account-trigger {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  padding: 0.25rem 0.45rem 0.25rem 0.25rem;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 10px 4px 4px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--panel);
-  color: var(--text-2);
+  color: var(--text);
+  font: 500 13px/1 var(--sans, ui-sans-serif);
   cursor: pointer;
   transition: border-color 0.15s ease;
 }
+.account-first { max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 479px) { .account-first { display: none; } }
 .account-trigger:hover,
 .account-menu[open] > .account-trigger { border-color: var(--accent); }
 .account-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .account-avatar {
   display: inline-grid;
   place-items: center;
-  width: 1.9rem;
-  height: 1.9rem;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  overflow: hidden;
   border-radius: 999px;
   background: var(--accent);
   color: var(--accent-ink);
   font: 600 0.8125rem/1 var(--sans, ui-sans-serif);
 }
-.account-chevron { width: 0.9rem; height: 0.9rem; transition: transform 0.15s ease; }
+.account-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.account-chevron { width: 0.9rem; height: 0.9rem; color: var(--text-3); transition: transform 0.15s ease; }
 .account-menu[open] .account-chevron { transform: rotate(180deg); }
 .account-pop {
   position: absolute;
@@ -585,13 +664,8 @@ ${APP} .range-tool:focus-visible, ${APP} .range-link:focus-visible, ${APP} .chro
 .site-settings-panel { margin-bottom: 0.75rem; }
 
 @media (max-width: 1023px) {
-  .workspace-primary,
   .workspace-range { align-items: stretch; flex-direction: column; }
-  .workspace-brand,
-  .workspace-actions,
   .range-actions { width: 100%; flex-wrap: wrap; }
-  .workspace-actions { justify-content: flex-start; }
-  .site-switcher { min-width: 0; max-width: none; flex: 1; }
   .range-presets { width: 100%; overflow-x: auto; }
   .range-link { flex: 1 0 auto; }
   .range-actions { justify-content: flex-start; }
@@ -606,14 +680,6 @@ ${APP} .range-tool:focus-visible, ${APP} .range-link:focus-visible, ${APP} .chro
   .drp-day { height: 2.5rem; }
 }
 
-/* Site switcher. Surface, border and radius come from .panel. The native menu remains
-  an operating-system control, while the surrounding shell gives it enough room to
-  avoid colliding with adjacent actions. */
-${APP} select.panel {
-  cursor: pointer;
-  transition: border-color 0.15s ease;
-}
-${APP} select.panel:hover { border-color: var(--accent); }
 
 /* Map tooltips, themed. ts-maps binds and positions these itself, but only its
   own stylesheet makes them work, and it is linked above rather than restated
@@ -750,6 +816,7 @@ ${APP} .live-dot::after { content: ''; position: absolute; inset: 0; border-radi
   number would have stayed at 30px and overflowed its card on a narrow screen.
   Same declarations text-3xl emits. */
 .kpi-value { font-size: 1.875rem; line-height: 2.25rem; }
+.kpi-card .kpi-value { font-weight: 600; letter-spacing: -0.03em; }
 
 @media (max-width: 767px) {
   .site-switcher,
@@ -769,10 +836,13 @@ ${APP} .live-dot::after { content: ''; position: absolute; inset: 0; border-radi
   /* Wordmark and account button share the first row; the site switcher takes
      the full width under them, instead of the button wrapping onto a row alone. */
   .workspace-primary { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
-  .workspace-brand { display: contents; }
-  .workspace-brand .wordmark { flex: 1 1 auto; }
-  .workspace-actions { order: 2; width: auto; }
-  .site-switcher, .site-static { order: 3; flex: 1 1 100%; }
+  /* Phone top bar: brand and account on the first line, the site on its own
+     full-width line under them, and its popover spanning the bar. */
+  .app-divider { display: none; }
+  .app-topbar-inner { position: relative; }
+  .proj-menu, .app-topbar .site-static { order: 3; flex: 1 1 100%; position: static; }
+  .proj-trigger { max-width: none; }
+  .proj-pop { left: 16px; right: 16px; width: auto; }
   .ga-row { align-items: center; }
   .kpi-label { min-height: 2rem; }
   .kpi-value { font-size: clamp(1.375rem, 7.25vw, 1.875rem); line-height: 1.2; white-space: nowrap; }

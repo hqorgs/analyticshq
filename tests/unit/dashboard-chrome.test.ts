@@ -41,7 +41,8 @@ describe('default period', () => {
 
 describe('header', () => {
   test('person-level actions live in one account menu', () => {
-    const menu = header.slice(header.indexOf('<details class="account-menu"'), header.indexOf('</details>'))
+    const start = header.indexOf('<details class="account-menu"')
+    const menu = header.slice(start, header.indexOf('</details>', start))
     for (const item of ['Site settings', 'Add a site', 'Account', 'Log out', '@click="toggleTheme"'])
       expect({ item, inMenu: menu.includes(item) }).toEqual({ item, inMenu: true })
   })
@@ -60,7 +61,8 @@ describe('header', () => {
   })
 
   test('Export is one icon button with an accessible name', () => {
-    expect(header).toMatch(/@click="exportCsv"[^>]*aria-label="Export this report as CSV"/)
+    // The period bar sits under the top bar now, outside <header>.
+    expect(template).toMatch(/@click="exportCsv"[^>]*aria-label="Export this report as CSV"/)
   })
 })
 

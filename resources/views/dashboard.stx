@@ -18,6 +18,7 @@ import { extractReferrerDomain } from '../../app/Support/favicon'
 // .ts module for the same reason the formatters above do.
 import { installTargets, renderInstallCode } from '../../app/Analytics/install'
 import { highlightCode } from '../../app/Support/highlight'
+import { avatarFor } from '../../app/Support/avatars'
 import { listReachableSites, listSiteMembers } from '../../app/Analytics/access'
 import { tokenMatches } from '../../app/Analytics/connect'
 import { planForSite } from '../../app/Analytics/entitlements'
@@ -323,6 +324,8 @@ let user: { id: string | number, email?: unknown, name?: unknown } | null = null
 // menu and never bridged to the client block.
 let accountEmail = ''
 let accountName = ''
+// The account pill's photo: an upload, then a social-login https URL, else ''.
+let accountAvatar = ''
 // ?settings=open renders Site settings expanded. It is how the account menu's
 // "Site settings" item opens the section: a link, so no script has to reach into
 // the page to flip a <details>, and it survives a reload or a shared URL.
@@ -474,6 +477,7 @@ async function loadData(): Promise<void> {
     platformAdmin = reachable.platformAdmin
     accountEmail = String(user.email ?? '')
     accountName = String(user.name ?? '').trim()
+    accountAvatar = (await avatarFor(Number(user.id))).url
   }
   // Tolerant read of a site's settings JSON (holds the share token).
   const readSettings = async (id: string): Promise<Record<string, unknown>> => {
@@ -1390,7 +1394,27 @@ function densify(rows: SeriesRow[], fromISO: string, toISO: string): ChartRow[] 
   }
   return out
 }
-const chart = buildChart(densify(series, from, to), compare ? densify(prevSeries, prevFrom, from) : null)
+const denseSeries = densify(series, from, to)
+const chart = buildChart(denseSeries, compare ? densify(prevSeries, prevFrom, from) : null)
+
+// Stat-card sparklines: the same buckets the chart draws, as an SVG of bars in
+// a 28-unit-high box. SVG attributes rather than inline heights (stx-standards
+// 11.5). At most 30 bars, taking the latest, so a year by day stays legible.
+function sparkBars(values: number[]): string {
+  const tail = values.slice(-30)
+  const peak = Math.max(0, ...tail)
+  const rects = tail.map((v, i) => {
+    const h = v > 0 && peak > 0 ? Math.max(3, Math.round((v / peak) * 28)) : 2
+    return `<rect x="${i * 3}" y="${28 - h}" width="2" height="${h}" rx="0.6"${v > 0 ? '' : ' class="zero"'}/>`
+  }).join('')
+  return `<svg viewBox="0 0 ${tail.length * 3 - 1} 28" preserveAspectRatio="none" focusable="false">${rects}</svg>`
+}
+const sparkByLabel: Record<string, string> = denseSeries.length > 1
+  ? { 'Unique visitors': sparkBars(denseSeries.map(r => r.visitors)), 'Page views': sparkBars(denseSeries.map(r => r.views)) }
+  : {}
+// Spark resolved here, not in the template: a bracket lookup inside {{ }}
+// renders empty (stx#2337).
+const kpiStats = kpiCards.map(k => ({ ...k, spark: sparkByLabel[k.label] || '' }))
 
 // CSV export payload. Serialize the already-loaded view (no extra query). It rides in a
 // data-export="{{ exportJson }}" attribute, so stx {{ }} attribute-escaping neutralizes any
@@ -1408,6 +1432,21 @@ const activeSite = activeSiteRecord || ownedSites.find(s => String(s.id) === Str
 const activeSiteName = activeSite?.name || 'Shared site'
 const activeSiteDomain = siteDomains(activeSite)[0] || ''
 const activeSiteLabel = activeSiteDomain || activeSiteName
+const activeSiteInitial = (activeSiteLabel.replace(/^https?:\/\//, '') || 'S').slice(0, 1).toUpperCase()
+
+// The site switcher's rows: a details popover in place of the native select,
+// the same control bughq uses for its apps. `meta` says whose a site is when it
+// is not yours, and the name when the label is a domain.
+interface SiteMenuItem { href: string, label: string, initial: string, meta: string, current: boolean }
+const siteItems: SiteMenuItem[] = ownedSites.map((s) => {
+  const label = siteLabel(s)
+  const name = String(s.name || '').trim()
+  const role = s.role && s.role !== 'owner' ? s.role : ''
+  const meta = [name && !label.includes(name) ? name : '', role].filter(Boolean).join(' · ') || 'owner'
+  return { href: `?site=${encodeURIComponent(String(s.id))}&range=${encodeURIComponent(range)}`, label, initial: (label.replace(/^https?:\/\//, '') || 'S').slice(0, 1).toUpperCase(), meta, current: String(s.id) === String(siteId) }
+})
+// First name for the account pill, as bughq's top bar shows it.
+const accountFirst = (accountName.split(/\s+/)[0] || accountEmail.split('@')[0] || 'Account')
 
 // The install snippets, one per framework (app/Analytics/install.ts).
 //
@@ -1694,27 +1733,12 @@ function closeMenu(e: Event): void {
     d.removeAttribute('open')
 }
 function closeMenuOnEscape(e: KeyboardEvent): void {
-  if (e.key === 'Escape')
-    (e.currentTarget as HTMLElement).removeAttribute('open')
-}
-
-// Site switcher. Was an inline onchange="location.href = ..." on the <select>, i.e.
-// vanilla JS living in the template, and a full document load on every switch.
-//
-// The URL is query-only ON PURPOSE: the range pills beside this control are plain
-// ?site=&range= anchors that the router already intercepts and swaps, so emitting the
-// same shape here makes switching sites behave like switching ranges. Relative
-// resolution is safe -- the router resolves against location.href, not the origin
-// (stx#1777), so '?site=x' stays on /dashboard instead of bouncing to /.
-//
-// `range` is a server const reaching this block through stx's server->client data
-// bridge, which inlines any server name that appears as a word in the client source
-// and is not re-declared here (client-script.js:458-478).
-function switchSite(e: Event): void {
-  const next = (e.target as HTMLSelectElement).value
-  if (!next || next === activeSiteId)
+  if (e.key !== 'Escape')
     return
-  navigate(`?site=${encodeURIComponent(next)}&range=${encodeURIComponent(range)}`)
+  const d = e.currentTarget as HTMLElement
+  d.removeAttribute('open')
+  // Back to the trigger, so the keyboard is not left on a hidden row.
+  ;(d.querySelector('summary') as HTMLElement | null)?.focus()
 }
 
 // Re-render the page from the server after a goals mutation.
@@ -2399,7 +2423,7 @@ async function importFromFathom(): Promise<void> {
     else if (first.status === 413 && first.data.range?.from) {
       // Too big for one request. Post the SAME files again in date windows,
       // sized from the estimate the server just sent back.
-      // Not `range`: that name reaches this block from the server for switchSite,
+      // Not `range`: that name reaches this block from the server through defineClientPayload,
       // and the bridge withholds any name the block declares, even nested like this.
       const importRange = first.data.range
       const total = Number(first.data.estimate?.pageViews ?? 0)
@@ -2835,37 +2859,64 @@ onMount(() => {
     so a page that declares its own makes the router swap the wrong span.
     Same classes as before, one tag name different. --}}
 @section('content')
-<div class="px-4 py-7 md:px-8 lg:px-10 min-h-[100dvh]">
-  <div class="mx-auto max-w-[1400px]">
-
-    <header class="mb-6 workspace-header">
-      <div class="workspace-primary">
-        <div class="workspace-brand">
-          <h1 class="leading-none text-2xl md:text-[28px] wordmark"><img src="/brand-mark.svg" width="32" height="32" alt="" class="inline-block mr-2 align-middle">AnalyticsHQ</h1>
-          @if (showSiteSelect)
-            <select @change="switchSite" aria-label="Switch site" class="panel site-switcher">
-              @foreach (ownedSites as s)
-                <option value="{{ s.id }}" {{ String(s.id) === String(siteId) ? 'selected' : '' }}>{{ siteLabel(s) }}</option>
+<div class="flex flex-col min-h-[100dvh] analytics-app">
+  {{-- The same top bar as bughq's dashboard, so the HQ apps read as one family:
+      brand, the thing you are looking at as a dropdown, and the person on the
+      right. The account menu stays one menu (tests/unit/dashboard-chrome.test.ts
+      pins why); only its trigger became bughq's avatar pill. --}}
+  <header class="app-topbar">
+    <div class="app-topbar-inner">
+      <StxLink to="/dashboard" class="app-brand" aria-label="AnalyticsHQ dashboard"><img src="/brand-mark.svg" width="28" height="28" alt="" class="shrink-0"><span>AnalyticsHQ</span></StxLink>
+      <span class="app-divider" aria-hidden="true"></span>
+      @if (showSiteSelect)
+        {{-- A details popover, the same open/close as the account menu and the
+             date picker: the summary toggles it, the backdrop closes it on a
+             click elsewhere, Escape closes it and returns focus. --}}
+        <details class="proj-menu" @keydown="closeMenuOnEscape">
+          <summary class="proj-trigger" aria-label="Switch site, current: {{ activeSiteLabel }}">
+            <span class="proj-tile" aria-hidden="true">{{ activeSiteInitial }}</span>
+            <span class="proj-name">{{ activeSiteLabel }}</span>
+            <i class="proj-chev i-hugeicons-unfold-more" aria-hidden="true"></i>
+          </summary>
+          <div class="drp-backdrop" @click="closeMenu" aria-hidden="true"></div>
+          <div class="proj-pop">
+            <div class="proj-pop-head"><span>Switch site</span><span class="proj-count">{{ siteItems.length }}</span></div>
+            <ul class="proj-list" role="list">
+              @foreach (siteItems as it)
+                <li>
+                  {{-- Plain links, the same ?site=&range= shape as the range pills: the
+                       router swaps them without a handler, so switching still works after
+                       an earlier swap has left @click handlers unbound. --}}
+                  <a href="{{ it.href }}" class="proj-opt {{ it.current ? 'is-current' : '' }}" aria-current="{{ it.current ? 'page' : 'false' }}">
+                    <span class="proj-tile" aria-hidden="true">{{ it.initial }}</span>
+                    <span class="proj-opt-text"><span class="proj-opt-name">{{ it.label }}</span><span class="proj-opt-meta">{{ it.meta }}</span></span>
+                    @if (it.current)
+                      <i class="proj-check i-hugeicons-tick-02" aria-hidden="true"></i>
+                    @endif
+                  </a>
+                </li>
               @endforeach
-            </select>
-          @else
-            <span class="site-static" title="{{ activeSiteLabel }}">{{ activeSiteLabel }}</span>
-          @endif
-        </div>
-
-        {{-- One menu for everything about the person rather than the report.
-            Account, Log out, New site, the theme toggle and a settings gear used
-            to be five separate buttons here, and the gear was a second way into
-            Site settings, which also has its own row further down the page.
-
-            A native <details>, like the date picker: the transparent backdrop
-            closes it on a click anywhere else, Escape closes it from the
-            keyboard, and nothing has to reach into the page to do either. --}}
-        <div class="workspace-actions">
-          @if (signedIn)
+            </ul>
+            <div class="proj-pop-foot">
+              <StxLink to="/sites/new"><i class="i-hugeicons-add-01" aria-hidden="true"></i>Add a site</StxLink>
+            </div>
+          </div>
+        </details>
+      @else
+        <span class="site-static" title="{{ activeSiteLabel }}">{{ activeSiteLabel }}</span>
+      @endif
+      <div class="app-tools">
+        @if (signedIn)
             <details class="account-menu" @keydown="closeMenuOnEscape">
               <summary class="account-trigger" aria-haspopup="menu" aria-label="Account menu" title="{{ accountEmail }}">
-                <span class="account-avatar" aria-hidden="true">{{ accountInitial }}</span>
+                <span class="account-avatar" aria-hidden="true">
+                  @if (accountAvatar)
+                    <img src="{{ accountAvatar }}" alt="" width="30" height="30" referrerpolicy="no-referrer">
+                  @else
+                    {{ accountInitial }}
+                  @endif
+                </span>
+                <span class="account-first">{{ accountFirst }}</span>
                 <i class="account-chevron i-hugeicons-arrow-down-01" aria-hidden="true"></i>
               </summary>
               <div class="drp-backdrop" @click="closeMenu" aria-hidden="true"></div>
@@ -2898,14 +2949,18 @@ onMount(() => {
                 </button>
               </div>
             </details>
-          @else
+        @else
             <button type="button" @click="toggleTheme" :data-t="theme.isDark() ? 'dark' : 'light'" class="range-tool theme-btn" aria-label="Toggle light or dark theme" title="Toggle theme">
               <i class="i-hugeicons-sun-03 ic-sun" aria-hidden="true"></i>
               <i class="i-hugeicons-moon-02 ic-moon" aria-hidden="true"></i>
             </button>
-          @endif
-        </div>
+        @endif
       </div>
+    </div>
+  </header>
+
+  <div class="flex-1 px-4 py-6 md:px-8 lg:px-10">
+  <div class="mx-auto max-w-[1400px]">
 
       {{-- Reporting period, Compare and Export are reader tools: they re-query the
           site's own numbers. A visitor who may not see those numbers is offered
@@ -2920,7 +2975,7 @@ onMount(() => {
           numbers and so is allowed to re-range them. Only the gate below
           distinguishes "signed out" from "signed in with no sites yet". --}}
       @if (viewGranted)
-      <div class="workspace-range">
+      <div class="mb-6 workspace-range">
         <nav class="range-presets" aria-label="Reporting period">
           @foreach (ranges as r)
             <StxLink
@@ -2945,7 +3000,6 @@ onMount(() => {
         </div>
       </div>
       @endif
-    </header>
 
     {{-- Live now. Who is on the site this minute and where, first thing under the
         header, because it is the one number that changes while you look at it.
@@ -3006,14 +3060,19 @@ onMount(() => {
     @if (viewGranted)
       {{-- The numbers lead the workspace. Setup and account controls stay available,
           but they no longer push the report below the first viewport. --}}
-      <section class="grid grid-cols-2 lg:grid-cols-7 mb-6 border-border lg:divide-x panel reveal" aria-label="Key metrics">
-        @foreach (kpiCards as kpi)
-          <div class="px-5 py-5 border-border">
-            <div class="mb-2 font-medium text-text-3 text-xs tracking-wider uppercase kpi-label">{{ kpi.label }}</div>
-            <div class="font-semibold tracking-tight kpi-value mono">{{ kpi.value }}</div>
+      <section class="mb-6 kpi-grid reveal" aria-label="Key metrics">
+        @foreach (kpiStats as kpi)
+          <div class="kpi-card">
+            <div class="kpi-label">{{ kpi.label }}</div>
+            <div class="kpi-row">
+              <div class="kpi-value mono">{{ kpi.value }}</div>
+              @if (kpi.spark)
+                <div class="kpi-spark" aria-hidden="true">{!! kpi.spark !!}</div>
+              @endif
+            </div>
             @if (kpi.delta !== null)
-              <div class="mt-1.5 font-medium text-xs mono" style="color: {{ (kpi.delta >= 0) === kpi.goodUp ? 'var(--good)' : 'var(--bad)' }}">
-                {{ kpi.delta >= 0 ? '▲' : '▼' }} {{ Math.abs(kpi.delta) }}% <span class="text-text-3">vs prev</span>
+              <div class="kpi-delta mono {{ (kpi.delta >= 0) === kpi.goodUp ? 'is-good' : 'is-bad' }}">
+                {{ kpi.delta >= 0 ? '▲' : '▼' }} {{ Math.abs(kpi.delta) }}% <span>vs prev</span>
               </div>
             @endif
           </div>
@@ -4206,11 +4265,25 @@ onMount(() => {
       </div>
     @endif
 
-    <footer class="mt-12 text-center text-text-3 text-xs">
-      Privacy-first, cookieless analytics on Stacks and PostgreSQL. <span class="mono">analyticshq.org</span>
-    </footer>
-
   </div>
+  </div>
+
+  {{-- A slim footer in the app's own palette. The marketing footer's rules
+      only apply on marketing pages, and its Compare column is a sales list
+      that has no place under a signed-in report. --}}
+  <footer class="app-footer">
+    <div class="app-footer-inner">
+      <span class="app-footer-brand"><img src="/brand-mark.svg" width="20" height="20" alt="">AnalyticsHQ</span>
+      <span class="app-footer-note">Privacy-first, cookieless analytics on Stacks and PostgreSQL.</span>
+      <nav class="app-footer-links" aria-label="Product">
+        <StxLink to="/docs">Docs</StxLink>
+        <StxLink to="/features">Features</StxLink>
+        <StxLink to="/pricing">Pricing</StxLink>
+        <StxLink to="/features/privacy">Privacy</StxLink>
+        <a href="https://github.com/hqorgs/analyticshq" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </footer>
 </div>
 @endsection
 
