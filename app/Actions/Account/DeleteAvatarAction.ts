@@ -1,4 +1,3 @@
-import type { RequestInstance } from '@stacksjs/types'
 import { Action } from '@stacksjs/actions'
 import { avatarFor, deleteAvatar } from '../../Support/avatars'
 import { sameOrigin } from '../../Support/origin'
@@ -17,7 +16,7 @@ export default new Action({
   method: 'DELETE',
   apiResponse: false,
 
-  async handle(request: RequestInstance) {
+  async handle(request) {
     if (!sameOrigin(request))
       return json({ error: 'forbidden' }, 403)
     const user = await request.user()

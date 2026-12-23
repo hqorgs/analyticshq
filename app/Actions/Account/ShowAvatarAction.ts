@@ -1,4 +1,3 @@
-import type { RequestInstance } from '@stacksjs/types'
 import { Action } from '@stacksjs/actions'
 import { readAvatar } from '../../Support/avatars'
 
@@ -19,7 +18,7 @@ export default new Action({
   method: 'GET',
   apiResponse: false,
 
-  async handle(request: RequestInstance) {
+  async handle(request) {
     const notFound = new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' } })
     const user = await request.user()
     const userId = String((request as unknown as { params?: Record<string, unknown> }).params?.userId ?? '')
