@@ -144,6 +144,8 @@ const config: PickierOptions = {
         '0000000066-create-site_principals-table.sql',
         '0000000067-create-newsletter-list-tables.sql',
         '0000000068-add-hq-connect-failed-attempts.sql',
+        // Ported verbatim from bughq's user_avatars migration (0000000061).
+        '0000000069-create-user_avatars-table.sql',
       ],
     }],
   },

@@ -5,6 +5,7 @@ import { getTwoFactorState } from '@stacksjs/auth'
 import { db } from '@stacksjs/database'
 import { response } from '@stacksjs/router'
 import { isPlatformAdmin } from '../Analytics/access'
+import { avatarFor } from '../Support/avatars'
 import { userIsPro } from '../Analytics/entitlements'
 import { text } from '../Support/rows'
 
@@ -61,6 +62,9 @@ export default new Action({
     // "off") on a read error rather than hiding an enabled factor - the safer
     // wrong answer, since it offers re-setup and never implies protection that
     // is not there.
+    // An uploaded photo wins over the social-login one; avatarFor never throws.
+    const photo = await avatarFor(Number(user.id))
+
     const twoFactor = await getTwoFactorState(Number(user.id)).catch(() => ({ enabled: false }))
 
     return response.json({
@@ -68,7 +72,8 @@ export default new Action({
         id: user.id,
         name: user.name,
         email: user.email,
-        avatar: text(social.avatar) ?? user.avatar ?? null,
+        avatar: photo.url || text(social.avatar) || user.avatar || null,
+        avatar_uploaded: photo.uploaded,
         provider: text(social.provider),
         created_at: stampOf(profile.created_at) ?? user.created_at ?? null,
         two_factor_enabled: Boolean(twoFactor.enabled),

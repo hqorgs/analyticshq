@@ -92,6 +92,15 @@ route.post('/disable-two-factor', 'Actions/Auth/DisableTwoFactorAction').middlew
 // stays: a GET carries no CSRF token and token/cookie auth is CSRF-immune.
 route.get('/api/me', 'Actions/MeAction').middleware('auth').skipCsrf()
 
+// Profile photo. Upload and remove are cookie mutations, so each action checks
+// the Origin and the upload insists on a JSON body; the photo itself is served
+// to its owner only. All three sit under /api/** so they reach this process.
+// The bytes are the 256x256 crop the account page makes in the browser
+// (app/Support/avatars.ts).
+route.post('/api/me/avatar', 'Actions/Account/UploadAvatarAction').middleware('auth').skipCsrf().rateLimit(20, 'minute')
+route.delete('/api/me/avatar', 'Actions/Account/DeleteAvatarAction').middleware('auth').skipCsrf().rateLimit(20, 'minute')
+route.get('/api/avatars/{userId}', 'Actions/Account/ShowAvatarAction').middleware('auth').skipCsrf()
+
 // Social sign-in (GitHub, Google) via the native @stacksjs/socials drivers.
 // Under /api/** so the GET redirect + provider callback reach this process.
 route.get('/api/auth/{provider}/redirect', 'Actions/Auth/SocialRedirectAction').skipCsrf()

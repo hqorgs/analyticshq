@@ -46,7 +46,7 @@ const SECTIONS = ((theme as { preflights?: { getCSS: () => string }[] }).preflig
   .filter(css => !css.includes('content="marketing"') && !css.includes('content="desktop-'))
 // Locate the dashboard by a selector it owns. Site-wide styles such as font
 // declarations can precede it without changing which rules we inspect.
-const dashboardIndex = SECTIONS.findIndex(css => css.includes('.workspace-header {'))
+const dashboardIndex = SECTIONS.findIndex(css => css.includes('.app-topbar {'))
 if (dashboardIndex === -1)
   throw new Error('Dashboard CSS preflight is missing')
 const PREFLIGHT = SECTIONS.join('\n')
@@ -271,7 +271,9 @@ describe('nothing leaks onto the 28 marketing pages', () => {
     const shared = [...names].filter(n => marketingClasses.has(n)).sort()
     expect(shared).toEqual(['bar', 'ic-moon', 'ic-sun', 'live-dot', 'panel', 'reveal'])
     // And the sixteen others the scoping sweeps up with them, which cost nothing.
-    expect(scoped.length).toBeGreaterThanOrEqual(11)
+    // Nine since the native site <select> and its two `select.panel` rules left
+    // for the top bar's dropdown.
+    expect(scoped.length).toBeGreaterThanOrEqual(9)
   })
 
   test('the keyframes it adds are named outside the marketing sheet\'s set', () => {
@@ -283,7 +285,7 @@ describe('nothing leaks onto the 28 marketing pages', () => {
      */
     const mine = [...PREFLIGHT.matchAll(/@keyframes\s+([\w-]+)/g)].map(m => m[1]).sort()
     const theirs = new Set([...marketingCss().matchAll(/@keyframes\s+([\w-]+)/g)].map(m => m[1]))
-    expect(mine).toEqual(['grow', 'livepulse', 'reveal', 'skeleton-pulse'])
+    expect(mine).toEqual(['grow', 'livepulse', 'proj-pop-in', 'reveal', 'skeleton-pulse'])
     expect(mine.filter(n => theirs.has(n))).toEqual([])
   })
 })
