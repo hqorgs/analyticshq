@@ -127,7 +127,12 @@ const CORS = {
   'Access-Control-Max-Age': '86400',
 }
 
-type AnalyticsRequest = Pick<EnhancedRequest, 'url' | 'headers' | 'params' | 'query' | 'jsonBody' | '_authenticatedUser'>
+// bun-router 0.1.26 types jsonBody as a JSON-value union. Every handler here
+// takes a JSON object body (the router has parsed it) and checks each field
+// itself, so read it as a record and narrow each field where it is used.
+type AnalyticsRequest = Pick<EnhancedRequest, 'url' | 'headers' | 'params' | 'query' | '_authenticatedUser'> & {
+  jsonBody?: Record<string, unknown> | null
+}
 
 type AnalyticsHandler = (request: AnalyticsRequest) => Response | Promise<Response>
 const ANALYTICS_HANDLERS = new Map<string, AnalyticsHandler>()
