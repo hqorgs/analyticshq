@@ -410,7 +410,7 @@ describe('the read routes', () => {
     // be true is structural: the block's own last statement is a return.
     const collect = src.slice(src.indexOf(`export async function collect(`))
     const start = collect.indexOf(`if (body.e === 'vitals') {`)
-    const goalMatcher = collect.indexOf('matchesGoal')
+    const goalMatcher = collect.indexOf('await recordConversions(')
     expect(start).toBeGreaterThan(0)
     expect(goalMatcher).toBeGreaterThan(start)
 

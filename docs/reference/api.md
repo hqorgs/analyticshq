@@ -21,6 +21,10 @@ A request to `/collect` that carries an `app` object, `{ "id": "<install UUID>",
 
 It is accepted only for a site whose owner set `appMode` to `true` with `PATCH /api/sites/{siteId}`. Otherwise the answer is `403`, and `400` for a malformed `app.id` or `app.version`. Requests without an `app` object are unaffected. Field-by-field details are in [Desktop and mobile apps](/tracking/apps).
 
+### Server events
+
+A request to `/collect` with one of the site's read keys as a bearer token records a named event from your own server. It skips the User-Agent bot filter and is stored without a visitor or a session. The answer is `401` when the key belongs to no site or to another one. See [Custom events](/tracking/custom-events).
+
 ## Sites and access
 
 | Methods | Path |

@@ -22,6 +22,21 @@ Pages that cannot run script can tag markup instead: any element with `data-anal
 
 A native or desktop app sends events with the app client's `track()` instead. See [Desktop and mobile apps](/tracking/apps).
 
+## Send an event from your server
+
+Some things happen where there is no browser to report them: a payment settles, an import finishes, a key is used for the first time. Post those from your server with one of the site's read keys.
+
+```bash
+curl https://analyticshq.org/collect \
+  -H "Authorization: Bearer $ANALYTICSHQ_READ_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"s": "YOUR_APP_ID", "e": "Payment settled", "u": "https://example.com/billing", "p": {"plan": "pro"}}'
+```
+
+Without the key, a request from an HTTP client is treated as a script and dropped. With it, the answer is `204` once the event is stored, and an error you can read otherwise: `401` for a key that is not this site's, `400` for a missing event name, a page view or a Web Vital, and `503` when it could not be stored.
+
+A server event is a count. It has no visitor behind it, so it appears in the event report and counts towards goals, but it is not part of a session, a visitor total, or a funnel. Send the event from the page when you want to follow one visitor through several steps.
+
 Framework integrations expose the same behavior through their typed helpers. For example, the Nuxt module auto-imports `useTsAnalytics()` and the Vue plugin provides a typed `track()` surface.
 
 ## Choose good event names

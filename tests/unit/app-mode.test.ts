@@ -202,6 +202,7 @@ function store(sites: Row[]): Store {
       s.saltReads++
       return `salt:${siteId}:${s.clock.now.toISOString().slice(0, 10)}`
     },
+    siteOfKey: async () => null,
     insertOrIgnore: async (table, values) => {
       if (!tables[table].some(r => r.id === values.id))
         tables[table].push({ ...values })

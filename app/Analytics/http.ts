@@ -530,6 +530,8 @@ export interface CollectIo {
   insert: (table: CollectTable, values: Record<string, unknown>) => Promise<unknown>
   /** The rotating visitor salt. Web traffic only: an app install never asks for it. */
   visitorSalt: (siteId: string, windowDays: number) => Promise<string>
+  /** The site a presented key belongs to, when it is one of a site's own live keys. */
+  siteOfKey: (presented: string) => Promise<string | null>
   now: () => Date
 }
 
@@ -543,6 +545,7 @@ const liveIo: CollectIo = {
   insertOrIgnore: async (table, values) => db.insertOrIgnore(table, values),
   insert: async (table, values) => db.insertInto(table).values(values).execute(),
   visitorSalt: getVisitorSalt,
+  siteOfKey: async presented => (await siteForToken(presented, SITE_SCOPES.read))?.siteId ?? null,
   now: () => new Date(),
 }
 
@@ -600,6 +603,141 @@ async function webVisitorSalt(siteId: string, io: CollectIo): Promise<string> {
   return io.visitorSalt(String(siteId), windowDays)
 }
 
+/** The key in `Authorization: Bearer …`, or an empty string. */
+function bearerOf(headers: Headers | undefined): string {
+  return /^Bearer\s+(\S+)$/i.exec(headers?.get('authorization') ?? '')?.[1] ?? ''
+}
+
+/**
+ * An event sent by the site's own server: a finished sign-up, a payment, the
+ * first request on a key. Things no browser is there to report.
+ *
+ * A server's HTTP client looks like a script, so the bot filter drops it on
+ * sight. What tells it from one is the site's own key (app/Support/read-key.ts),
+ * which only the site's server holds. Anything wrong is answered with a 4xx and
+ * a reason: a 204 that stores nothing is how these events went missing.
+ *
+ * It is a count and nothing more. There is no visitor behind it, so it makes no
+ * session, adds nobody to the visitor numbers, and stores no address, location
+ * or User-Agent. Each one is its own occurrence: ten sign-ups in a minute are
+ * ten conversions, where ten clicks by one visitor would be one.
+ */
+async function collectServerEvent(siteId: string, presented: string, body: Record<string, unknown>, io: CollectIo): Promise<Response> {
+  if (await io.siteOfKey(presented) !== siteId)
+    return json({ error: 'That key is not one of this site\'s keys. Create one in the site settings.' }, 401)
+  const event = typeof body.e === 'string' ? body.e.trim().slice(0, 128) : ''
+  if (!event || event === 'pageview' || event === 'vitals')
+    return json({ error: 'A server sends named events. Page views and Web Vitals come from the browser.' }, 400)
+
+  let path = '/'
+  try {
+    path = clip255(new URL(String(body.u)).pathname) ?? '/'
+  }
+  catch { /* an event need not have a page */ }
+  const id = randomId()
+  const now = io.now().toISOString()
+  try {
+    await io.insert('custom_events', {
+      id,
+      site_id: siteId,
+      session_id: null,
+      visitor_id: null,
+      name: event,
+      properties: serializeEventProperties(event, body.p),
+      path,
+      environment: normalizeEnvironment(body.environment),
+      timestamp: now,
+    })
+  }
+  catch (err) {
+    // The sender can try again, unlike a visitor who has left the page.
+    log.warn('[collect] server event insert failed', err)
+    return json({ error: 'The event could not be stored. Try again.' }, 503)
+  }
+  await recordConversions(io, { siteId, body, event, path, referrerSource: null, visitorId: null, sessionId: null, once: id, now })
+  return new Response(null, { status: 204, headers: CORS })
+}
+
+/** Record a conversion for each of the site's goals this event matches, once per goal per `once`. */
+async function recordConversions(io: CollectIo, input: {
+  siteId: string
+  body: Record<string, unknown>
+  event: string
+  path: string
+  referrerSource: string | null
+  visitorId: string | null
+  sessionId: string | null
+  once: string
+  now: string
+}): Promise<void> {
+  const { siteId, body, event, path, referrerSource, visitorId, sessionId, once, now } = input
+  // Wrapped in try/catch (and each
+  // insert is insertOrIgnore + .catch) so a goals failure can never break the
+  // pageview 204. Hot-path cost: one indexed SELECT per beacon (+ up to N tiny
+  // insertOrIgnores); goals-per-site is small, so this is fine for now — cache
+  // per-site active goals with a short TTL later if it ever matters.
+  try {
+    const isPageview = event === 'pageview'
+    const goals = await io.query(
+      `SELECT id, type, pattern, match_type, value, default_amount_minor, currency FROM goals WHERE site_id = ? AND is_active = true LIMIT 100`,
+      [siteId],
+    )
+
+    // Only read the site's default currency when a goal actually matches — most
+    // beacons are ordinary pageviews matching nothing, and this is the hot path.
+    let siteCurrency: string | null = null
+    let loadedSiteCurrency = false
+
+    const eventProps = (body.p && typeof body.p === 'object') ? body.p as Record<string, unknown> : {}
+    const eventCurrency = normalizeCurrency(eventProps.currency)
+    const eventAmountRaw = eventProps.value ?? eventProps.revenue ?? eventProps.amount
+
+    for (const goal of (goals ?? []).map(toGoalRow)) {
+      if (!matchesGoal(goal, { isPageview, path, eventName: event }))
+        continue
+
+      if (!loadedSiteCurrency) {
+        loadedSiteCurrency = true
+        const row = (await io.query(`SELECT currency FROM sites WHERE id = ? LIMIT 1`, [siteId]))?.[0]
+        siteCurrency = normalizeCurrency(row?.currency)
+      }
+
+      // Precedence lives in resolveConversionAmount so it can be tested without a
+      // running server: event amount over goal default, event currency over the
+      // goal's over the site's.
+      const { amountMinor, currency } = resolveConversionAmount({
+        eventAmount: eventAmountRaw,
+        eventCurrency,
+        goalDefaultMinor: goal.default_amount_minor,
+        goalCurrency: goal.currency,
+        siteCurrency,
+      })
+
+      // Deterministic id + ON CONFLICT DO NOTHING => once per goal per `once`. Stores the
+      // amount, its currency, and this beacon's attribution + timestamp.
+      await io.insertOrIgnore('conversions', {
+        id: conversionId(once, goal.id),
+        site_id: siteId,
+        goal_id: goal.id,
+        visitor_id: visitorId,
+        session_id: sessionId,
+        value: goal.value ?? null,
+        // Currency is only stored alongside an amount. A currency with no amount
+        // would create rows that group into a revenue report contributing nothing,
+        // which reads as "this currency earned zero" rather than "no sale here".
+        amount_minor: amountMinor,
+        currency,
+        path,
+        referrer_source: referrerSource,
+        utm_source: utmParam(body.utm_source)?.slice(0, 128) ?? null,
+        utm_campaign: utmParam(body.utm_campaign)?.slice(0, 128) ?? null,
+        timestamp: now,
+      }).catch(() => {})
+    }
+  }
+  catch { /* goals/conversions are best-effort; never block the beacon */ }
+}
+
 export async function collect(request: CollectRequest, io: CollectIo = liveIo): Promise<Response> {
   const body = request.jsonBody ?? {}
   const siteId = body.s
@@ -620,6 +758,9 @@ export async function collect(request: CollectRequest, io: CollectIo = liveIo): 
   // web site. The filter itself is untouched, and a beacon with no declaration
   // meets it exactly as before, on an app site too.
   let app: { client: AppClient, secret: string } | null = null
+  const presented = bearerOf(request.headers)
+  if (presented)
+    return collectServerEvent(String(siteId), presented, body, io)
   if (declaresApp(body)) {
     const secret = await siteAppSecret(String(siteId), io)
     if (!secret)
@@ -888,73 +1029,9 @@ export async function collect(request: CollectRequest, io: CollectIo = liveIo): 
     }
   }
 
-  // Goal / conversion matching. Runs AFTER the session insert above so the
-  // conversions.session_id FK is satisfied. Wrapped in try/catch (and each
-  // insert is insertOrIgnore + .catch) so a goals failure can never break the
-  // pageview 204. Hot-path cost: one indexed SELECT per beacon (+ up to N tiny
-  // insertOrIgnores); goals-per-site is small, so this is fine for now — cache
-  // per-site active goals with a short TTL later if it ever matters.
-  try {
-    const isPageview = event === 'pageview'
-    const eventName = String(event)
-    const goals = await io.query(
-      `SELECT id, type, pattern, match_type, value, default_amount_minor, currency FROM goals WHERE site_id = ? AND is_active = true LIMIT 100`,
-      [String(siteId)],
-    )
-
-    // Only read the site's default currency when a goal actually matches — most
-    // beacons are ordinary pageviews matching nothing, and this is the hot path.
-    let siteCurrency: string | null = null
-    let loadedSiteCurrency = false
-
-    const eventProps = (body.p && typeof body.p === 'object') ? body.p as Record<string, unknown> : {}
-    const eventCurrency = normalizeCurrency(eventProps.currency)
-    const eventAmountRaw = eventProps.value ?? eventProps.revenue ?? eventProps.amount
-
-    for (const goal of (goals ?? []).map(toGoalRow)) {
-      if (!matchesGoal(goal, { isPageview, path, eventName }))
-        continue
-
-      if (!loadedSiteCurrency) {
-        loadedSiteCurrency = true
-        const row = (await io.query(`SELECT currency FROM sites WHERE id = ? LIMIT 1`, [String(siteId)]))?.[0]
-        siteCurrency = normalizeCurrency(row?.currency)
-      }
-
-      // Precedence lives in resolveConversionAmount so it can be tested without a
-      // running server: event amount over goal default, event currency over the
-      // goal's over the site's.
-      const { amountMinor, currency } = resolveConversionAmount({
-        eventAmount: eventAmountRaw,
-        eventCurrency,
-        goalDefaultMinor: goal.default_amount_minor,
-        goalCurrency: goal.currency,
-        siteCurrency,
-      })
-
-      // Deterministic id + ON CONFLICT DO NOTHING => once per session per goal. Stores the
-      // amount, its currency, and this beacon's attribution + timestamp.
-      await io.insertOrIgnore('conversions', {
-        id: conversionId(sessionId, goal.id),
-        site_id: String(siteId),
-        goal_id: goal.id,
-        visitor_id: visitorId,
-        session_id: sessionId,
-        value: goal.value ?? null,
-        // Currency is only stored alongside an amount. A currency with no amount
-        // would create rows that group into a revenue report contributing nothing,
-        // which reads as "this currency earned zero" rather than "no sale here".
-        amount_minor: amountMinor,
-        currency,
-        path,
-        referrer_source: clippedSource,
-        utm_source: utmParam(body.utm_source)?.slice(0, 128) ?? null,
-        utm_campaign: utmParam(body.utm_campaign)?.slice(0, 128) ?? null,
-        timestamp: now,
-      }).catch(() => {})
-    }
-  }
-  catch { /* goals/conversions are best-effort; never block the beacon */ }
+  // Runs AFTER the session insert above so the conversions.session_id FK is
+  // satisfied, and once per session per goal.
+  await recordConversions(io, { siteId: String(siteId), body, event: String(event), path, referrerSource: clippedSource, visitorId, sessionId, once: sessionId, now })
 
   return new Response(null, { status: 204, headers: CORS })
 }
