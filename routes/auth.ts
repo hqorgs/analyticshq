@@ -101,6 +101,11 @@ route.post('/api/me/avatar', 'Actions/Account/UploadAvatarAction').middleware('a
 route.delete('/api/me/avatar', 'Actions/Account/DeleteAvatarAction').middleware('auth').skipCsrf().rateLimit(20, 'minute')
 route.get('/api/avatars/{userId}', 'Actions/Account/ShowAvatarAction').middleware('auth').skipCsrf()
 
+// Rex theme picker on the account page (hqorgs/analyticshq#110). A plain form
+// POST that answers with a redirect and a cookie, so it needs no session; the
+// action checks the Origin instead (app/Support/web-theme.ts).
+route.post('/api/theme', 'Actions/Account/SaveThemeAction').skipCsrf().rateLimit(30, 'minute')
+
 // Social sign-in (GitHub, Google) via the native @stacksjs/socials drivers.
 // Under /api/** so the GET redirect + provider callback reach this process.
 route.get('/api/auth/{provider}/redirect', 'Actions/Auth/SocialRedirectAction').skipCsrf()
