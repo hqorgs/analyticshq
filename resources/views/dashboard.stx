@@ -23,6 +23,7 @@ import { listReachableSites, listSiteMembers } from '../../app/Analytics/access'
 import { tokenMatches } from '../../app/Analytics/connect'
 import { planForSite } from '../../app/Analytics/entitlements'
 import { foldRegions, splitRegion, subdivisionName } from '../../app/Analytics/regions'
+import { themeHead, themeStyleTag } from '../../app/Support/web-theme'
 import { cityLabel, foldCities, splitCity } from '../../app/Analytics/cities'
 import { liveSnapshot } from '../../app/Analytics/realtime'
 import { niceCeil, xTicks, yTicks } from '../../app/Support/chart-axis'
@@ -1554,9 +1555,12 @@ const readKeyCount = __readKeyCount
 // because viewer-timezone.test.ts pins the opening of this list.
 defineClientPayload({ activeSiteId, chartTz, cityGeo, countryTotals, exportPayload, installHtml, installOptions, installOriginStandin, liveNow, livePlaces, liveWhere, range, readKeyCount, regionGeo, savedTz, shareCapability, visitorTimelines, appMode })
 
+// The Rex theme picked on the account page (hqorgs/analyticshq#110): its
+// browser-bar colors here, its token overrides printed into the styles stack.
 useHead({
-  meta: [{ name: 'referrer', content: 'no-referrer' }],
+  meta: [{ name: 'referrer', content: 'no-referrer' }, ...themeHead(typeof cookies !== 'undefined' ? cookies : undefined).meta],
 })
+const themeStyle = themeStyleTag(typeof cookies !== 'undefined' ? cookies : undefined)
 
 useSeoMeta({
   title: "Dashboard - analyticshq",
@@ -2852,6 +2856,7 @@ onMount(() => {
     this page rather than the layout because the map is the only thing that uses
     it. Required, not cosmetic -- the tooltip rules in the config override it. --}}
 <link rel="stylesheet" href="/vendor/ts-maps.css">
+{!! themeStyle !!}
 @endpush
 
 {{-- A div rather than another main. The router container is owned by

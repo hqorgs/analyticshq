@@ -1,4 +1,10 @@
 <script server>
+import { resolveThemeIds, themeCards, themeHead, themeStyleTag } from '../../app/Support/web-theme'
+
+// First, before useSeoMeta: stx merges head metas by name alone, so once any
+// meta is set the dark theme-color would replace the light one.
+useHead(themeHead(typeof cookies !== 'undefined' ? cookies : undefined))
+
 useSeoMeta({
   title: "Account - analyticshq",
   // Auth-walled. Without this these pages were advertised as indexable while
@@ -25,6 +31,14 @@ if (authToken) {
 // The one value the client block reads. Declared rather than left to the implicit
 // bridge, which scraped the same name but handed it over untyped.
 defineClientPayload({ authed })
+
+// The Rex theme picked on the account page (hqorgs/analyticshq#110).
+const themeStyle = themeStyleTag(typeof cookies !== 'undefined' ? cookies : undefined)
+const themeIds = resolveThemeIds(typeof cookies !== 'undefined' ? cookies : undefined)
+const lightCards = themeCards('light', themeIds.light)
+const darkCards = themeCards('dark', themeIds.dark)
+const lightThemeName = lightCards.find(c => c.isOn)?.name ?? ''
+const darkThemeName = darkCards.find(c => c.isOn)?.name ?? ''
 </script>
 
 <script client>
@@ -339,7 +353,9 @@ onMount(() => {
 
 @extends('app')
 
-{{-- No <style> block, and no @push('styles'): rule 3 / §11.1. Tokens, body and
+{{-- No <style> block and no @push('styles'): rule 3 / §11.1. The Rex theme's
+    token overrides are printed raw at the top of the section; they are generated
+    per visitor in app/Support/web-theme.ts and stx lifts the tag into the head. Tokens, body and
     .wordmark are a preflight in config/css.ts; .card, .badge, .badge-pro,
     .avatar, .row and .skeleton are shortcuts there, and the two buttons this page
     spelled as `.btn .btn-primary` and `.btn .btn-ghost` are `btn-accent` and
@@ -347,6 +363,7 @@ onMount(() => {
     declaration by declaration they were always the same two. --}}
 
 @section('content')
+{!! themeStyle !!}
 <div class="min-h-[100dvh]">
   <header class="flex items-center justify-between mx-auto px-5 md:px-6 h-16 max-w-3xl">
     <StxLink to="/" class="text-lg wordmark"><img src="/brand-mark.svg" width="32" height="32" alt="" class="inline-block mr-2 align-middle">AnalyticsHQ</StxLink>
@@ -469,6 +486,37 @@ onMount(() => {
         </div>
         <StxLink to="/dashboard" class="px-4 py-2 text-sm btn-ghost">Open dashboard</StxLink>
       </div>
+    </section>
+
+    <section id="appearance" class="mb-5 p-6 card">
+      <div class="text-[var(--text-3)] text-xs tracking-wide uppercase [font-family:var(--mono)]">Appearance</div>
+      <p class="mt-1.5 text-sm text-text-2">Pick a light and a dark theme from the Rex catalog. Your system setting or the theme toggle decides which one shows.</p>
+
+      <form method="POST" action="/api/theme" class="mt-5">
+        <input type="hidden" name="scheme" value="light">
+        <div class="theme-group-head"><span class="font-semibold text-sm">Light themes</span><span class="text-[var(--text-3)] text-xs">{{ lightThemeName }}</span></div>
+        <div class="theme-grid">
+          @foreach (lightCards as c)
+          <button type="submit" name="theme" value="{{ c.id }}" class="{{ c.cls }}" style="{{ c.style }}" aria-pressed="{{ c.pressed }}">
+            <span class="theme-card-preview" aria-hidden="true"><span class="theme-card-line"></span><span class="is-short theme-card-line"></span><span class="theme-card-dots"><span></span><span></span><span></span></span></span>
+            <span class="theme-card-meta"><span class="theme-card-name">{{ c.name }}</span>@if (c.isDefault)<span class="theme-card-tag">Default</span>@endif</span>
+          </button>
+          @endforeach
+        </div>
+      </form>
+
+      <form method="POST" action="/api/theme" class="mt-6">
+        <input type="hidden" name="scheme" value="dark">
+        <div class="theme-group-head"><span class="font-semibold text-sm">Dark themes</span><span class="text-[var(--text-3)] text-xs">{{ darkThemeName }}</span></div>
+        <div class="theme-grid">
+          @foreach (darkCards as c)
+          <button type="submit" name="theme" value="{{ c.id }}" class="{{ c.cls }}" style="{{ c.style }}" aria-pressed="{{ c.pressed }}">
+            <span class="theme-card-preview" aria-hidden="true"><span class="theme-card-line"></span><span class="is-short theme-card-line"></span><span class="theme-card-dots"><span></span><span></span><span></span></span></span>
+            <span class="theme-card-meta"><span class="theme-card-name">{{ c.name }}</span>@if (c.isDefault)<span class="theme-card-tag">Default</span>@endif</span>
+          </button>
+          @endforeach
+        </div>
+      </form>
     </section>
 
     <section class="mb-5 card">
