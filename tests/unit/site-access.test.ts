@@ -165,11 +165,15 @@ describe('platform admins', () => {
 
 describe('what a platform admin is shown and given', () => {
   test('their own sites get the unbilled, unlimited tier', () => {
+    // planForSite resolves the owner and asks planForUser, which the site
+    // count on POST /api/sites asks directly (#50), so both get the same answer.
     const src = read('app/Analytics/entitlements.ts')
-    const i = src.indexOf('export async function planForSite')
+    const site = src.slice(src.indexOf('export async function planForSite'))
+    expect(site.slice(0, site.indexOf('\n}\n'))).toContain('return planForUser(ownerId)')
+    const i = src.indexOf('export async function planForUser')
     const body = src.slice(i, src.indexOf('\n}\n', i))
-    expect(body).toContain('if (await isPlatformAdmin(ownerId))')
-    expect(body.indexOf('isPlatformAdmin(ownerId)')).toBeLessThan(body.indexOf('userIsPro(ownerId)'))
+    expect(body).toContain('if (await isPlatformAdmin(userId))')
+    expect(body.indexOf('isPlatformAdmin(userId)')).toBeLessThan(body.indexOf('userIsPro(userId)'))
     expect(body).toContain('SELF_HOSTED_FEATURES')
   })
 

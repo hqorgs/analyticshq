@@ -59,17 +59,24 @@ describe('the plan catalogue', () => {
     // A missing key reads as `undefined`, and `count >= undefined` is false —
     // so a typo here would silently unlock rather than deny.
     for (const [name, limits] of Object.entries(PLAN_LIMITS)) {
-      expect({ name, teammates: typeof limits.teammates }).toEqual({ name, teammates: 'number' })
+      expect({ name, teammates: typeof limits.teammates, sites: typeof limits.sites }).toEqual({ name, teammates: 'number', sites: 'number' })
       expect(Number.isNaN(limits.teammates)).toBe(false)
+      expect(Number.isNaN(limits.sites)).toBe(false)
     }
   })
 
   test('only enforced limits are declared', () => {
-    // The pricing page also advertises 1 site, 10k events and 30-day retention
-    // on Free. None are enforced anywhere, and listing them here would recreate
+    // The pricing page also advertises 10k events and 30-day retention on
+    // Free. Neither is enforced anywhere, and listing them here would recreate
     // exactly what `plan` already was: scaffolding that reads as a feature.
     for (const limits of Object.values(PLAN_LIMITS))
-      expect(Object.keys(limits)).toEqual(['teammates'])
+      expect(Object.keys(limits)).toEqual(['teammates', 'sites'])
+  })
+
+  test('free owns one site, as the pricing page says, and pro is unbounded (#50)', () => {
+    expect(PLAN_LIMITS[DEFAULT_PLAN]!.sites).toBe(1)
+    expect(isUnlimited(PLAN_LIMITS[PAID_PLAN]!.sites)).toBe(true)
+    expect(isUnlimited(SELF_HOSTED_LIMITS.sites)).toBe(true)
   })
 
   test('self-hosted is unlimited', () => {
@@ -80,8 +87,10 @@ describe('the plan catalogue', () => {
   test('a capability is a separate catalogue, not a widened limit', () => {
     // PlanLimits stays numeric. Mixing a boolean into it makes limits[resource]
     // a `number | boolean` and requirePlanAllows stops compiling in three places.
-    for (const limits of Object.values(PLAN_LIMITS))
-      expect(Object.keys(limits)).toEqual(['teammates'])
+    for (const limits of Object.values(PLAN_LIMITS)) {
+      for (const value of Object.values(limits))
+        expect(typeof value).toBe('number')
+    }
     for (const features of Object.values(PLAN_FEATURES))
       expect(Object.keys(features)).toEqual(['csvImport'])
   })
@@ -188,6 +197,11 @@ describe('limitReachedMessage', () => {
     expect(msg).toMatch(/self-host|contact/i)
   })
 
+  test('the site refusal talks about sites, not teammates', () => {
+    const msg = limitReachedMessage('sites', 1, DEFAULT_PLAN)
+    expect(msg).toBe('Free includes 1 site. Upgrade to Pro for unlimited sites.')
+  })
+
   test('names the resource and the limit', () => {
     expect(limitReachedMessage('teammates', 100, PAID_PLAN)).toContain('100')
     expect(limitReachedMessage('teammates', 100, PAID_PLAN)).toContain('teammates')
@@ -219,6 +233,18 @@ describe('how "is this account paying" is resolved', () => {
     // enforcement says Pro.
     expect(meAction).toContain('userIsPro')
     expect(meAction).not.toContain('hasActiveSubscription')
+  })
+
+  test('creating a site is gated on the account plan, and only creating (#50)', () => {
+    const http = code('app/Analytics/http.ts')
+    const handler = http.slice(http.indexOf("handlers.post('/api/sites',"), http.indexOf('function isValidTimeZone'))
+    expect(handler).toContain('planForUser(Number(uid))')
+    expect(handler).toContain('limits.sites')
+    expect(handler).toContain('402')
+    // Counted before the insert, so the refused site is never written.
+    expect(handler.indexOf('limits.sites')).toBeLessThan(handler.indexOf("insertInto('sites')"))
+    // planForSite and planForUser share one answer: the site asks for its owner's.
+    expect(entitlements).toContain('return planForUser(ownerId)')
   })
 
   test('a site resolves its plan from its OWNER', () => {

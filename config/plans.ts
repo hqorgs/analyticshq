@@ -11,11 +11,11 @@
  *
  * ## Only enforced limits live here
  *
- * The pricing page also advertises 1 site, 10k events/month and 30-day
- * retention on Free. None of those are enforced anywhere today, and none are
- * listed below. Declaring a limit nothing reads is what `plan` already was —
- * scaffolding that reads as a feature. Add each one here when the code that
- * enforces it lands, not before.
+ * The pricing page also advertises 10k events/month and 30-day retention on
+ * Free. Neither is enforced anywhere today, and neither is listed below.
+ * Declaring a limit nothing reads is what `plan` already was: scaffolding that
+ * reads as a feature. Add each one here when the code that enforces it lands,
+ * not before. The site count is enforced by POST /api/sites (hqorgs/analyticshq#50).
  */
 
 /** Caps a plan imposes. One entry per limit that is actually enforced. */
@@ -26,11 +26,17 @@ export interface PlanLimits {
    * works without special-casing.
    */
   teammates: number
+  /**
+   * How many sites the account may own. Checked only when a site is created,
+   * so an account already over the limit keeps every site it has and is
+   * refused only the next one.
+   */
+  sites: number
 }
 
 export const PLAN_LIMITS: Record<string, PlanLimits> = {
-  free: { teammates: 0 },
-  pro: { teammates: Number.POSITIVE_INFINITY },
+  free: { teammates: 0, sites: 1 },
+  pro: { teammates: Number.POSITIVE_INFINITY, sites: Number.POSITIVE_INFINITY },
 }
 
 /**
@@ -90,7 +96,7 @@ export const PAID_PLAN = 'pro'
  * own copy. See `billingEnabled()`.
  */
 export const SELF_HOSTED_PLAN = 'self-hosted'
-export const SELF_HOSTED_LIMITS: PlanLimits = { teammates: Number.POSITIVE_INFINITY }
+export const SELF_HOSTED_LIMITS: PlanLimits = { teammates: Number.POSITIVE_INFINITY, sites: Number.POSITIVE_INFINITY }
 
 /**
  * Is this the hosted service that actually charges?
@@ -133,5 +139,7 @@ export function limitReachedMessage(resource: string, limit: number, plan: strin
     return `You have reached the Pro limit of ${limit} ${resource}. `
     + `analyticshq is open source, so self-host for unlimited ${resource} or contact us to raise it.`
   }
+  if (resource === 'sites')
+    return `Free includes ${limit} site. Upgrade to Pro for unlimited sites.`
   return `Inviting ${resource} is a Pro feature. Upgrade to add people to this site.`
 }

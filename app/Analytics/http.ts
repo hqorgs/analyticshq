@@ -26,7 +26,7 @@ import { formatCount, renderBadge, renderSparkline, sanitizeLabel } from './badg
 import { capacityReport, coreCount, cpuLoadCheck, dbConnectionsCheck, disk, diskCheck, gatewayMemory, gatewayMemoryCheck, hostMemoryCheck, liveStreamsCheck, load15, loopbackConnections, loopbackPortsCheck, meminfo, portRangeSize } from './capacity'
 import { CONNECT_MAX_ROWS, describeFields, parseFieldList, planQuery, shapeRow, shareTokenVerdict } from './connect'
 import { checkDomainShape, snippetFor, verifyDomainDns } from './custom-domain'
-import { planForSite } from './entitlements'
+import { planForSite, planForUser } from './entitlements'
 import { normalizeEnvironment } from './environment'
 import { serializeEventProperties } from './event-properties'
 import { estimateRows, FATHOM_MAX_ROWS_PER_REQUEST, FATHOM_MAX_UPLOAD_BYTES, FATHOM_PAGE_VIEW_PREFIX, FATHOM_SESSION_PREFIX, fathomBasename, fathomImportWarnings, readFathomExport, toRecords as fathomRecords } from './fathom-import'
@@ -1618,6 +1618,16 @@ handlers.post('/api/sites', async (request) => {
   ))?.[0]
   if (clash)
     return json({ error: `You already have a site called "${name}".`, site: String(clash.id) }, 409)
+
+  // The plan's site count (hqorgs/analyticshq#50). Checked here and nowhere
+  // else, so an account already over the limit keeps every site it has and is
+  // refused only a new one. 402 with the upgrade link, like requirePlanAllows.
+  const { plan, limits } = await planForUser(Number(uid))
+  if (!isUnlimited(limits.sites)) {
+    const owned = (await db.unsafe(`SELECT COUNT(*) AS n FROM sites WHERE owner_id = $1`, [Number(uid)]))?.[0] as { n?: number | string } | undefined
+    if (Number(owned?.n ?? 0) >= limits.sites)
+      return json({ error: limitReachedMessage('sites', limits.sites, plan), plan, upgradeUrl: '/pricing' }, 402)
+  }
 
   // Unguessable, server-minted id — never trust a caller-supplied one (that would
   // reopen the land-grab of a live public site-id).

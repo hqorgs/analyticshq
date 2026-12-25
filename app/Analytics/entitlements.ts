@@ -99,14 +99,26 @@ export async function planForSite(siteId: string): Promise<ResolvedPlan> {
   if (ownerId == null)
     return { plan: DEFAULT_PLAN, limits: PLAN_LIMITS[DEFAULT_PLAN]!, features: PLAN_FEATURES[DEFAULT_PLAN]! }
 
+  return planForUser(ownerId)
+}
+
+/**
+ * The plan a user is on, for a limit that belongs to the account rather than
+ * to one site: how many sites they may own (hqorgs/analyticshq#50). Same
+ * rules as `planForSite`, which resolves the owner and then asks this.
+ */
+export async function planForUser(userId: number): Promise<ResolvedPlan> {
+  if (!billingEnabled())
+    return { plan: SELF_HOSTED_PLAN, limits: SELF_HOSTED_LIMITS, features: SELF_HOSTED_FEATURES }
+
   // A platform admin runs this install (app/Analytics/access.ts), and the sites
   // they own are the operator's own, so they get what a self-hosted install
   // gets: every feature, no limits, never billed. Only the flag on the row
   // grants it, the same flag that grants admin access.
-  if (await isPlatformAdmin(ownerId))
+  if (await isPlatformAdmin(userId))
     return { plan: SELF_HOSTED_PLAN, limits: SELF_HOSTED_LIMITS, features: SELF_HOSTED_FEATURES }
 
-  const pro = await userIsPro(ownerId)
+  const pro = await userIsPro(userId)
   const plan = pro ? PAID_PLAN : DEFAULT_PLAN
   return { plan, limits: PLAN_LIMITS[plan]!, features: PLAN_FEATURES[plan]! }
 }
