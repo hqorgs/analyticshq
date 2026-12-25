@@ -19,7 +19,7 @@ import { SETTINGS_READ_KEY_NAME } from '../Support/read-key'
 import { mintSiteToken, revokeSiteTokens, SITE_SCOPES, siteForToken } from '../Support/site-tokens'
 import { readCookieValue } from '../Support/social'
 import { tzCookie, validTimeZone } from '../Support/timezone'
-import { ASSIGNABLE_ROLES, isAssignableRole, listReachableSites, listSiteMembers, resolveSiteRole, satisfies, siteExists } from './access'
+import { listReachableSites, listSiteMembers, resolveSiteRole, satisfies, siteExists } from './access'
 import { ALERT_CONDITIONS, ALERT_METRICS, isAlertCondition, isAlertMetric, isRelative } from './alerts'
 import { appDimensions, declaresApp, hashInstall, mintAppSecret, readAppClient, withAppProperties } from './app-mode'
 import { formatCount, renderBadge, renderSparkline, sanitizeLabel } from './badge'
@@ -36,7 +36,8 @@ import { computeFunnel, FUNNEL_SCOPES, isFunnelScope, parseSteps, validateSteps 
 import { buildInsert, GA_PAGE_VIEW_PREFIX, GA_SESSION_PREFIX, synthesizeRecord } from './ga-import'
 import { fetchGa4History, importWarnings, normalizePropertyId, parseServiceAccountKey } from './ga4'
 import { cityFromIp, geoPermits, regionFromIp } from './geo'
-import { expiryFrom, hashToken, inviteRefusal, looksLikeEmail, mintToken, normalizeEmail } from './invites'
+import { expiryFrom, hashToken, inviteRefusal, mintToken } from './invites'
+import { checkInput } from '../Support/action-input'
 import { formatMinor, normalizeCurrency, resolveConversionAmount, toMinorUnits } from './money'
 import { liveStats, maxStreams, openLiveStream, pokeLive, sharedSnapshot } from './realtime'
 import { foldRegions } from './regions'
@@ -1299,11 +1300,12 @@ handlers.post('/api/sites/{siteId}/members', async (request) => {
 
   const body = request.jsonBody ?? {}
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
-  const role = body.role
   if (!email)
     return json({ error: 'email is required' }, 400)
-  if (!isAssignableRole(role))
-    return json({ error: `role must be one of ${ASSIGNABLE_ROLES.join(', ')}` }, 400)
+  const checked = await checkInput<{ role: SiteRole }>({ role: body.role }, { role: 'AssignableRole' })
+  if (!checked.ok)
+    return json({ error: checked.message }, 400)
+  const { role } = checked.value
 
   const capped = await requirePlanAllows(siteId, 'teammates', await teammateCount(siteId))
   if (capped)
@@ -1453,12 +1455,13 @@ handlers.post('/api/sites/{siteId}/invites', async (request) => {
   }
 
   const body = request.jsonBody ?? {}
-  const email = normalizeEmail(body.email)
-  const role = body.role
-  if (!looksLikeEmail(email))
-    return json({ error: 'A valid email address is required' }, 400)
-  if (!isAssignableRole(role))
-    return json({ error: `role must be one of ${ASSIGNABLE_ROLES.join(', ')}` }, 400)
+  const checked = await checkInput<{ email: string, role: SiteRole }>(
+    { email: body.email, role: body.role },
+    { email: 'InviteEmail', role: 'AssignableRole' },
+  )
+  if (!checked.ok)
+    return json({ error: checked.message }, 400)
+  const { email, role } = checked.value
 
   const site = (await pgq(`SELECT owner_id, name FROM sites WHERE id = ? LIMIT 1`, [String(siteId)]))?.[0]
 
