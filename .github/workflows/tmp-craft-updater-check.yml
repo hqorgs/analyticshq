@@ -1,0 +1,145 @@
+# Temporary: checks only, no deploy. Deleted with its branch.
+name: Temporary Craft updater check
+
+on:
+  push:
+    branches: [tmp/craft-updater-check]
+
+permissions:
+  contents: read
+
+env:
+  GITHUB_TOKEN: ${{ github.token }}
+
+jobs:
+  lint:
+    strategy:
+      matrix:
+        os: [ubuntu-latest]
+      fail-fast: false
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Use cached node_modules
+        uses: actions/cache@v5
+        with:
+          path: node_modules
+          # Exact key only. A prefix fallback restored an older tree, `bun install`
+          # left its stale nested @stacksjs copies in place (it does not prune), and
+          # the first job saved that under the new lock's key, so the build got an
+          # exact hit on a tree the lock does not describe. v2 skips that entry.
+          key: node-modules-v2-${{ hashFiles('**/bun.lock') }}
+
+      - name: Install dependencies
+        run: bun install
+
+      - name: Lint
+        run: bun buddy lint
+
+  typecheck:
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      matrix:
+        os: [ubuntu-latest]
+      fail-fast: false
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v6
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Use cached node_modules
+        uses: actions/cache@v5
+        with:
+          path: node_modules
+          # Exact key only. A prefix fallback restored an older tree, `bun install`
+          # left its stale nested @stacksjs copies in place (it does not prune), and
+          # the first job saved that under the new lock's key, so the build got an
+          # exact hit on a tree the lock does not describe. v2 skips that entry.
+          key: node-modules-v2-${{ hashFiles('**/bun.lock') }}
+
+      - name: Install dependencies
+        run: bun install
+
+      - name: Typecheck
+        run: bunx --bun tsc --noEmit
+
+      # tsc cannot see inside .stx, so the templates' script blocks and {{ }}
+      # expressions are checked by stx's own checker. Through the package script
+      # so the --lib list of ambient types/ files lives in one place. The checker
+      # exits 1 on errors but 0 on warnings, so the summary line is the gate;
+      # `set -o pipefail` carries an error exit through the tee. Same shape as
+      # bughq's, loghq's and reportshq's.
+      - name: Typecheck views
+        run: |
+          set -o pipefail
+          bun run typecheck:views | tee /tmp/stx-typecheck.log
+          if ! grep -qE '0 error\(s\), 0 warning\(s\)' /tmp/stx-typecheck.log; then
+            echo "::error::stx typecheck is not clean, see the log above"
+            exit 1
+          fi
+
+  test:
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        os: [ubuntu-latest]
+      fail-fast: false
+
+    services:
+      redis:
+        image: redis:latest
+        ports:
+          - 6379:6379
+
+      mysql:
+        image: mysql:latest
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: test_db
+          MYSQL_USER: user
+          MYSQL_PASSWORD: password
+        ports:
+          - 3306:3306
+
+      dynamodb:
+        image: amazon/dynamodb-local
+        ports:
+          - 8000:8000
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v6
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Use cached node_modules
+        uses: actions/cache@v5
+        with:
+          path: node_modules
+          # Exact key only. A prefix fallback restored an older tree, `bun install`
+          # left its stale nested @stacksjs copies in place (it does not prune), and
+          # the first job saved that under the new lock's key, so the build got an
+          # exact hit on a tree the lock does not describe. v2 skips that entry.
+          key: node-modules-v2-${{ hashFiles('**/bun.lock') }}
+
+      - name: Install Dependencies
+        run: bun install
+
+      - name: Test Suite
+        env:
+          AWS_DYNAMODB_ENDPOINT: http://localhost:8000
+        run: bun run test
