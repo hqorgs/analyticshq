@@ -96,7 +96,7 @@
     "@stacksjs/stx": "0.2.1077",
     "@ts-analytics/tracking": "^0.1.17",
     "bun-plugin-stx": "0.2.1077",
-    "craft-native": "^0.0.597",
+    "craft-native": "^0.0.614",
     "mmdb-lib": "^3.0.3",
     "stacks": "^0.76.10",
     "stripe": "23.0.1",
