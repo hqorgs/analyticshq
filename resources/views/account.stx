@@ -240,7 +240,10 @@ async function pickAvatar(e: Event): Promise<void> {
   input.value = ''
   if (!file || avatarBusy())
     return
-  if (!/^image\//.test(file.type)) {
+  // startsWith, not /^image\// : stx's client compiler reads the `//` inside
+  // that regex as a comment and loses count of braces after it, then drops
+  // repeated local declarations in later functions (stacksjs/stx#2367).
+  if (!file.type.startsWith('image/')) {
     avatarNote.set('Pick an image file: PNG, JPEG or WebP.')
     return
   }
@@ -307,6 +310,119 @@ async function removeAvatar(): Promise<void> {
   }
 }
 
+// --- Billing (#46) ---------------------------------------------------------
+// The plan after checkout: when it renews or ends, cancel at the end of the
+// period, resume before then, and the Stripe portal for the card and invoices.
+// /api/billing answers with what applies, so this block only shows it.
+interface BillingInvoice { id: string, number: string | null, status: string | null, created: string, total: number, currency: string, url: string | null, pdf: string | null }
+interface BillingAnswer {
+  enabled?: boolean
+  error?: string
+  url?: string
+  line?: string
+  summary?: { status: string }
+  actions?: { cancel: boolean, resume: boolean, portal: boolean }
+  invoices?: BillingInvoice[]
+}
+const billingOn: StxSignal<boolean> = state(false)
+const billingStatus: StxSignal<string> = state('free')
+const billingLine: StxSignal<string> = state('')
+const canCancel: StxSignal<boolean> = state(false)
+const canResume: StxSignal<boolean> = state(false)
+const canPortal: StxSignal<boolean> = state(false)
+const invoices = state<BillingInvoice[]>([])
+const billingBusy: StxSignal<boolean> = state(false)
+const billingError: StxSignal<string> = state('')
+// Cancel asks once more before it calls Stripe: a second click on the same
+// button is the confirmation, and anything else puts the first one back.
+const confirmingCancel: StxSignal<boolean> = state(false)
+
+function applyBilling(d: BillingAnswer): void {
+  if (d.summary)
+    billingStatus.set(d.summary.status)
+  billingLine.set(d.line ?? '')
+  canCancel.set(d.actions?.cancel === true)
+  canResume.set(d.actions?.resume === true)
+  canPortal.set(d.actions?.portal === true)
+  if (Array.isArray(d.invoices))
+    invoices.set(d.invoices)
+}
+
+async function loadBilling(): Promise<void> {
+  try {
+    const r = await fetch('/api/billing', { credentials: 'same-origin' })
+    if (!r.ok)
+      return
+    const d = await r.json() as BillingAnswer
+    billingOn.set(d.enabled === true)
+    applyBilling(d)
+  }
+  catch {}
+}
+
+async function billingPost(path: string): Promise<BillingAnswer | null> {
+  billingBusy.set(true)
+  billingError.set('')
+  try {
+    const r = await fetch(path, { method: 'POST', credentials: 'same-origin' })
+    const d = await r.json().catch(() => ({})) as BillingAnswer
+    if (!r.ok) {
+      billingError.set(d.error || 'Something went wrong. Please try again.')
+      return null
+    }
+    return d
+  }
+  catch {
+    billingError.set('Could not reach the server. Check your connection and try again.')
+    return null
+  }
+  finally {
+    billingBusy.set(false)
+  }
+}
+
+async function openPortal(): Promise<void> {
+  if (billingBusy())
+    return
+  const d = await billingPost('/api/billing/portal')
+  if (d?.url)
+    navigate(d.url, { reload: true })
+}
+
+async function cancelPlan(): Promise<void> {
+  if (billingBusy())
+    return
+  if (!confirmingCancel()) {
+    confirmingCancel.set(true)
+    return
+  }
+  confirmingCancel.set(false)
+  const d = await billingPost('/api/billing/cancel')
+  if (d)
+    applyBilling(d)
+}
+
+function keepPlan(): void {
+  confirmingCancel.set(false)
+}
+
+async function resumePlan(): Promise<void> {
+  if (billingBusy())
+    return
+  const d = await billingPost('/api/billing/resume')
+  if (d)
+    applyBilling(d)
+}
+
+function money(minor: number, currency: string): string {
+  try {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency: currency.toUpperCase() }).format(minor / 100)
+  }
+  catch {
+    return `${(minor / 100).toFixed(2)} ${currency.toUpperCase()}`
+  }
+}
+
 async function loadAccount(): Promise<void> {
   loadError.set('')
   try {
@@ -338,6 +454,9 @@ async function loadAccount(): Promise<void> {
     admin.set(d.platformAdmin === true)
     twoFaEnabled.set(u.two_factor_enabled === true)
     loaded.set(true)
+    // A platform admin is never billed, so there is no plan to load.
+    if (d.platformAdmin !== true)
+      void loadBilling()
   }
   catch {
     loadError.set('Could not reach the server. Check your connection and try again.')
@@ -470,11 +589,14 @@ onMount(() => {
           @if (admin())
             <div class="mt-1 text-text-3 text-xs">This account runs the install: every site is open to it, and its own sites have every feature with no limits. Never billed.</div>
           @endif
+          @if (!admin() && billingLine())
+            <div class="mt-1 text-text-3 text-xs" :text="billingLine()"></div>
+          @endif
         </div>
         @if (admin())
           <StxLink to="/dashboard" class="px-4 py-2 text-sm whitespace-nowrap btn-ghost">All sites</StxLink>
         @elseif (pro())
-          <StxLink to="/pricing" class="px-4 py-2 text-sm btn-ghost">Manage plan</StxLink>
+          <a href="#billing" class="px-4 py-2 text-sm whitespace-nowrap btn-ghost">Manage plan</a>
         @else
           <StxLink to="/pricing" class="px-4 py-2 text-sm btn-accent">Upgrade to Pro</StxLink>
         @endif
@@ -487,6 +609,58 @@ onMount(() => {
         <StxLink to="/dashboard" class="px-4 py-2 text-sm btn-ghost">Open dashboard</StxLink>
       </div>
     </section>
+
+    {{-- Billing (#46): shown once there is a subscription to manage, current or
+         past. The rows and buttons come from /api/billing, which says which
+         of cancel, resume and the portal apply. --}}
+    @if (!admin() && billingOn() && billingStatus() !== 'free')
+      <section id="billing" class="mb-5 card">
+        <div class="px-6 py-4">
+          <div class="text-[var(--text-3)] text-xs tracking-wide uppercase [font-family:var(--mono)]">Billing</div>
+          <p class="mt-1.5 text-sm text-text-2" :text="billingLine()"></p>
+
+          @if (billingError())
+            <div role="alert" class="mt-3 py-2 err notice-box" :text="billingError()"></div>
+          @endif
+
+          @if (confirmingCancel())
+            <p class="mt-3 text-sm text-text-2">Pro stays on until the end of the period you paid for, then this account moves to Free. You can resume any time before then.</p>
+          @endif
+
+          <div class="flex flex-wrap gap-2.5 items-center mt-4">
+            @if (canPortal())
+              <button type="button" @click="openPortal" :disabled="billingBusy()" :aria-busy="billingBusy()" class="px-4 py-2 text-sm btn-ghost">Payment method and invoices</button>
+            @endif
+            @if (canResume())
+              <button type="button" @click="resumePlan" :disabled="billingBusy()" :aria-busy="billingBusy()" class="px-4 py-2 text-sm btn-accent">Resume Pro</button>
+            @endif
+            @if (canCancel())
+              <button type="button" @click="cancelPlan" :disabled="billingBusy()" :aria-busy="billingBusy()" class="px-4 py-2 text-sm btn-danger" :text="confirmingCancel() ? 'Yes, cancel at period end' : 'Cancel plan'"></button>
+            @endif
+            @if (confirmingCancel())
+              <button type="button" @click="keepPlan" class="px-4 py-2 text-sm btn-ghost">Keep Pro</button>
+            @endif
+            @if (billingStatus() === 'canceled')
+              <StxLink to="/pricing" class="px-4 py-2 text-sm btn-accent">Choose a plan</StxLink>
+            @endif
+          </div>
+        </div>
+
+        @if (invoices().length > 0)
+          <div class="row-rule px-6 py-4">
+            <div class="text-[var(--text-3)] text-xs tracking-wide uppercase [font-family:var(--mono)]">Invoices</div>
+            <ul class="m-0 mt-2 p-0 list-none">
+              <li x-for="inv in invoices()" :key="inv.id" class="flex gap-3 items-center justify-between py-2 text-sm">
+                <span class="text-text-2" x-text="fmtDate(inv.created)"></span>
+                <span class="text-text-3 mono" x-text="inv.number || ''"></span>
+                <span class="ml-auto" x-text="money(inv.total, inv.currency)"></span>
+                <a :href="inv.url || inv.pdf || '#billing'" class="text-accent" target="_blank" rel="noopener">View</a>
+              </li>
+            </ul>
+          </div>
+        @endif
+      </section>
+    @endif
 
     <section id="appearance" class="mb-5 p-6 card">
       <div class="text-[var(--text-3)] text-xs tracking-wide uppercase [font-family:var(--mono)]">Appearance</div>
