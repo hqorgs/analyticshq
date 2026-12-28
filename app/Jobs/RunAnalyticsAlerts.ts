@@ -4,6 +4,7 @@ import { db } from '@stacksjs/database'
 import { Job } from '@stacksjs/queue'
 import { deliver } from '../Alerts/delivery'
 import { evaluate, inCooldown, isRelative, observationWindow, observe } from '../Analytics/alerts'
+import { teamRecipients } from '../Analytics/notify'
 
 /**
  * Check every live alert and notify whoever asked (#24).
@@ -112,12 +113,20 @@ export async function runAnalyticsAlerts(now: Date = new Date()): Promise<AlertR
       // trains people to mute the channel.
       await markFired(alert.id, now)
 
+      // The team hears about it too (#47). A failed lookup must not cost the
+      // alert its own recipients, so it falls back to none.
+      const teamEmails = await teamRecipients(alert.site_id, 'alerts').catch((error: unknown) => {
+        log.error(`[alerts] could not load the team for ${alert.site_id}`, error)
+        return [] as string[]
+      })
+
       const { delivered, failed } = await deliver({
         alert,
         siteId: alert.site_id,
         siteName: alert.site_name || alert.site_id,
         evaluation,
         window: observationWindow(Number(alert.window_minutes), now),
+        teamEmails,
       })
 
       result.delivered += delivered

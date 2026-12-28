@@ -24,6 +24,7 @@ import type { AlertRow, Evaluation } from '../Analytics/alerts'
 import { config } from '@stacksjs/config'
 import { log } from '@stacksjs/logging'
 import { normalizeOrigin } from '../Analytics/install'
+import { mergeRecipients } from '../Analytics/notify'
 import { headlineFor, metricLabel, sendAnalyticsAlert, windowLabel } from '../Mail/AnalyticsAlert'
 import { checkWebhookUrl } from './url-safety'
 
@@ -52,6 +53,12 @@ export interface DeliveryContext {
   siteName: string
   evaluation: Evaluation
   window: { from: Date, to: Date }
+  /**
+   * The site's team who want alerts (#47, app/Analytics/notify.ts). Added to
+   * the alert's own email recipients, never instead of them, with each address
+   * sent to once.
+   */
+  teamEmails?: readonly string[]
 }
 
 /** Outbound requests get a short leash — a hung webhook must not stall the run. */
@@ -204,8 +211,21 @@ export async function postJson(url: string, body: unknown): Promise<boolean> {
  *
  * Each channel is independent: one failure is counted and the rest still run.
  */
+/**
+ * Every channel one firing goes to (#47): the alert's own email addresses and
+ * the team's, each address once, then its Slack and webhook channels as they
+ * were configured.
+ */
+export function deliveryChannels(configured: readonly AlertChannel[], teamEmails: readonly string[]): AlertChannel[] {
+  const emails = mergeRecipients(configured.filter(c => c.type === 'email' && c.to).map(c => c.to as string), teamEmails)
+  return [
+    ...emails.map(to => ({ type: 'email' as const, to })),
+    ...configured.filter(c => c.type !== 'email'),
+  ]
+}
+
 export async function deliver(context: DeliveryContext): Promise<{ delivered: number, failed: number }> {
-  const channels = parseChannels(context.alert.channels)
+  const channels = deliveryChannels(parseChannels(context.alert.channels), context.teamEmails ?? [])
   let delivered = 0
   let failed = 0
 

@@ -64,7 +64,8 @@ export async function sendAnalyticsDigest(options: AnalyticsDigestOptions): Prom
       topPages: summary.topPages.map(r => ({ label: r.label, views: num(r.views) })),
       topSources: summary.topSources.map(r => ({ label: r.label, views: num(r.views) })),
       dashboardUrl: `${appUrl}/dashboard?site=${encodeURIComponent(siteId)}`,
-      settingsUrl: `${appUrl}/dashboard?site=${encodeURIComponent(siteId)}`,
+      // The reader's own switches (#47): the team panel's Your email block.
+      settingsUrl: `${appUrl}/dashboard?site=${encodeURIComponent(siteId)}&settings=open#notifications`,
       year: new Date().getFullYear(),
     },
     subject,

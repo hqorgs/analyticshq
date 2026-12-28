@@ -1,6 +1,7 @@
 import { log } from '@stacksjs/logging'
 import { db } from '@stacksjs/database'
 import { Job } from '@stacksjs/queue'
+import { teamRecipients } from '../Analytics/notify'
 import { siteSummary } from '../Analytics/summary'
 import { sendAnalyticsDigest } from '../Mail/AnalyticsDigest'
 
@@ -41,7 +42,6 @@ interface DueSite {
   id: string
   name: string | null
   settings: string | null
-  email: string | null
 }
 
 /** Which cadences are due on this date, in UTC. */
@@ -80,8 +80,8 @@ export async function runAnalyticsDigest(now: Date = new Date()): Promise<{ sent
   let sites: DueSite[]
   try {
     sites = await db.unsafe(
-      `SELECT s.id, s.name, s.settings, u.email
-       FROM sites s JOIN users u ON u.id = s.owner_id
+      `SELECT s.id, s.name, s.settings
+       FROM sites s
        WHERE s.settings IS NOT NULL AND s.settings <> ''`,
     ) as DueSite[]
   }
@@ -96,7 +96,7 @@ export async function runAnalyticsDigest(now: Date = new Date()): Promise<{ sent
 
   for (const site of sites ?? []) {
     const cadence = cadenceOf(site.settings)
-    if (!cadence || !due.includes(cadence) || !site.email) {
+    if (!cadence || !due.includes(cadence)) {
       skipped++
       continue
     }
@@ -109,20 +109,33 @@ export async function runAnalyticsDigest(now: Date = new Date()): Promise<{ sent
         continue
       }
 
-      // The mailer reports delivery failure as `success: false` rather than
-      // throwing, so this counter has to read the return value. Counting the call
-      // instead reported "sent 1" against a refused SMTP connection.
-      const ok = await sendAnalyticsDigest({
-        to: site.email,
-        siteId: site.id,
-        siteName: site.name || site.id,
-        summary,
-        cadence,
-      })
-      if (ok)
-        sent++
-      else
-        failed++
+      // The owner and every accepted member who has not switched the digest
+      // off for themselves (#47, app/Analytics/notify.ts). The summary is
+      // computed once and each person gets their own copy.
+      const recipients = await teamRecipients(site.id, 'digest')
+      if (!recipients.length) {
+        skipped++
+        continue
+      }
+      for (const address of recipients) {
+        const ok = await sendAnalyticsDigest({
+          to: address,
+          siteId: site.id,
+          siteName: site.name || site.id,
+          summary,
+          cadence,
+        }).catch((error: unknown) => {
+          log.error(`[digest] failed for one recipient of site ${site.id}`, error)
+          return false
+        })
+        // The mailer reports delivery failure as `success: false` rather than
+        // throwing, so this counter has to read the return value. Counting the
+        // call instead reported "sent 1" against a refused SMTP connection.
+        if (ok)
+          sent++
+        else
+          failed++
+      }
     }
     catch (error) {
       // Logged, not rethrown: see the note above about one site not stopping the rest.

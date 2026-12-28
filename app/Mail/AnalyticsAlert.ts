@@ -98,7 +98,8 @@ export async function sendAnalyticsAlert(options: AnalyticsAlertOptions): Promis
       windowLabel: windowLabel(Number(alert.window_minutes)),
       accent: isDrop ? '#f0806c' : '#46d3c0',
       dashboardUrl: `${appUrl}/dashboard?site=${encodeURIComponent(siteId)}`,
-      settingsUrl: `${appUrl}/dashboard?site=${encodeURIComponent(siteId)}`,
+      // The reader's own switches (#47): the team panel's Your email block.
+      settingsUrl: `${appUrl}/dashboard?site=${encodeURIComponent(siteId)}&settings=open#notifications`,
       year: window.to.getFullYear(),
     },
     subject,
