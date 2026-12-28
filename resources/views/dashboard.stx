@@ -24,6 +24,7 @@ import { tokenMatches } from '../../app/Analytics/connect'
 import { planForSite, siteOwnerId } from '../../app/Analytics/entitlements'
 import { countAccountEvents, eventUsage, usageNotice } from '../../app/Analytics/usage'
 import { clampWindow, retentionFloor, retentionNotice } from '../../app/Analytics/retention'
+import { preferencesFor } from '../../app/Analytics/notify'
 import { pendingTransfer } from '../../app/Analytics/ownership'
 import { foldRegions, splitRegion, subdivisionName } from '../../app/Analytics/regions'
 import { themeHead, themeStyleTag } from '../../app/Support/web-theme'
@@ -381,6 +382,9 @@ let handover: Awaited<ReturnType<typeof pendingTransfer>> = null
 let handoverToMe = false
 /** The admins the owner may hand the site to. */
 let handoverAdmins: Awaited<ReturnType<typeof listSiteMembers>> = []
+/** The viewer's own email switches for this site (#47). On unless they turned one off. */
+let myDigest = true
+let myAlerts = true
 let teamInvites: InviteListRow[] = []
 let teamIsPro = false
 // Does this site's plan include the CSV importer? Server-resolved so the panel is
@@ -575,6 +579,11 @@ async function loadData(): Promise<void> {
       handover = await pendingTransfer(String(siteId))
       handoverToMe = handover != null && user != null && Number(user.id) === handover.toUserId
       handoverAdmins = teamMembers.filter(m => m.role === 'admin')
+      if (user != null) {
+        const mine = await preferencesFor(String(siteId), Number(user.id))
+        myDigest = mine.digest
+        myAlerts = mine.alerts
+      }
       teamInvites = (await pgq(
         `SELECT id, email, role, expires_at FROM site_invites
          WHERE site_id = ? AND accepted_at IS NULL ORDER BY created_at DESC`,
@@ -1600,7 +1609,7 @@ const readKeyCount = __readKeyCount
 // again rather than turning it off.
 // appMode seeds the app-mode toggle the same way. It is last, out of order,
 // because viewer-timezone.test.ts pins the opening of this list.
-defineClientPayload({ activeSiteId, chartTz, cityGeo, countryTotals, exportPayload, installHtml, installOptions, installOriginStandin, liveNow, livePlaces, liveWhere, range, readKeyCount, regionGeo, savedTz, shareCapability, visitorTimelines, appMode })
+defineClientPayload({ activeSiteId, chartTz, cityGeo, countryTotals, exportPayload, installHtml, installOptions, installOriginStandin, liveNow, livePlaces, liveWhere, myAlerts, myDigest, range, readKeyCount, regionGeo, savedTz, shareCapability, visitorTimelines, appMode })
 
 // The Rex theme picked on the account page (hqorgs/analyticshq#110): its
 // browser-bar colors here, its token overrides printed into the styles stack.
@@ -2672,6 +2681,55 @@ async function removeMember(userId: string, email: string) {
   }
   catch {}
   await stxAlert('Could not remove that person. They may still have access. Please try again.')
+}
+
+// The viewer's own digest and alert emails for this site (#47). Seeded from
+// the server's myDigest and myAlerts, which the data bridge inlines.
+const digestMailOn: StxSignal<boolean> = state(typeof myDigest === 'boolean' ? myDigest : true)
+const alertMailOn: StxSignal<boolean> = state(typeof myAlerts === 'boolean' ? myAlerts : true)
+const mailPrefBusy: StxSignal<boolean> = state(false)
+const mailPrefMsg: StxSignal<string> = state('')
+
+async function saveMailPref(kind: 'digest' | 'alerts', e?: Event): Promise<void> {
+  const input = (e?.target as HTMLInputElement | null) || null
+  const current = kind === 'digest' ? digestMailOn : alertMailOn
+  if (mailPrefBusy()) {
+    if (input) input.checked = current()
+    return
+  }
+  const next = !current()
+  mailPrefBusy.set(true)
+  mailPrefMsg.set('')
+  try {
+    const res = await fetch(`/api/sites/${encodeURIComponent(activeSiteId)}/notifications`, {
+      method: 'PATCH',
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(kind === 'digest' ? { digest: next } : { alerts: next }),
+    })
+    const data: { error?: string } = await res.json().catch(() => ({}))
+    if (res.ok) {
+      current.set(next)
+      mailPrefMsg.set('Saved. This changes only what you get.')
+    }
+    else {
+      if (input) input.checked = !next
+      mailPrefMsg.set(data?.error || 'That change could not be saved.')
+    }
+  }
+  catch {
+    if (input) input.checked = !next
+    mailPrefMsg.set('That change could not be saved.')
+  }
+  mailPrefBusy.set(false)
+}
+
+function toggleDigestMail(e?: Event): Promise<void> {
+  return saveMailPref('digest', e)
+}
+
+function toggleAlertMail(e?: Event): Promise<void> {
+  return saveMailPref('alerts', e)
 }
 
 // Ownership handover (#48). Each step re-reads the page afterwards, like the
@@ -4055,6 +4113,22 @@ onMount(() => {
               </div>
             @endif
           @endif
+
+          {{-- Your own email for this site (#47). Every member, owner
+              included, and only their own switches. --}}
+          <div class="mt-5 pt-4 border-[var(--border)] border-t" id="notifications">
+            <p class="mb-1 font-semibold text-sm">Your email</p>
+            <p class="mb-3 text-text-3 text-xs">Everyone on this site gets its digest and its alerts. Switching one off here changes only what you get.</p>
+            <label class="flex gap-2 items-center mb-2 text-text-2 text-xs cursor-pointer">
+              <input type="checkbox" :checked="digestMailOn()" :disabled="mailPrefBusy()" @change="toggleDigestMail">
+              <span>Send me the digest</span>
+            </label>
+            <label class="flex gap-2 items-center text-text-2 text-xs cursor-pointer">
+              <input type="checkbox" :checked="alertMailOn()" :disabled="mailPrefBusy()" @change="toggleAlertMail">
+              <span>Send me alerts</span>
+            </label>
+            <p class="mt-2 text-text-3 text-xs" :show="mailPrefMsg()" style="display:none">{{ mailPrefMsg() }}</p>
+          </div>
 
           {{-- Ownership handover (#48). Owner only: the endpoint refuses anyone
               else, so nobody else is shown the control. --}}

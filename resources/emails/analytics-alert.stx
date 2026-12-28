@@ -87,7 +87,7 @@ const year = props.year || new Date().getFullYear()
             <td style="text-align: center; padding-top: 24px;">
               <p style="color: #6d777c; font-size: 12px; margin: 0 0 6px;">
                 You are getting this because the &ldquo;{{ alertName }}&rdquo; alert is switched on for {{ siteName }}.
-                <a href="{{ settingsUrl }}" style="color: #46d3c0; text-decoration: none;">Change it</a>.
+                <a href="{{ settingsUrl }}" style="color: #46d3c0; text-decoration: none;">Change what you get</a>.
               </p>
               <p style="color: #4a4a4a; font-size: 12px; margin: 0;">&copy; {{ year }} {{ appName }}</p>
             </td>

@@ -27,6 +27,7 @@ import { capacityReport, coreCount, cpuLoadCheck, dbConnectionsCheck, disk, disk
 import { CONNECT_MAX_ROWS, describeFields, parseFieldList, planQuery, shapeRow, shareTokenVerdict } from './connect'
 import { checkDomainShape, snippetFor, verifyDomainDns } from './custom-domain'
 import { planForSite, planForUser } from './entitlements'
+import { preferencesFor, setPreferences } from './notify'
 import { acceptTransfer, clearTransfer, clearTransferTo, offerTransfer, pendingTransfer } from './ownership'
 import { clampWindow, retentionFloor } from './retention'
 import { normalizeEnvironment } from './environment'
@@ -1430,6 +1431,43 @@ handlers.delete('/api/sites/{siteId}/members/{userId}', async (request) => {
   // A handover offered to them goes with their access (#48).
   await clearTransferTo(String(siteId), targetId)
   return json({ members: await listSiteMembers(siteId) })
+})
+
+// ---------------------------------------------------------------------------
+// Your email for a site (#47)
+// ---------------------------------------------------------------------------
+// Everyone on a site gets its digest and its email alerts unless they switch
+// them off here. Viewer and up, and only ever the caller's own switches: there
+// is no user id in the path, so nobody can change somebody else's.
+
+handlers.get('/api/sites/{siteId}/notifications', async (request) => {
+  const siteId = request.params.siteId
+  const denied = await requireSiteRole(request, siteId, 'viewer')
+  if (denied)
+    return denied
+  return json({ notifications: await preferencesFor(String(siteId), Number(authUserId(request))) })
+})
+
+handlers.patch('/api/sites/{siteId}/notifications', async (request) => {
+  const siteId = request.params.siteId
+  const denied = await requireSiteRole(request, siteId, 'viewer')
+  if (denied)
+    return denied
+  const body = request.jsonBody ?? {}
+  const checked = await checkInput<{ digest?: boolean, alerts?: boolean }>(
+    { digest: body.digest, alerts: body.alerts },
+    { digest: 'NotificationSwitch', alerts: 'NotificationSwitch' },
+  )
+  if (!checked.ok)
+    return json({ error: `${checked.field} ${checked.message}` }, 400)
+  const change: { digest?: boolean, alerts?: boolean } = {}
+  if (typeof checked.value.digest === 'boolean')
+    change.digest = checked.value.digest
+  if (typeof checked.value.alerts === 'boolean')
+    change.alerts = checked.value.alerts
+  if (!Object.keys(change).length)
+    return json({ error: 'Send digest, alerts, or both' }, 400)
+  return json({ notifications: await setPreferences(String(siteId), Number(authUserId(request)), change) })
 })
 
 // ---------------------------------------------------------------------------

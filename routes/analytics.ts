@@ -21,6 +21,10 @@ route.post('/api/sites/{siteId}/read-key', analyticsAction('POST /api/sites/{sit
 route.delete('/api/sites/{siteId}/read-key', analyticsAction('DELETE /api/sites/{siteId}/read-key', 'DELETE')).middleware('auth').skipCsrf()
 route.options('/api/sites/{siteId}/members/{userId}', cors)
 route.delete('/api/sites/{siteId}/members/{userId}', analyticsAction('DELETE /api/sites/{siteId}/members/{userId}', 'DELETE')).middleware('auth').skipCsrf()
+// Each person's own digest and alert email switches for a site (#47).
+route.options('/api/sites/{siteId}/notifications', cors)
+route.get('/api/sites/{siteId}/notifications', analyticsAction('GET /api/sites/{siteId}/notifications', 'GET')).middleware('auth')
+route.patch('/api/sites/{siteId}/notifications', analyticsAction('PATCH /api/sites/{siteId}/notifications', 'PATCH')).middleware('auth').skipCsrf().rateLimit(30, 'minute')
 // Ownership transfer (#48): the owner offers, the admin it is offered to accepts.
 route.options('/api/sites/{siteId}/transfer', cors)
 route.get('/api/sites/{siteId}/transfer', analyticsAction('GET /api/sites/{siteId}/transfer', 'GET')).middleware('auth')
