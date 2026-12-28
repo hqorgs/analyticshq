@@ -124,6 +124,19 @@ export default defineModel({
       validation: { rule: schema.number().optional() },
     },
 
+    // A handover waiting on the person it was offered to (migration 70,
+    // app/Analytics/ownership.ts). Never fillable: only the transfer endpoints
+    // set these, after checking who is asking.
+    pending_owner_id: {
+      fillable: false,
+      validation: { rule: schema.number().optional() },
+    },
+
+    transfer_requested_at: {
+      fillable: false,
+      validation: { rule: schema.string().optional() },
+    },
+
     settings: {
       fillable: true,
       validation: { rule: schema.string().optional() },
