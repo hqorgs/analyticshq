@@ -150,6 +150,9 @@ const config: PickierOptions = {
         // express: it keeps a user who still owns a site from being deleted
         // without failing on sites that were already orphaned (#48).
         '0000000070-add-site-ownership-transfer.sql',
+        // Per-person email switches keyed by site and user, like site_members,
+        // which has no model either (#47).
+        '0000000071-create-site_notification_prefs-table.sql',
       ],
     }],
   },
