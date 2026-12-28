@@ -635,7 +635,7 @@ onMount(() => {
               <button type="button" @click="resumePlan" :disabled="billingBusy()" :aria-busy="billingBusy()" class="px-4 py-2 text-sm btn-accent">Resume Pro</button>
             @endif
             @if (canCancel())
-              <button type="button" @click="cancelPlan" :disabled="billingBusy()" :aria-busy="billingBusy()" class="px-4 py-2 text-sm btn-danger" :text="confirmingCancel() ? 'Yes, cancel at period end' : 'Cancel plan'"></button>
+              <button type="button" @click="cancelPlan" :disabled="billingBusy()" :aria-busy="billingBusy()" class="px-4 py-2 text-sm btn-danger">{{ confirmingCancel() ? 'Yes, cancel at period end' : 'Cancel plan' }}</button>
             @endif
             @if (confirmingCancel())
               <button type="button" @click="keepPlan" class="px-4 py-2 text-sm btn-ghost">Keep Pro</button>
