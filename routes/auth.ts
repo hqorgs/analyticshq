@@ -115,3 +115,12 @@ route.get('/api/auth/{provider}/callback', 'Actions/Auth/SocialCallbackAction').
 // the webhook is a Stripe callback so it skips CSRF and auth.
 route.post('/payments/checkout', 'Actions/Payment/CreateCheckoutAction').middleware('auth').skipCsrf()
 route.post('/webhooks/stripe', 'Actions/StripeWebhookAction').skipCsrf()
+
+// Managing a subscription after checkout (#46): the plan and its invoices, cancel
+// at period end, resume before it ends, and a link into the Stripe portal for the
+// card and billing details. Same cookie auth and SameSite guard as checkout; the
+// webhook above is what writes the local subscription row.
+route.get('/api/billing', 'Actions/Billing/BillingSummaryAction').middleware('auth').skipCsrf().rateLimit(30, 'minute')
+route.post('/api/billing/cancel', 'Actions/Billing/CancelPlanAction').middleware('auth').skipCsrf().rateLimit(5, 'minute')
+route.post('/api/billing/resume', 'Actions/Billing/ResumePlanAction').middleware('auth').skipCsrf().rateLimit(5, 'minute')
+route.post('/api/billing/portal', 'Actions/Billing/BillingPortalAction').middleware('auth').skipCsrf().rateLimit(10, 'minute')
