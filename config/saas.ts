@@ -38,4 +38,20 @@ export default {
       metadata: { createdBy: 'analyticshq', version: '1.0.0' },
     },
   ],
+
+  // The Stripe customer portal behind "Manage billing" on the account page
+  // (#46). `buddy stripe:setup` writes this to the Stripe account as a portal
+  // configuration tagged with this app's name. Cancel waits for the end of the
+  // paid period, the same rule the in-app cancel follows. Plan switching stays
+  // off: Pro is the only paid plan, and monthly versus yearly is a checkout
+  // choice.
+  portal: {
+    headline: 'Manage your AnalyticsHQ plan',
+    returnUrl: 'https://analyticshq.org/account#billing',
+    cancel: 'at_period_end',
+    paymentMethodUpdate: true,
+    invoiceHistory: true,
+    customerUpdate: ['email', 'name', 'address', 'tax_id'],
+    subscriptionUpdate: false,
+  },
 } satisfies SaasConfig

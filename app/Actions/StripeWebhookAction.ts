@@ -6,6 +6,7 @@ import { log } from '@stacksjs/logging'
 import type { Stripe } from '@stacksjs/payments'
 import { constructEvent, handleWebhookEvent, Payment } from '@stacksjs/payments'
 import { response } from '@stacksjs/router'
+import { endsAtFor } from '../Analytics/billing'
 
 type SubscriptionEvent = Parameters<NonNullable<Parameters<typeof Payment.onSubscription>[0]['created']>>[0]
 
@@ -28,16 +29,22 @@ async function syncSubscription(event: SubscriptionEvent): Promise<void> {
   const unitPrice = Number(item?.price?.unit_amount ?? 0)
   const quantity = item?.quantity ?? 1
 
+  // When a canceled-at-period-end plan stops, or NULL while it renews. A cancel
+  // or a resume, here or in the Stripe portal, arrives as an update, so this is
+  // the one place `ends_at` is written (#46).
+  const endsAt = endsAtFor(sub)
+
   // Atomic upsert avoids duplicate-key races when Stripe delivers created + updated concurrently.
   await db.unsafe(
-    `INSERT INTO subscriptions (user_id, type, plan, provider_id, provider_status, provider_type, provider_price_id, unit_price, quantity)
-     VALUES ($1, 'default', 'pro', $2, $3, 'stripe', $4, $5, $6)
+    `INSERT INTO subscriptions (user_id, type, plan, provider_id, provider_status, provider_type, provider_price_id, unit_price, quantity, ends_at)
+     VALUES ($1, 'default', 'pro', $2, $3, 'stripe', $4, $5, $6, $7)
      ON CONFLICT (provider_id) DO UPDATE SET
        provider_status = EXCLUDED.provider_status,
        provider_price_id = EXCLUDED.provider_price_id,
        unit_price = EXCLUDED.unit_price,
-       quantity = EXCLUDED.quantity`,
-    [(user as { id: number }).id, sub.id, sub.status, providerPriceId, unitPrice, quantity],
+       quantity = EXCLUDED.quantity,
+       ends_at = EXCLUDED.ends_at`,
+    [(user as { id: number }).id, sub.id, sub.status, providerPriceId, unitPrice, quantity, endsAt],
   )
 }
 
