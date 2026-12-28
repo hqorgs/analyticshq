@@ -27,6 +27,7 @@ import { capacityReport, coreCount, cpuLoadCheck, dbConnectionsCheck, disk, disk
 import { CONNECT_MAX_ROWS, describeFields, parseFieldList, planQuery, shapeRow, shareTokenVerdict } from './connect'
 import { checkDomainShape, snippetFor, verifyDomainDns } from './custom-domain'
 import { planForSite, planForUser } from './entitlements'
+import { clampWindow, retentionFloor } from './retention'
 import { normalizeEnvironment } from './environment'
 import { serializeEventProperties } from './event-properties'
 import { estimateRows, FATHOM_MAX_ROWS_PER_REQUEST, FATHOM_MAX_UPLOAD_BYTES, FATHOM_PAGE_VIEW_PREFIX, FATHOM_SESSION_PREFIX, fathomBasename, fathomImportWarnings, readFathomExport, toRecords as fathomRecords } from './fathom-import'
@@ -192,6 +193,44 @@ function window(req: { query?: Record<string, string | string[]> }): { from: str
     from: Number.isFinite(parsedFrom) && rawFrom.length <= 40 && fromMs === parsedFrom ? rawFrom : new Date(fromMs).toISOString(),
     to: Number.isFinite(parsedTo) && rawTo.length <= 40 ? rawTo : new Date(toMs).toISOString(),
   }
+}
+
+/**
+ * How long a site's resolved retention floor is reused. Every dashboard load
+ * asks a dozen report endpoints for the same site at once, and the plan behind
+ * the floor changes only when a subscription does, so a minute of reuse turns
+ * those dozen plan lookups into one.
+ */
+const FLOOR_TTL_MS = 60_000
+const floorCache = new Map<string, { floor: string | null, at: number }>()
+
+/** The oldest instant this site's plan lets a report include, or null for no limit (#50). */
+async function siteRetentionFloor(siteId: string): Promise<string | null> {
+  const key = String(siteId)
+  const hit = floorCache.get(key)
+  if (hit && Date.now() - hit.at < FLOOR_TTL_MS)
+    return hit.floor
+  const floor = retentionFloor((await planForSite(key)).limits)
+  if (floorCache.size > 5000)
+    floorCache.clear()
+  floorCache.set(key, { floor, at: Date.now() })
+  return floor
+}
+
+/**
+ * `window()` with the site's plan applied: a Free site's reports start no
+ * earlier than its retention window (#50), whatever range was asked for.
+ */
+async function siteWindow(req: { query?: Record<string, string | string[]> }, siteId: string): Promise<{ from: string, to: string }> {
+  const { from, to } = clampWindow(window(req), await siteRetentionFloor(siteId))
+  return { from, to }
+}
+
+/** The public widgets' window, clamped the same way. `days` stays what was asked, for the label. */
+async function siteWidgetWindow(request: HandlerRequest, siteId: string): Promise<{ from: string, to: string, days: number }> {
+  const asked = widgetWindow(request)
+  const { from, to } = clampWindow(asked, await siteRetentionFloor(siteId))
+  return { from, to, days: asked.days }
 }
 
 /**
@@ -2445,8 +2484,10 @@ handlers.get('/api/sites/{siteId}/funnels/{funnelId}/results', async (request) =
   if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime()))
     return json({ error: 'startDate and endDate must be YYYY-MM-DD' }, 400)
 
+  // Same plan window as every other report (#50).
+  const span = clampWindow({ from: from.toISOString(), to: to.toISOString() }, await siteRetentionFloor(String(siteId)))
   const names = await funnelGoalNames(siteId, steps)
-  const result = await computeFunnel(String(siteId), steps, row.scope === 'day' ? 'day' : 'session', from, to, names)
+  const result = await computeFunnel(String(siteId), steps, row.scope === 'day' ? 'day' : 'session', new Date(span.from), new Date(span.to), names)
 
   return json({ funnel: funnelOut(row), result })
 })
@@ -2700,7 +2741,7 @@ handlers.get('/api/public/{siteId}/summary', async (request) => {
   if (!site)
     return json({ error: 'Not found' }, 404)
 
-  const { from, to, days } = widgetWindow(request)
+  const { from, to, days } = await siteWidgetWindow(request, site.siteId)
   const payload = await cachedWidgetBody(`summary:${site.siteId}:${days}`, async () => {
     const [totalsRes, series] = await Promise.all([
       pgq(
@@ -2741,7 +2782,7 @@ handlers.get('/public/{siteId}/badge.svg', async (request) => {
     })
   }
 
-  const { from, to, days } = widgetWindow(request)
+  const { from, to, days } = await siteWidgetWindow(request, site.siteId)
   const metric = request.query?.metric === 'views' ? 'views' : 'visitors'
   const label = sanitizeLabel(request.query?.label, metric)
   const rawColor = typeof request.query?.color === 'string' ? request.query.color.trim() : ''
@@ -2781,7 +2822,7 @@ handlers.get('/public/{siteId}/sparkline.svg', async (request) => {
     })
   }
 
-  const { from, to, days } = widgetWindow(request)
+  const { from, to, days } = await siteWidgetWindow(request, site.siteId)
   const svg = await cachedWidgetBody(`sparkline:${site.siteId}:${days}`, async () => {
     const rows = await pgq(
       `SELECT LEFT(timestamp, 10) AS day, COUNT(DISTINCT visitor_id) AS visitors
@@ -2816,7 +2857,7 @@ handlers.get('/api/sites/{siteId}/revenue', async (request) => {
   const denied = await requireSiteRole(request, siteId, 'viewer')
   if (denied)
     return denied
-  const { from, to } = window(request)
+  const { from, to } = await siteWindow(request, siteId)
 
   // NULL currency rows are excluded rather than bucketed: a conversion with an
   // amount but no currency is a number nobody can interpret, and showing it under
@@ -2899,7 +2940,7 @@ handlers.get('/api/sites/{siteId}/vitals', async (request) => {
   const denied = await requireSiteRole(request, siteId, 'viewer')
   if (denied)
     return denied
-  const { from, to } = window(request)
+  const { from, to } = await siteWindow(request, siteId)
   const vitalsFloor = await minSegmentSizeFor(String(siteId))
 
   // Optional scope. Only a real device class is honoured — an unrecognised
@@ -2984,7 +3025,7 @@ handlers.get('/api/sites/{siteId}/vitals-trends', async (request) => {
   const denied = await requireSiteRole(request, siteId, 'viewer')
   if (denied)
     return denied
-  const { from, to } = window(request)
+  const { from, to } = await siteWindow(request, siteId)
   const metric = isVitalMetric(request.query?.metric) ? String(request.query.metric) : 'LCP'
   const vitalsFloor = await minSegmentSizeFor(String(siteId))
   // Same scope rule as the report above, and the natural next click after the
@@ -3418,7 +3459,7 @@ handlers.get('/api/sites/{siteId}/search', async (request) => {
   const denied = await requireSiteRole(request, siteId, 'viewer')
   if (denied)
     return denied
-  const { from, to } = window(request)
+  const { from, to } = await siteWindow(request, siteId)
   // The window helper yields ISO timestamps; this table is day-granular.
   const fromDay = String(from).slice(0, 10)
   const toDay = String(to).slice(0, 10)
@@ -3634,7 +3675,7 @@ handlers.get('/api/connect/{siteId}/report', async (request) => {
   const denied = await requireShareToken(request, siteId)
   if (denied)
     return denied
-  const { from, to } = window(request)
+  const { from, to } = await siteWindow(request, siteId)
 
   const floor = await minSegmentSizeFor(String(siteId))
   const plan = planQuery({
@@ -3879,7 +3920,7 @@ handlers.get('/api/sites/{siteId}/visitors', async (request) => {
     return denied
   if (!(await timelinesEnabled(String(siteId))))
     return json({ error: TIMELINES_OFF, enabled: false }, 409)
-  const { from, to } = window(request)
+  const { from, to } = await siteWindow(request, siteId)
   const flt = await readFiltersWithSegment(request, siteId)
   if (flt.error)
     return json({ error: flt.error }, flt.error === 'Segment not found' ? 404 : 400)
@@ -3969,7 +4010,7 @@ handlers.get('/api/sites/{siteId}/stats', async (request) => {
   const denied = await requireSiteRead(request, siteId)
   if (denied)
     return denied
-  const { from, to } = window(request)
+  const { from, to } = await siteWindow(request, siteId)
   const flt = await readFiltersWithSegment(request, siteId)
   if (flt.error)
     return json({ error: flt.error }, flt.error === 'Segment not found' ? 404 : 400)
@@ -3998,7 +4039,7 @@ handlers.get('/api/sites/{siteId}/timeseries', async (request) => {
   const denied = await requireSiteRead(request, siteId)
   if (denied)
     return denied
-  const { from, to } = window(request)
+  const { from, to } = await siteWindow(request, siteId)
   const flt = await readFiltersWithSegment(request, siteId)
   if (flt.error)
     return json({ error: flt.error }, flt.error === 'Segment not found' ? 404 : 400)
@@ -4022,7 +4063,7 @@ handlers.get('/api/sites/{siteId}/pages', async (request) => {
   const denied = await requireSiteRead(request, siteId)
   if (denied)
     return denied
-  const { from, to } = window(request)
+  const { from, to } = await siteWindow(request, siteId)
   const flt = await readFiltersWithSegment(request, siteId)
   if (flt.error)
     return json({ error: flt.error }, flt.error === 'Segment not found' ? 404 : 400)
@@ -4046,7 +4087,7 @@ handlers.get('/api/sites/{siteId}/referrers', async (request) => {
   const denied = await requireSiteRead(request, siteId)
   if (denied)
     return denied
-  const { from, to } = window(request)
+  const { from, to } = await siteWindow(request, siteId)
   const flt = await readFiltersWithSegment(request, siteId)
   if (flt.error)
     return json({ error: flt.error }, flt.error === 'Segment not found' ? 404 : 400)
@@ -4089,7 +4130,7 @@ export async function handleTopDimension(request: AnalyticsRequest, column: stri
   const denied = await requireSiteRole(request, siteId, 'viewer')
   if (denied)
     return denied
-  const { from, to } = window(request)
+  const { from, to } = await siteWindow(request, siteId)
   const flt = await readFiltersWithSegment(request, siteId)
   if (flt.error)
     return json({ error: flt.error }, flt.error === 'Segment not found' ? 404 : 400)
@@ -4147,7 +4188,7 @@ handlers.get('/api/sites/{siteId}/events', async (request) => {
   const denied = await requireSiteRole(request, siteId, 'viewer')
   if (denied)
     return denied
-  const { from, to } = window(request)
+  const { from, to } = await siteWindow(request, siteId)
   const rows = await pgq(
     `SELECT name, COUNT(*) AS events, COUNT(DISTINCT visitor_id) AS visitors
     FROM custom_events WHERE site_id = ? AND timestamp >= ? AND timestamp <= ?
@@ -4163,7 +4204,7 @@ handlers.get('/api/sites/{siteId}/entry-pages', async (request) => {
   const denied = await requireSiteRole(request, siteId, 'viewer')
   if (denied)
     return denied
-  const { from, to } = window(request)
+  const { from, to } = await siteWindow(request, siteId)
   const rows = await pgq(
     `SELECT entry_path AS path, COUNT(*) AS sessions, COUNT(DISTINCT visitor_id) AS visitors
     FROM sessions WHERE site_id = ? AND started_at >= ? AND started_at <= ?
@@ -4179,7 +4220,7 @@ handlers.get('/api/sites/{siteId}/exit-pages', async (request) => {
   const denied = await requireSiteRole(request, siteId, 'viewer')
   if (denied)
     return denied
-  const { from, to } = window(request)
+  const { from, to } = await siteWindow(request, siteId)
   const rows = await pgq(
     `SELECT exit_path AS path, COUNT(*) AS sessions, COUNT(DISTINCT visitor_id) AS visitors
     FROM sessions WHERE site_id = ? AND started_at >= ? AND started_at <= ?

@@ -21,7 +21,9 @@ import { highlightCode } from '../../app/Support/highlight'
 import { avatarFor } from '../../app/Support/avatars'
 import { listReachableSites, listSiteMembers } from '../../app/Analytics/access'
 import { tokenMatches } from '../../app/Analytics/connect'
-import { planForSite } from '../../app/Analytics/entitlements'
+import { planForSite, siteOwnerId } from '../../app/Analytics/entitlements'
+import { countAccountEvents, eventUsage, usageNotice } from '../../app/Analytics/usage'
+import { clampWindow, retentionFloor, retentionNotice } from '../../app/Analytics/retention'
 import { foldRegions, splitRegion, subdivisionName } from '../../app/Analytics/regions'
 import { themeHead, themeStyleTag } from '../../app/Support/web-theme'
 import { cityLabel, foldCities, splitCity } from '../../app/Analytics/cities'
@@ -96,7 +98,7 @@ const fmtDay = (s: string): string => new Date(`${s.slice(0, 10)}T00:00:00Z`).to
 const fmtSpan = (a: string, b: string): string => a.slice(0, 4) === b.slice(0, 4)
   ? `${fmtDay(a)} to ${fmtDay(b)}, ${b.slice(0, 4)}`
   : `${fmtDay(a)}, ${a.slice(0, 4)} to ${fmtDay(b)}, ${b.slice(0, 4)}`
-const rangeLabel = isCustom ? fmtSpan(customFrom, customTo) : isAll ? 'All time' : `${RANGE_LABELS[range] ?? 'Custom'} · ${fmtSpan(from, to)}`
+let rangeLabel = isCustom ? fmtSpan(customFrom, customTo) : isAll ? 'All time' : `${RANGE_LABELS[range] ?? 'Custom'} · ${fmtSpan(from, to)}`
 // Chart bucket granularity by span: hour (<= 2d) for a real 24h curve, day (<= ~400d),
 // or month (wider, e.g. all-time) so a multi-year chart isn't thousands of points.
 // bucketLen = the LEFT(timestamp, N) prefix — 'YYYY-MM-DDTHH'(13) / 'YYYY-MM-DD'(10) /
@@ -377,6 +379,10 @@ let teamIsPro = false
 // Does this site's plan include the CSV importer? Server-resolved so the panel is
 // right before any JS runs; the endpoint answers 402 whatever this says.
 let canImportCsv = false
+/** Set when the plan's history window cut the asked range short (#50); shown under the range control. */
+let historyNotice = ''
+/** Set when the owner's account is near or past its plan's monthly events (#50). */
+let eventsNotice = ''
 /** Whether THIS site opted into region geo. Drives the panel and the toggle. */
 let regionGeo = false
 /**
@@ -634,6 +640,37 @@ async function loadData(): Promise<void> {
     bucketLen = granularity === 'hour' ? 13 : (granularity === 'month' ? 7 : 10)
     days = Math.max(1, Math.round(spanDays))
     prevFrom = from
+  }
+  // The plan's history window (#50): a Free site's reports start no earlier
+  // than its retention floor, whatever range was asked for, and say so. The
+  // compare period is held inside the window too, so it never reads as a drop
+  // to zero that is really just the edge of the plan.
+  {
+    const resolvedPlan = await planForSite(String(siteId))
+    const floor = retentionFloor(resolvedPlan.limits)
+    const span = clampWindow({ from, to }, floor)
+    if (span.clamped) {
+      from = span.from
+      days = Math.max(1, Math.round((new Date(to).getTime() - new Date(from).getTime()) / 864e5))
+      granularity = days <= 2 ? 'hour' : days > 400 ? 'month' : 'day'
+      hourly = granularity === 'hour'
+      bucketLen = granularity === 'hour' ? 13 : granularity === 'month' ? 7 : 10
+      prevFrom = new Date(new Date(from).getTime() - days * 864e5).toISOString()
+      historyNotice = retentionNotice(resolvedPlan.limits.retentionDays)
+      // The label names the dates the chart actually shows.
+      rangeLabel = fmtSpan(from, to)
+    }
+    if (floor && prevFrom < floor)
+      prevFrom = floor < from ? floor : from
+    // Monthly events against the owner's allowance, counted here rather than on
+    // ingest (app/Analytics/usage.ts). Only for someone signed in with access:
+    // a share link's reader is not the one who would upgrade.
+    const allowance = resolvedPlan.limits.monthlyEvents
+    if (viewGranted && !shareMode && Number.isFinite(allowance)) {
+      const owner = await siteOwnerId(String(siteId))
+      if (owner != null)
+        eventsNotice = usageNotice(eventUsage(await countAccountEvents(owner, allowance), resolvedPlan.limits))
+    }
   }
   const p = [siteId, from, to, ...filterParams]
   const filter = `site_id = ? AND timestamp >= ? AND timestamp <= ?${filterSql}`
@@ -3004,6 +3041,17 @@ onMount(() => {
           </button>
         </div>
       </div>
+      @if (historyNotice || eventsNotice)
+        <div class="-mt-3 mb-6 text-sm text-text-2" role="status">
+          @if (historyNotice)
+            <p class="m-0">{{ historyNotice }}</p>
+          @endif
+          @if (eventsNotice)
+            <p class="m-0">{{ eventsNotice }}</p>
+          @endif
+          <StxLink to="/pricing" class="text-accent">Compare plans</StxLink>
+        </div>
+      @endif
       @endif
 
     {{-- Live now. Who is on the site this minute and where, first thing under the
