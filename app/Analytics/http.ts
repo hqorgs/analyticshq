@@ -27,6 +27,7 @@ import { capacityReport, coreCount, cpuLoadCheck, dbConnectionsCheck, disk, disk
 import { CONNECT_MAX_ROWS, describeFields, parseFieldList, planQuery, shapeRow, shareTokenVerdict } from './connect'
 import { checkDomainShape, snippetFor, verifyDomainDns } from './custom-domain'
 import { planForSite, planForUser } from './entitlements'
+import { acceptTransfer, clearTransfer, clearTransferTo, offerTransfer, pendingTransfer } from './ownership'
 import { clampWindow, retentionFloor } from './retention'
 import { normalizeEnvironment } from './environment'
 import { serializeEventProperties } from './event-properties'
@@ -1370,6 +1371,9 @@ handlers.post('/api/sites/{siteId}/members', async (request) => {
      ON CONFLICT (site_id, user_id) DO UPDATE SET role = EXCLUDED.role`,
     [String(siteId), Number(userId), role, new Date().toISOString()],
   )
+  // Only an admin can be handed the site, so a demotion withdraws an offer (#48).
+  if (role !== 'admin')
+    await clearTransferTo(String(siteId), Number(userId))
   return json({ members: await listSiteMembers(siteId) })
 })
 
@@ -1423,7 +1427,68 @@ handlers.delete('/api/sites/{siteId}/members/{userId}', async (request) => {
     return json({ error: 'The owner cannot be removed' }, 409)
 
   await pgq(`DELETE FROM site_members WHERE site_id = ? AND user_id = ?`, [String(siteId), targetId])
+  // A handover offered to them goes with their access (#48).
+  await clearTransferTo(String(siteId), targetId)
   return json({ members: await listSiteMembers(siteId) })
+})
+
+// ---------------------------------------------------------------------------
+// Ownership transfer (#48)
+// ---------------------------------------------------------------------------
+// The owner offers the site to one of its admins, and that admin accepts or
+// declines. The rules, including the plan check that keeps a paid site from
+// landing on Free, live in app/Analytics/ownership.ts. These handlers decide
+// only who may ask.
+
+handlers.get('/api/sites/{siteId}/transfer', async (request) => {
+  const siteId = request.params.siteId
+  const denied = await requireSiteRole(request, siteId, 'admin')
+  if (denied)
+    return denied
+  return json({ transfer: await pendingTransfer(String(siteId)) })
+})
+
+handlers.post('/api/sites/{siteId}/transfer', async (request) => {
+  const siteId = request.params.siteId
+  const denied = await requireSiteOwner(request, siteId)
+  if (denied)
+    return denied
+  const checked = await checkInput<{ user_id: number }>({ user_id: (request.jsonBody ?? {}).user_id }, { user_id: 'TransferRecipient' })
+  if (!checked.ok)
+    return json({ error: checked.message }, 400)
+  const result = await offerTransfer(String(siteId), Number(authUserId(request)), checked.value.user_id)
+  if (!result.ok)
+    return json({ error: result.error, ...(result.status === 402 ? { upgradeUrl: '/pricing' } : {}) }, result.status)
+  return json({ transfer: await pendingTransfer(String(siteId)) })
+})
+
+// Withdrawn by the owner, or declined by the person it was offered to. Nobody
+// else may touch it: another admin clearing it would be deciding for both.
+handlers.delete('/api/sites/{siteId}/transfer', async (request) => {
+  const siteId = request.params.siteId
+  const denied = await requireSiteRole(request, siteId, 'admin')
+  if (denied)
+    return denied
+  const uid = Number(authUserId(request))
+  const pending = await pendingTransfer(String(siteId))
+  if (!pending)
+    return json({ transfer: null })
+  const owner = await resolveSiteRole(String(uid), siteId) === 'owner'
+  if (!owner && pending.toUserId !== uid)
+    return json({ error: 'Only the owner or the person it was offered to can cancel a handover' }, 403)
+  await clearTransfer(String(siteId))
+  return json({ transfer: null })
+})
+
+handlers.post('/api/sites/{siteId}/transfer/accept', async (request) => {
+  const siteId = request.params.siteId
+  const denied = await requireSiteRole(request, siteId, 'admin')
+  if (denied)
+    return denied
+  const result = await acceptTransfer(String(siteId), Number(authUserId(request)))
+  if (!result.ok)
+    return json({ error: result.error, ...(result.status === 402 ? { upgradeUrl: '/pricing' } : {}) }, result.status)
+  return json({ owner: true, members: await listSiteMembers(siteId) })
 })
 
 // ---------------------------------------------------------------------------

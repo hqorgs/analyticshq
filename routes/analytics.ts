@@ -21,6 +21,13 @@ route.post('/api/sites/{siteId}/read-key', analyticsAction('POST /api/sites/{sit
 route.delete('/api/sites/{siteId}/read-key', analyticsAction('DELETE /api/sites/{siteId}/read-key', 'DELETE')).middleware('auth').skipCsrf()
 route.options('/api/sites/{siteId}/members/{userId}', cors)
 route.delete('/api/sites/{siteId}/members/{userId}', analyticsAction('DELETE /api/sites/{siteId}/members/{userId}', 'DELETE')).middleware('auth').skipCsrf()
+// Ownership transfer (#48): the owner offers, the admin it is offered to accepts.
+route.options('/api/sites/{siteId}/transfer', cors)
+route.get('/api/sites/{siteId}/transfer', analyticsAction('GET /api/sites/{siteId}/transfer', 'GET')).middleware('auth')
+route.post('/api/sites/{siteId}/transfer', analyticsAction('POST /api/sites/{siteId}/transfer', 'POST')).middleware('auth').skipCsrf().rateLimit(10, 'minute')
+route.delete('/api/sites/{siteId}/transfer', analyticsAction('DELETE /api/sites/{siteId}/transfer', 'DELETE')).middleware('auth').skipCsrf()
+route.options('/api/sites/{siteId}/transfer/accept', cors)
+route.post('/api/sites/{siteId}/transfer/accept', analyticsAction('POST /api/sites/{siteId}/transfer/accept', 'POST')).middleware('auth').skipCsrf().rateLimit(10, 'minute')
 route.options('/api/sites/{siteId}/invites', cors)
 route.get('/api/sites/{siteId}/invites', analyticsAction('GET /api/sites/{siteId}/invites', 'GET')).middleware('auth')
 route.post('/api/sites/{siteId}/invites', analyticsAction('POST /api/sites/{siteId}/invites', 'POST')).middleware('auth').skipCsrf().rateLimit(10, 'minute')
