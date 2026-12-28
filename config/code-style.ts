@@ -146,6 +146,10 @@ const config: PickierOptions = {
         '0000000068-add-hq-connect-failed-attempts.sql',
         // Ported verbatim from bughq's user_avatars migration (0000000061).
         '0000000069-create-user_avatars-table.sql',
+        // A NOT VALID foreign key with ON DELETE RESTRICT, which a model cannot
+        // express: it keeps a user who still owns a site from being deleted
+        // without failing on sites that were already orphaned (#48).
+        '0000000070-add-site-ownership-transfer.sql',
       ],
     }],
   },
