@@ -13,7 +13,9 @@
  * plain `"<column>" < cutoff` compare selects exactly the expired rows.
  */
 import privacy from '../../config/privacy'
+import { freePruneActive, freeSiteIdsSql, retentionFloor } from '../../app/Analytics/retention'
 import { purgeSaltsQuery } from '../../app/Analytics/salt-purge'
+import { billingEnabled, DEFAULT_PLAN, FREE_RETENTION_PRUNE_FROM, PLAN_LIMITS } from '../../config/plans'
 import { connect, log, parseArgs, retentionCutoff, retentionDays } from './lib'
 
 // Each table with the column that dates its rows, and whether that column holds
@@ -62,6 +64,69 @@ const sql = connect()
   }
 }
 
+const DELETE_BATCH_SIZE = 10_000
+
+/**
+ * Delete (or, in a dry run, count) every row older than `cutoff`, table by
+ * table, optionally only for the sites `sitesSql` selects. Returns the total.
+ */
+async function pruneOlderThan(cutoff: string, opts: { label: string, dryRun: boolean, sitesSql?: string }): Promise<number> {
+  const { label, dryRun: countOnly, sitesSql } = opts
+  const siteScope = sitesSql ? ` AND site_id IN (${sitesSql})` : ''
+  let total = 0
+  for (const [table, column, granularity] of TABLES) {
+    let n = 0
+    const bound = granularity === 'date' ? cutoff.slice(0, 10) : cutoff
+    const whereClause = table === 'sessions'
+      ? `"${column}" < $1${siteScope} AND NOT EXISTS (SELECT 1 FROM page_views pv WHERE pv.session_id = sessions.id) AND NOT EXISTS (SELECT 1 FROM custom_events ce WHERE ce.session_id = sessions.id) AND NOT EXISTS (SELECT 1 FROM conversions cv WHERE cv.session_id = sessions.id)`
+      : `"${column}" < $1${siteScope}`
+    if (countOnly) {
+      const rows = await sql.unsafe(`SELECT COUNT(*)::int AS n FROM "${table}" WHERE ${whereClause}`, [bound])
+      n = rows[0]?.n ?? 0
+    }
+    else {
+      // Delete in bounded ctid chunks and return only an integer count so
+      // pruning millions of rows never streams millions of objects into Bun heap
+      // or holds a single massive WAL/lock transaction on shared Postgres.
+      while (true) {
+        const res = await sql.unsafe(
+          `WITH doomed AS (
+             SELECT ctid FROM "${table}" WHERE ${whereClause} LIMIT ${DELETE_BATCH_SIZE}
+           ), del AS (
+             DELETE FROM "${table}" WHERE ctid IN (SELECT ctid FROM doomed) RETURNING 1
+           )
+           SELECT COUNT(*)::int AS n FROM del`,
+          [bound],
+        )
+        const removed = Number(res?.[0]?.n ?? 0)
+        n += removed
+        if (removed < DELETE_BATCH_SIZE)
+          break
+      }
+    }
+    total += n
+    log(`[${label}] ${countOnly ? 'would delete' : 'deleted'} ${n} from ${table}`)
+  }
+  log(`[${label}] ${countOnly ? 'would delete' : 'deleted'} ${total} rows total`)
+  return total
+}
+
+// The Free plan's history window (hqorgs/analyticshq#50). Only where billing
+// is on: a self-hosted install has no plans, and its own retention setting
+// below is the only one that applies. Reports already stop at this window; the
+// rows themselves go only from FREE_RETENTION_PRUNE_FROM on (config/plans.ts),
+// and until then this logs what it would delete.
+if (billingEnabled()) {
+  const freeCutoff = retentionFloor(PLAN_LIMITS[DEFAULT_PLAN]!)
+  if (freeCutoff) {
+    const live = freePruneActive()
+    if (!live)
+      log(`[free-retention] pruning starts ${FREE_RETENTION_PRUNE_FROM ?? 'once FREE_RETENTION_PRUNE_FROM is set in config/plans.ts'}; counting only`)
+    log(`[free-retention] Free sites keep rows from ${freeCutoff}`)
+    await pruneOlderThan(freeCutoff, { label: 'free-retention', dryRun: dryRun || !live, sitesSql: freeSiteIdsSql() })
+  }
+}
+
 if (!cutoff) {
   log('[retention] ANALYTICSHQ_RETENTION_DAYS unset or 0 — retention disabled, no events pruned.')
   await sql.end()
@@ -69,42 +134,5 @@ if (!cutoff) {
 }
 
 log(`[retention] keeping ${days} days; ${dryRun ? 'would delete' : 'deleting'} rows older than ${cutoff}`)
-
-const DELETE_BATCH_SIZE = 10_000
-let total = 0
-for (const [table, column, granularity] of TABLES) {
-  let n = 0
-  const bound = granularity === 'date' ? cutoff.slice(0, 10) : cutoff
-  const whereClause = table === 'sessions'
-    ? `"${column}" < $1 AND NOT EXISTS (SELECT 1 FROM page_views pv WHERE pv.session_id = sessions.id) AND NOT EXISTS (SELECT 1 FROM custom_events ce WHERE ce.session_id = sessions.id) AND NOT EXISTS (SELECT 1 FROM conversions cv WHERE cv.session_id = sessions.id)`
-    : `"${column}" < $1`
-  if (dryRun) {
-    const rows = await sql.unsafe(`SELECT COUNT(*)::int AS n FROM "${table}" WHERE ${whereClause}`, [bound])
-    n = rows[0]?.n ?? 0
-  }
-  else {
-    // Delete in bounded ctid chunks and return only an integer count so
-    // pruning millions of rows never streams millions of objects into Bun heap
-    // or holds a single massive WAL/lock transaction on shared Postgres.
-    while (true) {
-      const res = await sql.unsafe(
-        `WITH doomed AS (
-           SELECT ctid FROM "${table}" WHERE ${whereClause} LIMIT ${DELETE_BATCH_SIZE}
-         ), del AS (
-           DELETE FROM "${table}" WHERE ctid IN (SELECT ctid FROM doomed) RETURNING 1
-         )
-         SELECT COUNT(*)::int AS n FROM del`,
-        [bound],
-      )
-      const removed = Number(res?.[0]?.n ?? 0)
-      n += removed
-      if (removed < DELETE_BATCH_SIZE)
-        break
-    }
-  }
-  total += n
-  log(`[retention] ${dryRun ? 'would delete' : 'deleted'} ${n} from ${table}`)
-}
-
-log(`[retention] ${dryRun ? 'would delete' : 'deleted'} ${total} rows total`)
+await pruneOlderThan(cutoff, { label: 'retention', dryRun })
 await sql.end()
