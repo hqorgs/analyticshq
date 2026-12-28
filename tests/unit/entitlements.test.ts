@@ -58,19 +58,29 @@ describe('the plan catalogue', () => {
   test('every declared plan has every limit', () => {
     // A missing key reads as `undefined`, and `count >= undefined` is false —
     // so a typo here would silently unlock rather than deny.
-    for (const [name, limits] of Object.entries(PLAN_LIMITS)) {
-      expect({ name, teammates: typeof limits.teammates, sites: typeof limits.sites }).toEqual({ name, teammates: 'number', sites: 'number' })
-      expect(Number.isNaN(limits.teammates)).toBe(false)
-      expect(Number.isNaN(limits.sites)).toBe(false)
+    for (const limits of [...Object.values(PLAN_LIMITS), SELF_HOSTED_LIMITS]) {
+      for (const key of ['teammates', 'sites', 'retentionDays', 'monthlyEvents'] as const) {
+        expect(typeof limits[key]).toBe('number')
+        expect(Number.isNaN(limits[key])).toBe(false)
+      }
     }
   })
 
   test('only enforced limits are declared', () => {
-    // The pricing page also advertises 10k events and 30-day retention on
-    // Free. Neither is enforced anywhere, and listing them here would recreate
-    // exactly what `plan` already was: scaffolding that reads as a feature.
+    // Each of these has an enforcement point (#50); listing one that nothing
+    // reads would recreate what `plan` once was: scaffolding that reads as a
+    // feature.
     for (const limits of Object.values(PLAN_LIMITS))
-      expect(Object.keys(limits)).toEqual(['teammates', 'sites'])
+      expect(Object.keys(limits)).toEqual(['teammates', 'sites', 'retentionDays', 'monthlyEvents'])
+  })
+
+  test('free keeps 30 days and 10k events a month, as the pricing page says (#50)', () => {
+    expect(PLAN_LIMITS[DEFAULT_PLAN]!.retentionDays).toBe(30)
+    expect(PLAN_LIMITS[DEFAULT_PLAN]!.monthlyEvents).toBe(10_000)
+    for (const limits of [PLAN_LIMITS[PAID_PLAN]!, SELF_HOSTED_LIMITS]) {
+      expect(isUnlimited(limits.retentionDays)).toBe(true)
+      expect(isUnlimited(limits.monthlyEvents)).toBe(true)
+    }
   })
 
   test('free owns one site, as the pricing page says, and pro is unbounded (#50)', () => {

@@ -11,11 +11,18 @@
  *
  * ## Only enforced limits live here
  *
- * The pricing page also advertises 10k events/month and 30-day retention on
- * Free. Neither is enforced anywhere today, and neither is listed below.
  * Declaring a limit nothing reads is what `plan` already was: scaffolding that
  * reads as a feature. Add each one here when the code that enforces it lands,
- * not before. The site count is enforced by POST /api/sites (hqorgs/analyticshq#50).
+ * not before. All three Free limits the pricing page advertises are now
+ * enforced (hqorgs/analyticshq#50):
+ *
+ * - `sites`: POST /api/sites refuses the next site.
+ * - `retentionDays`: every report window is clamped to it
+ *   (app/Analytics/retention.ts), and the daily prune job deletes older rows
+ *   once `FREE_RETENTION_PRUNE_FROM` below is set.
+ * - `monthlyEvents`: counted when the dashboard loads, never on ingest
+ *   (app/Analytics/usage.ts). Nothing is dropped or refused at the ceiling; the
+ *   dashboard says so and offers the upgrade.
  */
 
 /** Caps a plan imposes. One entry per limit that is actually enforced. */
@@ -32,12 +39,41 @@ export interface PlanLimits {
    * refused only the next one.
    */
   sites: number
+  /**
+   * Days of history the plan's reports reach back. Older rows are out of every
+   * report window, and the prune job removes them once pruning has started.
+   */
+  retentionDays: number
+  /**
+   * Page views and custom events a month across every site the account owns.
+   * A soft ceiling: ingest never checks it, so going over loses no data. It
+   * drives the upgrade prompt.
+   */
+  monthlyEvents: number
 }
 
 export const PLAN_LIMITS: Record<string, PlanLimits> = {
-  free: { teammates: 0, sites: 1 },
-  pro: { teammates: Number.POSITIVE_INFINITY, sites: Number.POSITIVE_INFINITY },
+  free: { teammates: 0, sites: 1, retentionDays: 30, monthlyEvents: 10_000 },
+  pro: {
+    teammates: Number.POSITIVE_INFINITY,
+    sites: Number.POSITIVE_INFINITY,
+    retentionDays: Number.POSITIVE_INFINITY,
+    monthlyEvents: Number.POSITIVE_INFINITY,
+  },
 }
+
+/**
+ * The first day the prune job may delete a Free site's rows older than its
+ * retention window, as YYYY-MM-DD in UTC, or null for not yet.
+ *
+ * Deleting is the one part of the Free limits that cannot be undone, and the
+ * first run removes every Free site's history past 30 days at once. So it
+ * starts on a date chosen on purpose, after Free accounts have been told,
+ * rather than on whichever deploy first carries the code. Until then the job
+ * logs what it would delete and deletes nothing. Reports already stop at the
+ * window either way.
+ */
+export const FREE_RETENTION_PRUNE_FROM: string | null = null
 
 /**
  * Capabilities a plan includes, as opposed to caps it imposes.
@@ -96,7 +132,12 @@ export const PAID_PLAN = 'pro'
  * own copy. See `billingEnabled()`.
  */
 export const SELF_HOSTED_PLAN = 'self-hosted'
-export const SELF_HOSTED_LIMITS: PlanLimits = { teammates: Number.POSITIVE_INFINITY, sites: Number.POSITIVE_INFINITY }
+export const SELF_HOSTED_LIMITS: PlanLimits = {
+  teammates: Number.POSITIVE_INFINITY,
+  sites: Number.POSITIVE_INFINITY,
+  retentionDays: Number.POSITIVE_INFINITY,
+  monthlyEvents: Number.POSITIVE_INFINITY,
+}
 
 /**
  * Is this the hosted service that actually charges?
