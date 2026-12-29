@@ -162,11 +162,13 @@ for (const file of filesIn(resources, /\.(?:stx|html|ts)$/)) {
  *                                none is what makes the element correct before
  *                                hydration and restorable after it.
  *
- * Two directories are excluded, both because no stylesheet of ours reaches
+ * Three directories are excluded, all because no stylesheet of ours reaches
  * them:
  *
  *   resources/emails/            an HTML email has no stylesheet that can reach
- *                                it and mail clients honour inline CSS only.
+ *   resources/components/Email/  it and mail clients honour inline CSS only. The
+ *                                second holds the email layout those templates
+ *                                render through, so the same holds for it.
  *
  *   a component directory that   the chart components are distributed to
  *   ships its own .css           applications that have never heard of
@@ -192,7 +194,7 @@ files.some(other => other.endsWith('.css') && other.slice(0, other.lastIndexOf('
 for (const file of markupFiles) {
   // Craft native views (resources/native/) use semantic AppKit/UIKit `style="color: label"`
   // tokens rather than web CSS classes, and emails inline styles for Gmail compatibility.
-  if (file.includes('/emails/') || file.includes('/resources/native/') || shipsOwnStylesheet(file))
+  if (file.includes('/emails/') || file.includes('/components/Email/') || file.includes('/resources/native/') || shipsOwnStylesheet(file))
     continue
   const source = withoutComments(readFileSync(file, 'utf8'))
   for (const match of source.matchAll(/(?:^|[^:\w-])style="([^"]*)"/g)) {
