@@ -252,16 +252,11 @@ describe('the call sites the preflight now loses to', () => {
   })
 })
 
-describe('homepage map visibility', () => {
-  test('the map stays fully legible when only its heading is in view', () => {
-    const page = read('resources/views/index.stx')
-    const section = page.match(/<section\b[^>]*aria-labelledby="world-map-heading"[^>]*>/)?.[0]
-    expect(section).toBeDefined()
-    expect(section).not.toMatch(/\breveal\b/)
-  })
-
+describe('map showcase selection chip', () => {
+  // The showcase left the homepage with the cinema-bento redesign; the
+  // geography feature page is where it renders now.
   test('the selection chip respects the initial hidden state', () => {
-    expect(read('resources/views/index.stx')).toContain('data-map-selection hidden')
+    expect(read('resources/views/features/geography.stx')).toContain('data-map-selection hidden')
     expect(marketingCss()).toContain('.ahq-map-chip:not([hidden])')
   })
 })

@@ -160,7 +160,11 @@ describe('the install targets', () => {
  * bit us.
  */
 describe('the marketing homepage agrees with the canonical snippets', () => {
-  const homepage = readFileSync(join(import.meta.dir, '../../resources/views/index.stx'), 'utf8')
+  // The homepage's snippets are scene data in resources/data/home.ts since the
+  // cinema-bento redesign; the view renders them, so read both.
+  const homepage = ['../../resources/views/index.stx', '../../resources/data/home.ts']
+    .map(rel => readFileSync(join(import.meta.dir, rel), 'utf8'))
+    .join('\n')
 
   test('never names the renamed package', () => {
     expect({ namesRenamedPackage: homepage.includes('@stacksjs/ts-analytics') })
@@ -185,12 +189,17 @@ describe('the marketing homepage agrees with the canonical snippets', () => {
       .toEqual({ offersVuePlugin: true })
   })
 
-  test('every framework in the picker has a snippet block', () => {
-    // A picker option with no matching :show block renders an empty code panel.
-    const options = [...homepage.matchAll(/<option value="([a-z]+)">/g)].map(m => m[1])
-    expect(options.length).toBeGreaterThan(3)
-    for (const id of options)
-      expect({ id, hasBlock: homepage.includes(`framework() === '${id}'`) }).toEqual({ id, hasBlock: true })
+  test('every integration tab has lines to show', async () => {
+    // The old picker was a <select> with one :show block per option. The tabs
+    // are radios now, and a tab with no lines renders an empty code panel.
+    const { integrationTabs } = await import('../../resources/data/home')
+    expect(integrationTabs.length).toBeGreaterThan(3)
+    for (const tab of integrationTabs)
+      expect({ id: tab.id, lines: tab.lines.length > 0 }).toEqual({ id: tab.id, lines: true })
+  })
+
+  test('shows the tracker tag pointing at the real script', () => {
+    expect(homepage).toContain('src="https://analyticshq.org/script.js"')
   })
 
 })
