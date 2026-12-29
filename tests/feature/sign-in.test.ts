@@ -25,7 +25,7 @@
  * the first write the run still checks that the migrations and the servers
  * really are on the database it created.
  *
- * CI has no `.env` and, today, no PostgreSQL service, so it skips these.
+ * CI has no `.env` and runs a PostgreSQL service for these (.github/workflows/ci.yml).
  */
 import type { CreatedDisposableDatabase } from '@stacksjs/testing'
 import type { Subprocess } from 'bun'

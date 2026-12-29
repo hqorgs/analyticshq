@@ -176,6 +176,21 @@ jobs:
         ports:
           - 8000:8000
 
+      # For tests/feature: each suite creates its own database here, migrates it,
+      # starts the app on it and drops it (@stacksjs/testing). A throwaway
+      # container, so no password.
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
     steps:
       - name: Checkout Code
         uses: actions/checkout@v6
@@ -199,6 +214,7 @@ jobs:
       - name: Test Suite
         env:
           AWS_DYNAMODB_ENDPOINT: http://localhost:8000
+          STACKS_TEST_POSTGRES_URL: postgres://postgres@127.0.0.1:5432/postgres
         run: bun run test
 
   release-check:
