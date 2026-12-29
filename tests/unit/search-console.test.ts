@@ -448,7 +448,7 @@ describe('the table sits outside the erasure path, deliberately', () => {
   test('retention reaches it, at day granularity', () => {
     // The date column is YYYY-MM-DD; compared against a full ISO cutoff it would
     // delete the cutoff day too, because the shorter string sorts first.
-    const prune = code('scripts/analytics/prune.ts')
+    const prune = code('app/Analytics/prune.ts')
     expect(prune).toContain(`'search_queries'`)
     expect(prune).toContain(`granularity === 'date' ? cutoff.slice(0, 10) : cutoff`)
   })

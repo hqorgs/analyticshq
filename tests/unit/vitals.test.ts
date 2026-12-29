@@ -349,7 +349,7 @@ describe('erasure and retention reach the new table', () => {
 
   test('the retention purge covers web_vitals', () => {
     // The highest-volume table in the schema — one row per metric per page view.
-    expect(code('scripts/analytics/prune.ts')).toContain(`'web_vitals'`)
+    expect(code('app/Analytics/prune.ts')).toContain(`'web_vitals'`)
   })
 
   test('the table cascades when its site is deleted', () => {
