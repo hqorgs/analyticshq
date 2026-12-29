@@ -124,9 +124,14 @@ describe('the palettes', () => {
      * second assertion is the other half, that exactly one entry does name it.
      */
     expect(css).not.toContain('content="marketing"')
-    const naming = ((theme as { preflights?: { getCSS: () => string }[] }).preflights ?? [])
-      .map(e => e.getCSS()).filter(c => c.includes('content="marketing"'))
+    const entries = ((theme as { preflights?: { getCSS: () => string }[] }).preflights ?? []).map(e => e.getCSS())
+    // The homepage's cinema-bento sheet names the group too, but only ever
+    // narrowed to the page that renders `.home-bento`, so it cannot repaint
+    // the other marketing pages.
+    const homeOnly = (c: string) => c.split('content="marketing"').length === c.split('[content="marketing"]):has(.home-bento)').length
+    const naming = entries.filter(c => c.includes('content="marketing"') && !homeOnly(c))
     expect(naming).toHaveLength(1)
+    expect(entries.filter(c => c.includes('content="marketing"') && homeOnly(c))).toHaveLength(1)
   })
 
   test('the app palette is the emerald one, light by default', () => {

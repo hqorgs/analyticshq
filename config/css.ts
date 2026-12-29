@@ -4,6 +4,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { SYNTAX_DARK, SYNTAX_LIGHT, syntaxTokenRules, syntaxVariables } from '@stacksjs/components'
+import { HOME_CSS } from '../resources/data/home-css'
 
 const FONT_FACES = readFileSync(new URL('../public/fonts.css', import.meta.url), 'utf8')
 
@@ -2698,6 +2699,8 @@ export default {
   content: [
     './resources/views/**/*.{stx,html}',
     './resources/**/*.{stx,html}',
+    // The homepage's scene data names its icons (i-hugeicons-*) in TypeScript.
+    './resources/data/home.ts',
     // Two globs pointing into storage/framework/defaults were here, scanning 346
     // templates. They are gone because they were worse than the zero-match glob
     // described below, not merely as bad.
@@ -2749,6 +2752,9 @@ export default {
     // Scoped to the marketing layout group; the entries above are site-wide.
     // LAST on purpose -- see the note on MARKETING.
     { getCSS: () => MARKETING },
+    // The homepage's cinema bento (resources/data/home-css.ts). After MARKETING so it
+    // wins where the two meet; scoped to the page that renders .home-bento.
+    { getCSS: () => HOME_CSS },
     // The app group's syntax-highlighting colours and the token rules.
     { getCSS: () => SYNTAX },
     // Last, so it is the final word on a <select>'s arrow (see SELECT_CARET_CSS).
