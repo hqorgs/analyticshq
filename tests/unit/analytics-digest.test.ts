@@ -146,12 +146,12 @@ describe('the wiring holds', () => {
     expect(job).toContain('failed++')
   })
 
-  test('the template is a complete document, which is correct only for email', () => {
-    // stx-standards §3.1 forbids a DOCTYPE in pages and components because it
-    // suppresses the generated shell. An email is neither, and every client
-    // expects a full document — so this is the one place it belongs.
+  test('the template is a complete email document, through the email layout', () => {
+    // Email clients expect a full document. It comes from EmailLayout (the HQ
+    // copy in resources/components/Email), not from a page layout.
     const tpl = read('resources/emails/analytics-digest.stx')
-    expect(tpl).toContain('<!DOCTYPE html>')
+    expect(tpl).toContain('<EmailLayout ')
+    expect(read('resources/components/Email/EmailLayout.stx')).toContain('<!DOCTYPE html>')
     expect(tpl).not.toContain('@extends(')
   })
 })
