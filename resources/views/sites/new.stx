@@ -116,7 +116,7 @@ async function handleSubmit(e: SubmitEvent): Promise<void> {
   </form>
 
   <p class="mt-6 text-center text-sm text-text-3">
-    <StxLink to="/dashboard" class="font-medium text-accent">← Back to dashboard</StxLink>
+    <StxLink to="/dashboard" class="font-medium text-accent link-quiet">← Back to dashboard</StxLink>
   </p>
   @endif
 </div>

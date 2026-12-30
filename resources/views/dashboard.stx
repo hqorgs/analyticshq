@@ -3948,7 +3948,7 @@ onMount(() => {
           title="Sign in to view analytics"
           description="This dashboard is private to the site owner."
         >
-          <StxLink to="/login" class="inline-block px-4 py-2 font-semibold text-[var(--accent-ink)] text-sm bg-[var(--accent)] rounded-[10px] [text-decoration:none]">Sign in</StxLink>
+          <StxLink to="/login" class="inline-block px-4 py-2 font-semibold text-[var(--accent-ink)] text-sm bg-[var(--accent)] rounded-[10px] [text-decoration:none] hover:bg-[color-mix(in_srgb,var(--accent)_88%,#000)]">Sign in</StxLink>
         </EmptyState>
       @endif
     </div>

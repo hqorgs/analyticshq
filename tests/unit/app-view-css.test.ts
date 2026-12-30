@@ -91,8 +91,8 @@ describe('the two buttons, not four', () => {
   test('btn-ghost carries what account and visitor each spelled separately', async () => {
     const css = await generate('<a class="px-3.5 py-2 text-sm btn-ghost">Change</a>')
     const rules = [
-      '.btn-ghost { border-width: 1px; border-style: solid; border-color: var(--border); border-radius: 10px; color: var(--text); font-weight: 600; transition: border-color 0.15s ease,transform 0.12s ease,opacity 0.15s ease,background-color 0.15s ease; }',
-      '.btn-ghost:hover { border-color: color-mix(in srgb,var(--accent) 45%,var(--border)); }',
+      '.btn-ghost { border-width: 1px; border-style: solid; border-color: var(--border); border-radius: 10px; color: var(--text); font-weight: 600; transition: border-color 150ms ease-in-out,transform 150ms ease-in-out,opacity 150ms ease-in-out,background-color 150ms ease-in-out; }',
+      '.btn-ghost:hover { border-color: color-mix(in srgb,var(--accent) 45%,var(--border)); background-color: color-mix(in srgb,var(--text) 5%,transparent); }',
       '.btn-ghost:active { transform: translateY(1px); }',
     ]
     for (const rule of rules)

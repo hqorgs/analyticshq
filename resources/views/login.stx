@@ -158,7 +158,7 @@ async function handleVerify(e: SubmitEvent): Promise<void> {
 @section('content')
 @auth
 <div class="max-w-sm w-full text-center" data-signed-in>
-  <StxLink to="/" class="inline-flex flex-col gap-3 items-center no-underline" aria-label="AnalyticsHQ home">
+  <StxLink to="/" class="inline-flex flex-col gap-3 items-center no-underline link-fade" aria-label="AnalyticsHQ home">
     <img src="/brand-mark.svg" width="48" height="48" alt="">
     <span class="text-2xl wordmark">AnalyticsHQ</span>
   </StxLink>
@@ -172,7 +172,7 @@ async function handleVerify(e: SubmitEvent): Promise<void> {
 @else
 <div class="max-w-sm w-full">
   <div class="mb-8 text-center">
-    <StxLink to="/" class="inline-flex flex-col gap-3 items-center no-underline" aria-label="AnalyticsHQ home">
+    <StxLink to="/" class="inline-flex flex-col gap-3 items-center no-underline link-fade" aria-label="AnalyticsHQ home">
       <img src="/brand-mark.svg" width="48" height="48" alt="">
       <span class="text-2xl wordmark">AnalyticsHQ</span>
     </StxLink>
@@ -197,7 +197,7 @@ async function handleVerify(e: SubmitEvent): Promise<void> {
       <input id="login-password" name="password" type="password" required autocomplete="current-password" placeholder="••••••••" class="px-3.5 py-2.5 w-full text-sm field" :aria-invalid="error() ? 'true' : 'false'" :aria-describedby="error() ? 'login-error' : ''">
     </div>
 
-    <label for="login-remember" class="flex gap-2 items-center text-sm text-text-3 cursor-pointer select-none">
+    <label for="login-remember" class="flex gap-2 items-center text-sm text-text-3 hover:text-text-2 cursor-pointer select-none">
       <input id="login-remember" name="remember" type="checkbox" class="h-4 w-4 [accent-color:var(--accent)]">
       <span>Keep me signed in for 30 days</span>
     </label>
@@ -239,7 +239,7 @@ async function handleVerify(e: SubmitEvent): Promise<void> {
 
     <p class="mt-6 text-center text-sm text-text-3">
       No account?
-      <StxLink to="{{ registerHref }}" class="font-medium text-accent">Create one</StxLink>
+      <StxLink to="{{ registerHref }}" class="font-medium text-accent link-quiet">Create one</StxLink>
     </p>
   </div>
 </div>

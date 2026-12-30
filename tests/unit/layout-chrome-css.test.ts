@@ -295,7 +295,7 @@ describe('the auth controls, as shortcuts', () => {
        * already wrote `font-semibold`, so the weight is unchanged; the
        * transition means the hover eases rather than snapping.
        */
-      '.btn-accent { background-color: var(--accent); color: var(--accent-ink); border-radius: 10px; font-weight: 600; transition: transform 0.12s ease,opacity 0.15s ease,background-color 0.15s ease; }',
+      '.btn-accent { background-color: var(--accent); color: var(--accent-ink); border-radius: 10px; font-weight: 600; transition: transform 150ms ease-in-out,opacity 150ms ease-in-out,background-color 150ms ease-in-out; }',
       '.btn-accent:hover { background-color: color-mix(in srgb,var(--accent) 88%,#000); }',
       '.btn-accent:active { transform: translateY(1px); }',
       '.btn-accent:disabled { opacity: 0.6; cursor: default; }',
@@ -303,8 +303,9 @@ describe('the auth controls, as shortcuts', () => {
       '.err { background-color: color-mix(in srgb,var(--danger) 12%,transparent); color: var(--danger); }',
       '.ok { background-color: color-mix(in srgb,var(--accent) 12%,transparent); color: var(--accent); }',
       // .oauth-btn
-      '.oauth-btn { border-width: 1px; border-style: solid; border-color: var(--border); border-radius: 10px; color: var(--text); background-color: var(--panel, var(--surface)); transition: border-color 0.15s ease,transform 0.12s ease; }',
-      '.oauth-btn:hover { border-color: color-mix(in srgb,var(--accent) 45%,var(--border)); }',
+      '.oauth-btn { border-width: 1px; border-style: solid; border-color: var(--border); border-radius: 10px; color: var(--text); background-color: var(--panel, var(--surface)); transition: border-color 150ms ease-in-out,background-color 150ms ease-in-out,transform 150ms ease-in-out; }',
+      // The hover fills as well as rims: a border swap alone read as a snap.
+      '.oauth-btn:hover { border-color: color-mix(in srgb,var(--accent) 45%,var(--border)); background-color: color-mix(in srgb,var(--text) 5%,var(--panel)); }',
       '.oauth-btn:active { transform: translateY(1px); }',
       // .divider -- both pseudo-elements, not just the one
       '.divider { display: flex; align-items: center; gap: 0.75rem; color: var(--text-3); font-size: 12px; }',

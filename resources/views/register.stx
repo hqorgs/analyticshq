@@ -95,7 +95,7 @@ async function handleSubmit(e: SubmitEvent): Promise<void> {
 @section('content')
 @auth
 <div class="max-w-sm w-full text-center" data-signed-in>
-  <StxLink to="/" class="inline-flex flex-col gap-3 items-center no-underline" aria-label="AnalyticsHQ home">
+  <StxLink to="/" class="inline-flex flex-col gap-3 items-center no-underline link-fade" aria-label="AnalyticsHQ home">
     <img src="/brand-mark.svg" width="48" height="48" alt="">
     <span class="text-2xl wordmark">AnalyticsHQ</span>
   </StxLink>
@@ -109,7 +109,7 @@ async function handleSubmit(e: SubmitEvent): Promise<void> {
 @else
 <div class="max-w-sm w-full">
   <div class="mb-8 text-center">
-    <StxLink to="/" class="inline-flex flex-col gap-3 items-center no-underline" aria-label="AnalyticsHQ home">
+    <StxLink to="/" class="inline-flex flex-col gap-3 items-center no-underline link-fade" aria-label="AnalyticsHQ home">
       <img src="/brand-mark.svg" width="48" height="48" alt="">
       <span class="text-2xl wordmark">AnalyticsHQ</span>
     </StxLink>
@@ -161,7 +161,7 @@ async function handleSubmit(e: SubmitEvent): Promise<void> {
 
   <p class="mt-6 text-center text-sm text-text-3">
     Already have an account?
-    <StxLink to="{{ signInHref }}" class="font-medium text-accent">Sign in</StxLink>
+    <StxLink to="{{ signInHref }}" class="font-medium text-accent link-quiet">Sign in</StxLink>
   </p>
 </div>
 @endauth

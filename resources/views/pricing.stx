@@ -81,14 +81,14 @@ async function upgrade(): Promise<void> {
         <span class="kicker">Pricing</span>
         <h1>Simple, honest pricing.</h1>
         <p>Start free and upgrade when you outgrow it. Every plan is cookieless and exact, and self-hosting is free forever.</p>
-        <p class="mt-4 text-sm">Using Stacks? <a class="underline underline-offset-4" href="https://hqorgs.com/?analyticshq=pro#bundle">Bundle two or more paid apps and save 20% on monthly base fees for 12 months.</a></p>
+        <p class="mt-4 text-sm">Using Stacks? <a class="link-underline" href="https://hqorgs.com/?analyticshq=pro#bundle">Bundle two or more paid apps and save 20% on monthly base fees for 12 months.</a></p>
       </section>
 
       <section class="reveal section shell" aria-label="Plans and pricing">
         <div class="flex justify-center mb-11">
           <div class="inline-flex gap-1 p-[0.28rem] bg-[var(--surface)] border border-[var(--line-strong)] border-solid rounded-[999px]" role="group" aria-label="Billing interval">
-            <button @click="pick('monthly')" class="px-[1.15rem] py-2 font-medium text-[0.9rem] rounded-[999px] appearance-none cursor-pointer [border:0] [transition:color_0.16s_ease,background_0.16s_ease]" :class="interval() === 'monthly' ? 'bg-[var(--accent)] text-[var(--accent-ink)]' : 'bg-transparent text-[var(--muted)] hover:text-[var(--ink)]'">Monthly</button>
-            <button @click="pick('yearly')" class="px-[1.15rem] py-2 font-medium text-[0.9rem] rounded-[999px] appearance-none cursor-pointer [border:0] [transition:color_0.16s_ease,background_0.16s_ease]" :class="interval() === 'yearly' ? 'bg-[var(--accent)] text-[var(--accent-ink)]' : 'bg-transparent text-[var(--muted)] hover:text-[var(--ink)]'">Yearly <span class="text-[0.78rem] opacity-[0.85]">Save 17%</span></button>
+            <button @click="pick('monthly')" :aria-pressed="interval() === 'monthly' ? 'true' : 'false'" class="px-[1.15rem] py-2 font-medium text-[0.9rem] rounded-[999px] appearance-none cursor-pointer [border:0] [transition:color_150ms_ease-in-out,background-color_150ms_ease-in-out]" :class="interval() === 'monthly' ? 'bg-[var(--accent)] text-[var(--accent-ink)]' : 'bg-transparent text-[var(--muted)] hover:text-[var(--ink)]'">Monthly</button>
+            <button @click="pick('yearly')" :aria-pressed="interval() === 'yearly' ? 'true' : 'false'" class="px-[1.15rem] py-2 font-medium text-[0.9rem] rounded-[999px] appearance-none cursor-pointer [border:0] [transition:color_150ms_ease-in-out,background-color_150ms_ease-in-out]" :class="interval() === 'yearly' ? 'bg-[var(--accent)] text-[var(--accent-ink)]' : 'bg-transparent text-[var(--muted)] hover:text-[var(--ink)]'">Yearly <span class="text-[0.78rem] opacity-[0.85]">Save 17%</span></button>
           </div>
         </div>
 

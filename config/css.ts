@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { SYNTAX_DARK, SYNTAX_LIGHT, syntaxTokenRules, syntaxVariables } from '@stacksjs/components'
 import { HOME_CSS } from '../resources/data/home-css'
+import { INTERACTION_CSS, INTERACTION_SHORTCUTS } from '../resources/data/interaction-css'
 
 const FONT_FACES = readFileSync(new URL('../public/fonts.css', import.meta.url), 'utf8')
 
@@ -295,7 +296,8 @@ const DASHBOARD_CSS = `.pill { border-radius: 999px; transition: color 0.15s eas
 .app-topbar-inner { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; max-width: calc(1400px + 32px); margin: 0 auto; padding: 12px 16px; }
 @media (min-width: 768px) { .app-topbar-inner { max-width: calc(1400px + 64px); padding: 12px 32px; } }
 @media (min-width: 1024px) { .app-topbar-inner { max-width: calc(1400px + 80px); padding: 12px 40px; } }
-.app-brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); font: 700 19px/1 var(--sans, ui-sans-serif); letter-spacing: -0.02em; text-decoration: none; }
+.app-brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); font: 700 19px/1 var(--sans, ui-sans-serif); letter-spacing: -0.02em; text-decoration: none; transition: opacity var(--t-interactive); }
+.app-brand:hover { opacity: 0.85; }
 .app-divider { width: 1px; height: 22px; background: var(--border); }
 .app-tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 
@@ -304,7 +306,7 @@ const DASHBOARD_CSS = `.pill { border-radius: 999px; transition: color 0.15s eas
 .proj-menu > summary { list-style: none; }
 .proj-menu > summary::-webkit-details-marker { display: none; }
 .proj-trigger { display: flex; align-items: center; gap: 10px; min-height: 40px; max-width: 19rem; padding: 4px 10px 4px 5px; border-radius: 11px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 14px; font-weight: 500; cursor: pointer; user-select: none; transition: border-color 0.15s ease; }
-.proj-trigger:hover, .proj-menu[open] > .proj-trigger { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.proj-trigger:hover, .proj-menu[open] > .proj-trigger { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: color-mix(in srgb, var(--text) 4%, var(--panel)); }
 .proj-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .proj-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .proj-chev { flex: none; width: 16px; height: 16px; margin-left: auto; color: var(--text-3); }
@@ -324,7 +326,7 @@ const DASHBOARD_CSS = `.pill { border-radius: 999px; transition: color 0.15s eas
 .proj-opt-meta { overflow: hidden; color: var(--text-3); font-family: var(--mono); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .proj-check { flex: none; width: 16px; height: 16px; margin-left: auto; color: var(--accent); }
 .proj-pop-foot { display: grid; gap: 4px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
-.proj-pop-foot a { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; border-radius: 9px; color: var(--text-2); font-size: 13px; font-weight: 500; text-decoration: none; }
+.proj-pop-foot a { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; border-radius: 9px; color: var(--text-2); font-size: 13px; font-weight: 500; text-decoration: none; transition: color var(--t-interactive), background-color var(--t-interactive); }
 .proj-pop-foot a:hover { background: color-mix(in srgb, var(--text) 6%, var(--panel)); color: var(--text); }
 .proj-pop-foot i { width: 15px; height: 15px; }
 
@@ -368,7 +370,7 @@ const DASHBOARD_CSS = `.pill { border-radius: 999px; transition: color 0.15s eas
 @media (min-width: 1024px) { .app-footer-inner { max-width: calc(1400px + 80px); padding: 22px 40px 30px; } }
 .app-footer-brand { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); font-weight: 600; }
 .app-footer-links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-left: auto; }
-.app-footer-links a { color: var(--text-3); text-decoration: none; transition: color 0.15s ease; }
+.app-footer-links a { color: var(--text-3); text-decoration: none; transition: color var(--t-interactive); }
 .app-footer-links a:hover { color: var(--text); }
 
 /* Account page photo picker: a label around a visually hidden file input. */
@@ -380,7 +382,7 @@ const DASHBOARD_CSS = `.pill { border-radius: 999px; transition: color 0.15s eas
 .theme-group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.25rem, 1fr)); gap: 10px; }
 .theme-card { display: flex; flex-direction: column; gap: 8px; padding: 7px; border: 1px solid var(--border); border-radius: 12px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: border-color 0.15s ease, transform 0.12s ease; }
-.theme-card:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.theme-card:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: color-mix(in srgb, var(--text) 4%, transparent); }
 .theme-card:active { transform: translateY(1px); }
 .theme-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .theme-card.is-on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
@@ -1171,6 +1173,13 @@ body:not([data-site-mode="coming-soon"]) .mode-screen { display: none; }
   display: inline-flex;
   align-items: center;
   gap: 0.6rem;
+  transition: opacity var(--t-interactive);
+}
+.brand:hover { opacity: 0.85; }
+.brand-mark { transition: translate var(--t-interactive), border-color var(--t-interactive); }
+.brand:hover .brand-mark { border-color: var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .brand:hover .brand-mark { translate: 0 -1px; }
 }
 .brand-mark {
   display: grid;
@@ -1197,7 +1206,7 @@ body:not([data-site-mode="coming-soon"]) .mode-screen { display: none; }
   color: var(--muted);
   font-size: 0.9rem;
 }
-.nav-links a { transition: color 0.16s ease; }
+.nav-links a { transition: color var(--t-interactive); }
 .nav-links a:hover { color: var(--ink); }
 
 /* Current-page state. StxLink adds .nav-current via data-stx-active-class once
@@ -1259,6 +1268,7 @@ body:not([data-site-mode="coming-soon"]) .mode-screen { display: none; }
   color: var(--muted);
   font-size: 0.95rem;
 }
+.nav-menu-panel a { transition: color var(--t-interactive), background-color var(--t-interactive); }
 .nav-menu-panel a:hover { color: var(--ink); background: var(--popover-hover); }
 .nav-menu-panel .btn { margin-top: 0.35rem; justify-content: center; }
 
@@ -1279,7 +1289,7 @@ body:not([data-site-mode="coming-soon"]) .mode-screen { display: none; }
   white-space: nowrap;
   background: transparent;
   cursor: pointer;
-  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+  transition: color var(--t-interactive), background-color var(--t-interactive), border-color var(--t-interactive), box-shadow var(--t-interactive), filter var(--t-interactive), translate var(--t-interactive), scale var(--t-interactive);
 }
 .btn.primary {
   border-color: var(--accent);
@@ -1287,13 +1297,22 @@ body:not([data-site-mode="coming-soon"]) .mode-screen { display: none; }
   background: var(--accent);
   font-weight: 500;
 }
-.btn.primary:hover {
-  transform: translateY(-1px);
+.btn.primary:hover:not(:disabled, [aria-disabled="true"]) {
+  filter: brightness(1.06);
   box-shadow: 0 8px 24px var(--accent-glow);
 }
+.btn.primary:active:not(:disabled, [aria-disabled="true"]) { box-shadow: 0 3px 10px var(--accent-glow); }
 .btn.ghost { background: var(--surface); }
-.btn.ghost:hover { border-color: var(--accent-line); background: var(--surface-2); }
-.btn:active { transform: scale(0.985); }
+.btn.ghost:hover:not(:disabled, [aria-disabled="true"]) {
+  border-color: var(--accent-line);
+  background: var(--surface-2);
+  color: var(--ink);
+  box-shadow: 0 6px 18px -10px rgba(0, 0, 0, 0.45);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .btn:hover:not(:disabled, [aria-disabled="true"]) { translate: 0 -1px; }
+  .btn:active:not(:disabled, [aria-disabled="true"]) { translate: 0 0; scale: 0.985; }
+}
 .btn.sm { min-height: 40px; padding: 0 0.95rem; font-size: 0.85rem; }
 
 /* hero */
@@ -1550,7 +1569,7 @@ a.cell:hover {
   font-weight: 500;
   border-bottom: 1px solid var(--accent-line);
   padding-bottom: 2px;
-  transition: opacity 0.16s ease, border-color 0.16s ease;
+  transition: opacity var(--t-interactive), border-color var(--t-interactive);
 }
 .textlink:hover,
 .migrate a.textlink:hover { opacity: 0.82; border-bottom-color: var(--accent); }
@@ -1718,9 +1737,12 @@ a.cell:hover {
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   color: var(--muted);
-  transition: color 0.16s ease, border-color 0.16s ease;
+  transition: color var(--t-interactive), border-color var(--t-interactive), background-color var(--t-interactive), translate var(--t-interactive);
 }
-.footer-social a:hover { color: var(--accent); border-color: var(--accent-line); }
+.footer-social a:hover { color: var(--accent); border-color: var(--accent-line); background: var(--surface-2); }
+@media (prefers-reduced-motion: no-preference) {
+  .footer-social a:hover { translate: 0 -1px; }
+}
 .footer-social svg { width: 18px; height: 18px; fill: currentColor; }
 .footer-col h2 {
   margin: 0 0 0.9rem;
@@ -1737,7 +1759,7 @@ a.cell:hover {
   color: var(--muted);
   font-weight: 300;
   font-size: 0.9rem;
-  transition: color 0.16s ease;
+  transition: color var(--t-interactive);
 }
 .footer-col a:hover { color: var(--ink); }
 .footer-bottom {
@@ -2746,6 +2768,9 @@ export default {
   preflights: [
     { getCSS: () => FONT_FACES },
     { getCSS: () => TOKENS },
+    // Hover, press and focus easing for every link and control. Zero
+    // specificity, so anything below that names its own transition wins.
+    { getCSS: () => INTERACTION_CSS },
     { getCSS: () => CHROME },
     { getCSS: () => APP_VIEWS },
     { getCSS: () => DASHBOARD_CSS },
@@ -2774,6 +2799,8 @@ export default {
    * repeated composite, and it is where bughq keeps the same button.
    */
   shortcuts: {
+    // link-underline, link-quiet, link-fade: see resources/data/interaction-css.ts.
+    ...INTERACTION_SHORTCUTS,
     // The logo on the signed-out pages: the marketing nav's outlined tile and
     // letter (.brand-mark there), sized up to sit above the wordmark.
     'auth-mark': 'flex items-center justify-center w-11 h-11 rounded-[12px] border border-[color-mix(in_srgb,var(--accent)_36%,transparent)] bg-[color-mix(in_srgb,var(--accent)_7%,transparent)] text-[var(--accent)] text-[24px] font-bold leading-none select-none',
@@ -2803,14 +2830,15 @@ export default {
      * 10px by hand.
      */
     'btn-accent': 'bg-accent text-accent-ink rounded-control font-semibold '
-    + '[transition:transform_0.12s_ease,opacity_0.15s_ease,background-color_0.15s_ease] '
+    + '[transition:transform_150ms_ease-in-out,opacity_150ms_ease-in-out,background-color_150ms_ease-in-out] '
     + 'hover:bg-[color-mix(in_srgb,var(--accent)_88%,#000)] '
     + 'active:[transform:translateY(1px)] disabled:opacity-60 disabled:cursor-default',
 
     // Bordered on the panel colour: the Google/GitHub buttons under the divider.
     'oauth-btn': 'border border-solid border-border rounded-control text-text bg-panel '
-    + '[transition:border-color_0.15s_ease,transform_0.12s_ease] '
+    + '[transition:border-color_150ms_ease-in-out,background-color_150ms_ease-in-out,transform_150ms_ease-in-out] '
     + 'hover:border-[color-mix(in_srgb,var(--accent)_45%,var(--border))] '
+    + 'hover:bg-[color-mix(in_srgb,var(--text)_5%,var(--panel))] '
     + 'active:[transform:translateY(1px)]',
 
     // Eleven inputs across the five auth views. `focus:outline-none` emits
@@ -2864,11 +2892,12 @@ export default {
      * that trade.
      */
     'btn-ghost': 'border border-solid border-border rounded-control text-text font-semibold '
-    + '[transition:border-color_0.15s_ease,transform_0.12s_ease,opacity_0.15s_ease,background-color_0.15s_ease] '
+    + '[transition:border-color_150ms_ease-in-out,transform_150ms_ease-in-out,opacity_150ms_ease-in-out,background-color_150ms_ease-in-out] '
     + 'hover:border-[color-mix(in_srgb,var(--accent)_45%,var(--border))] '
+    + 'hover:bg-[color-mix(in_srgb,var(--text)_5%,transparent)] '
     + 'active:[transform:translateY(1px)]',
     'btn-danger': 'border border-solid border-border rounded-control text-text font-semibold '
-    + '[transition:border-color_0.15s_ease,transform_0.12s_ease,opacity_0.15s_ease,background-color_0.15s_ease] '
+    + '[transition:border-color_150ms_ease-in-out,transform_150ms_ease-in-out,opacity_150ms_ease-in-out,background-color_150ms_ease-in-out,color_150ms_ease-in-out] '
     + 'hover:border-[var(--bad)] hover:text-[var(--bad)] '
     + 'active:[transform:translateY(1px)]',
 
