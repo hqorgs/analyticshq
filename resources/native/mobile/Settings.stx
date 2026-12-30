@@ -1,4 +1,5 @@
 <script client>
+import { useMobileTheme } from '../mobile-theme'
 import type { AnalyticsProfile, AnalyticsRange } from '../analytics-client'
 import {
   activeProfile,
@@ -20,6 +21,8 @@ import {
   verifyAndSaveKey,
 } from '../analytics-client'
 import type { AlertSettings } from '../desktop-sync'
+import type { DesktopAppearanceMode } from '../desktop/appearance'
+import { chooseAppearanceMode, chooseTheme, defaultThemes, paletteFor, themeSwatches } from '../desktop/appearance'
 import {
   copyToClipboard,
   getAlertSettings,
@@ -29,7 +32,36 @@ import {
   setAlertSettings,
 } from '../desktop-sync'
 
+
+// Every colour on this screen comes from the Rex theme the Mac app uses.
+const { look, scheme, ui, follow, refreshLook } = useMobileTheme()
 const RANGES: readonly AnalyticsRange[] = ['24h', '7d', '30d', '90d']
+const APPEARANCE_MODES: ReadonlyArray<{ value: DesktopAppearanceMode, label: string }> = [
+  { value: 'system', label: 'System' },
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+]
+const swatches = { light: themeSwatches('light'), dark: themeSwatches('dark') }
+// The same 41 Rex themes as the Mac app, saved under the same keys.
+const themeGroups = derived(() => (['light', 'dark'] as const).map(group => ({
+  scheme: group,
+  header: (group === 'light' ? 'Light theme' : 'Dark theme') + (scheme() === group ? ' (active)' : ''),
+  footer: `${swatches[group].length} shared Rex themes. AnalyticsHQ opens with ${paletteFor(group, defaultThemes[group]).name}.`,
+  swatches: swatches[group],
+  selected: look()[group],
+})))
+
+function pickAppearance(mode: DesktopAppearanceMode): void {
+  triggerHaptic('selection')
+  chooseAppearanceMode(mode)
+  refreshLook()
+}
+
+function pickTheme(group: 'light' | 'dark', id: string): void {
+  triggerHaptic('selection')
+  chooseTheme(group, id)
+  refreshLook()
+}
 const SPIKE_THRESHOLDS = [5, 15, 50, 100] as const
 
 const profile = state<AnalyticsProfile | null>(activeProfile())
@@ -236,6 +268,7 @@ function requestDeleteProfile(id: string): void {
   notice.set('Removed site.')
 }
 
+onMount(() => follow())
 onMount(() => {
   void hydrateSecureProfiles().then((store) => {
     profiles.set(store.profiles)
@@ -245,164 +278,222 @@ onMount(() => {
 })
 </script>
 
-<KeyboardAvoidingView class="flex-1 bg-stone-100 dark:bg-neutral-950">
+<KeyboardAvoidingView class="flex-1" :style="ui().canvas">
   <ScrollView class="flex-1 px-4">
     <View class="flex-row items-center justify-between pb-2 pt-4">
-      <Text class="font-bold text-2xl text-neutral-900 dark:text-white" :text="'Settings'" />
-      <View :if="keychainReady()" class="flex-row gap-1 items-center px-2.5 py-1 bg-emerald-500/15 rounded-full">
-        <Icon symbol="lock.shield.fill" class="h-3.5 w-3.5" style="color: #059669" />
-        <Text class="font-semibold text-[11px] text-emerald-700 dark:text-emerald-300" :text="'Keychain'" />
+      <Text class="font-bold text-2xl" :text="'Settings'" :style="ui().text"/>
+      <View :if="keychainReady()" class="flex-row gap-1 items-center px-2.5 py-1 rounded-full" :style="ui().successTint">
+        <Icon symbol="lock.shield.fill" class="h-3.5 w-3.5" :style="{ color: ui().good.color }" />
+        <Text class="font-semibold text-[11px]" :text="'Keychain'" :style="ui().good"/>
       </View>
     </View>
 
     <!-- Primary Quick Connect Actions -->
-    <Text class="pb-2 pt-2 px-1 font-medium text-neutral-500 text-xs tracking-wide uppercase dark:text-neutral-400" :text="'Connect Site'" />
-    <View class="flex-col gap-2.5 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
-      <Pressable class="flex-row gap-2 items-center justify-center py-3 bg-blue-600 rounded-xl" @click="connectWithBrowser()">
-        <Icon symbol="safari.fill" class="h-4 w-4" style="color: #ffffff" />
-        <Text class="font-semibold text-sm text-white" :text="busy() ? 'Connecting...' : 'Sign In with Browser'" />
+    <Text class="pb-2 pt-2 px-1 font-medium text-xs tracking-wide uppercase" :text="'Connect Site'" :style="ui().secondary"/>
+    <View class="flex-col gap-2.5 p-4 rounded-2xl" :style="ui().card">
+      <Pressable class="flex-row gap-2 items-center justify-center py-3 rounded-xl" @click="connectWithBrowser()" :style="ui().primary">
+        <Icon symbol="safari.fill" class="h-4 w-4" :style="{ color: ui().onPrimary.color }" />
+        <Text class="font-semibold text-sm" :style="ui().onPrimary" :text="busy() ? 'Connecting...' : 'Sign In with Browser'" />
       </Pressable>
 
       <View class="flex-row gap-2">
-        <Pressable class="flex-1 flex-row gap-1.5 items-center justify-center py-2.5 bg-stone-100 dark:bg-neutral-800 rounded-xl" @click="scanQrToConnect()">
-          <Icon symbol="qrcode.viewfinder" class="h-4 w-4" style="color: #2563eb" />
-          <Text class="font-semibold text-neutral-900 text-xs dark:text-white" :text="'Scan QR Code'" />
+        <Pressable class="flex-1 flex-row gap-1.5 items-center justify-center py-2.5 rounded-xl" @click="scanQrToConnect()" :style="ui().subtle">
+          <Icon symbol="qrcode.viewfinder" class="h-4 w-4" :style="{ color: ui().chart.views }" />
+          <Text class="font-semibold text-xs" :text="'Scan QR Code'" :style="ui().text"/>
         </Pressable>
-        <Pressable class="flex-1 flex-row gap-1.5 items-center justify-center py-2.5 bg-stone-100 dark:bg-neutral-800 rounded-xl" @click="showManual.set(!showManual())">
-          <Icon symbol="key.fill" class="h-4 w-4" style="color: #64748b" />
-          <Text class="font-semibold text-neutral-900 text-xs dark:text-white" :text="showManual() ? 'Hide Manual' : 'Manual Key'" />
+        <Pressable class="flex-1 flex-row gap-1.5 items-center justify-center py-2.5 rounded-xl" @click="showManual.set(!showManual())" :style="ui().subtle">
+          <Icon symbol="key.fill" class="h-4 w-4" :style="{ color: ui().secondary.color }" />
+          <Text class="font-semibold text-xs" :text="showManual() ? 'Hide Manual' : 'Manual Key'" :style="ui().text"/>
         </Pressable>
       </View>
     </View>
 
     <!-- Collapsible Manual Key Entry -->
-    <View :if="showManual()" class="overflow-hidden mt-3 bg-white dark:bg-neutral-900 rounded-2xl">
+    <View :if="showManual()" class="overflow-hidden mt-3 rounded-2xl" :style="ui().card">
       <View class="px-4 py-3">
-        <Text class="pb-1 text-neutral-500 text-xs dark:text-neutral-400" :text="'AnalyticsHQ URL'" />
-        <TextInput class="px-3.5 py-2.5 text-neutral-900 text-xs dark:text-neutral-100 bg-stone-100 dark:bg-neutral-800 rounded-xl" placeholder="https://analyticshq.org" :value="hostUrl()" @input="hostUrl.set(readEventText($event))" />
+        <Text class="pb-1 text-xs" :text="'AnalyticsHQ URL'" :style="ui().secondary"/>
+        <TextInput class="px-3.5 py-2.5 text-xs rounded-xl" placeholder="https://analyticshq.org" :value="hostUrl()" @input="hostUrl.set(readEventText($event))" :style="{ ...ui().subtle, ...ui().text }"/>
       </View>
-      <View class="px-4 py-3 border-neutral-100 border-t dark:border-neutral-800">
-        <Text class="pb-1 text-neutral-500 text-xs dark:text-neutral-400" :text="'Site ID'" />
-        <TextInput class="px-3.5 py-2.5 text-neutral-900 text-xs dark:text-neutral-100 bg-stone-100 dark:bg-neutral-800 rounded-xl" placeholder="site-slug" :value="siteId()" @input="siteId.set(readEventText($event))" />
+      <View class="px-4 py-3 border-t" :style="ui().line">
+        <Text class="pb-1 text-xs" :text="'Site ID'" :style="ui().secondary"/>
+        <TextInput class="px-3.5 py-2.5 text-xs rounded-xl" placeholder="site-slug" :value="siteId()" @input="siteId.set(readEventText($event))" :style="{ ...ui().subtle, ...ui().text }"/>
       </View>
-      <View class="px-4 py-3 border-neutral-100 border-t dark:border-neutral-800">
-        <Text class="pb-1 text-neutral-500 text-xs dark:text-neutral-400" :text="'Read Key'" />
-        <TextInput class="px-3.5 py-2.5 text-neutral-900 text-xs dark:text-neutral-100 bg-stone-100 dark:bg-neutral-800 rounded-xl" placeholder="ahq_read_..." :secureTextEntry="true" :value="readKey()" @input="readKey.set(readEventText($event))" />
+      <View class="px-4 py-3 border-t" :style="ui().line">
+        <Text class="pb-1 text-xs" :text="'Read Key'" :style="ui().secondary"/>
+        <TextInput class="px-3.5 py-2.5 text-xs rounded-xl" placeholder="ahq_read_..." :secureTextEntry="true" :value="readKey()" @input="readKey.set(readEventText($event))" :style="{ ...ui().subtle, ...ui().text }"/>
       </View>
-      <View class="px-4 py-3 border-neutral-100 border-t dark:border-neutral-800">
-        <Pressable class="items-center py-2.5 bg-blue-600 rounded-xl" @click="saveKey()">
-          <Text class="font-semibold text-sm text-white" :text="busy() ? 'Verifying...' : 'Verify & Save Key'" />
+      <View class="px-4 py-3 border-t" :style="ui().line">
+        <Pressable class="items-center py-2.5 rounded-xl" @click="saveKey()" :style="ui().primary">
+          <Text class="font-semibold text-sm" :style="ui().onPrimary" :text="busy() ? 'Verifying...' : 'Verify & Save Key'" />
         </Pressable>
       </View>
     </View>
 
-    <View :if="notice()" class="mt-3 p-3 bg-blue-50 dark:bg-blue-950 border border-blue-200 rounded-2xl dark:border-blue-800">
-      <Text class="text-blue-900 text-xs dark:text-blue-100" :text="notice()" />
+    <View :if="notice()" class="mt-3 p-3 border rounded-2xl" :style="ui().infoTint">
+      <Text class="text-xs" :text="notice()" :style="ui().text"/>
     </View>
 
     <!-- Active Site Quick Preferences -->
     <View :if="profile()" class="flex-col gap-2 pt-5">
-      <Text class="px-1 font-medium text-neutral-500 text-xs tracking-wide uppercase dark:text-neutral-400" :text="'Preferences & Active Site'" />
-      <View class="flex-col gap-3 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
+      <Text class="px-1 font-medium text-xs tracking-wide uppercase" :text="'Preferences & Active Site'" :style="ui().secondary"/>
+      <View class="flex-col gap-3 p-4 rounded-2xl" :style="ui().card">
         <View class="flex-col gap-1.5">
-          <Text class="font-medium text-neutral-500 text-xs dark:text-neutral-400" :text="'Default Time Range'" />
+          <Text class="font-medium text-xs" :text="'Default Time Range'" :style="ui().secondary"/>
           <NativeSegmentedControl
-            :segments="['24h', '7d', '30d', '90d']"
-            :selectedIndex="RANGES.indexOf(defaultRange())"
+            :items="(['24h', '7d', '30d', '90d']).map((label, i) => ({ label, value: String(i) }))"
+            :value="String(RANGES.indexOf(defaultRange()))"
             @change="handleDefaultRangeChange($event)"
           />
         </View>
         <View class="flex-row gap-2">
-          <Pressable class="flex-1 flex-row gap-1.5 items-center justify-center py-2.5 bg-stone-100 dark:bg-neutral-800 rounded-xl" @click="copyActiveSnippet()">
-            <Icon symbol="doc.on.clipboard" class="h-4 w-4" style="color: #2563eb" />
-            <Text class="font-semibold text-neutral-900 text-xs dark:text-white" :text="'Snippet'" />
+          <Pressable class="flex-1 flex-row gap-1.5 items-center justify-center py-2.5 rounded-xl" @click="copyActiveSnippet()" :style="ui().subtle">
+            <Icon symbol="doc.on.clipboard" class="h-4 w-4" :style="{ color: ui().chart.views }" />
+            <Text class="font-semibold text-xs" :text="'Snippet'" :style="ui().text"/>
           </Pressable>
-          <Pressable class="flex-1 flex-row gap-1.5 items-center justify-center py-2.5 bg-stone-100 dark:bg-neutral-800 rounded-xl" @click="copyActiveReadKey()">
-            <Icon symbol="key.fill" class="h-4 w-4" style="color: #2563eb" />
-            <Text class="font-semibold text-neutral-900 text-xs dark:text-white" :text="'Read Key'" />
+          <Pressable class="flex-1 flex-row gap-1.5 items-center justify-center py-2.5 rounded-xl" @click="copyActiveReadKey()" :style="ui().subtle">
+            <Icon symbol="key.fill" class="h-4 w-4" :style="{ color: ui().chart.views }" />
+            <Text class="font-semibold text-xs" :text="'Read Key'" :style="ui().text"/>
           </Pressable>
-          <Pressable class="flex-1 flex-row gap-1.5 items-center justify-center py-2.5 bg-stone-100 dark:bg-neutral-800 rounded-xl" @click="openActiveWeb()">
-            <Icon symbol="safari" class="h-4 w-4" style="color: #2563eb" />
-            <Text class="font-semibold text-neutral-900 text-xs dark:text-white" :text="'Web'" />
+          <Pressable class="flex-1 flex-row gap-1.5 items-center justify-center py-2.5 rounded-xl" @click="openActiveWeb()" :style="ui().subtle">
+            <Icon symbol="safari" class="h-4 w-4" :style="{ color: ui().chart.views }" />
+            <Text class="font-semibold text-xs" :text="'Web'" :style="ui().text"/>
           </Pressable>
         </View>
       </View>
     </View>
 
+    <!-- Appearance: System, Light or Dark, then a Rex theme for each -->
+    <View class="flex-col gap-2 pt-5">
+      <Text class="px-1 font-medium text-xs tracking-wide uppercase" :text="'Appearance'" :style="ui().secondary"/>
+      <View class="flex-col gap-3 p-4 rounded-2xl" :style="ui().card">
+        <View class="flex-row gap-2" accessibilityLabel="Appearance">
+          <Pressable
+            :for="mode in APPEARANCE_MODES"
+            :key="'appearance-' + mode.value"
+            class="flex-1 items-center justify-center min-h-[44px] border rounded-xl"
+            :testID="'mobile-appearance-' + mode.value"
+            :style="look().appearanceMode === mode.value ? ui().chipSelected : ui().chip"
+            accessibilityRole="button"
+            :accessibilityLabel="mode.label + ' appearance'"
+            :accessibilityState="{ selected: look().appearanceMode === mode.value }"
+            @click="pickAppearance(mode.value)"
+          >
+            <Text class="font-semibold text-xs" :style="look().appearanceMode === mode.value ? ui().onPrimary : ui().text" :text="mode.label" />
+          </Pressable>
+        </View>
+        <Text class="text-xs" :style="ui().secondary" :text="'Showing ' + ui().name + '. System follows this phone. The Mac app offers the same themes.'" />
+      </View>
+    </View>
+
+    <View :for="group in themeGroups()" :key="'themes-' + group.scheme" class="flex-col gap-2 pt-5">
+      <Text class="px-1 font-medium text-xs tracking-wide uppercase" :text="group.header" :style="ui().secondary"/>
+      <View class="py-3 rounded-2xl" :style="ui().card">
+        <View class="overflow-x-auto px-3 py-1">
+          <View class="flex-row gap-2.5 items-start">
+            <Pressable
+              :for="sw in group.swatches"
+              :key="'swatch-' + sw.id"
+              :testID="'mobile-swatch-' + sw.id"
+              accessibilityRole="button"
+              :accessibilityLabel="sw.name + (sw.isDefault ? ', AnalyticsHQ default' : '')"
+              :accessibilityState="{ selected: group.selected === sw.id }"
+              class="flex-col gap-1.5 items-center w-[104px]"
+              @click="pickTheme(group.scheme, sw.id)"
+            >
+              <View
+                class="flex-col justify-between p-2 h-[60px] w-[100px] rounded-[11px]"
+                :style="{ backgroundColor: sw.backgroundHex, borderColor: group.selected === sw.id ? sw.accentSolid : ui().hairline, borderWidth: group.selected === sw.id ? 2.5 : 1 }"
+              >
+                <View class="flex-row items-center justify-between">
+                  <Text class="font-bold text-sm" :style="{ color: sw.foregroundHex }" :text="'Aa'" />
+                  <View class="h-3.5 w-2 rounded-sm" :style="{ backgroundColor: sw.cursorHex }" />
+                </View>
+                <View class="flex-row gap-1 items-center">
+                  <View :for="(dot, i) in sw.ansi.slice(1, 7)" :key="sw.id + '-dot-' + i" class="h-2 w-2 rounded-full" :style="{ backgroundColor: dot }" />
+                </View>
+              </View>
+              <Text class="text-[11px] text-center" :class="group.selected === sw.id ? 'font-semibold' : ''" :style="group.selected === sw.id ? ui().text : ui().secondary" :numberOfLines="1" :text="sw.name" />
+              <Text class="text-[10px] text-center" :style="ui().link" :text="sw.isDefault ? 'Default' : ' '" />
+            </Pressable>
+          </View>
+        </View>
+      </View>
+      <Text class="px-1 text-[11px]" :style="ui().secondary" :text="group.footer" />
+    </View>
+
     <!-- Traffic Alerts Preferences -->
     <View class="flex-col gap-2 pt-5">
-      <Text class="px-1 font-medium text-neutral-500 text-xs tracking-wide uppercase dark:text-neutral-400" :text="'Traffic Alerts'" />
-      <View class="flex-col gap-3 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
+      <Text class="px-1 font-medium text-xs tracking-wide uppercase" :text="'Traffic Alerts'" :style="ui().secondary"/>
+      <View class="flex-col gap-3 p-4 rounded-2xl" :style="ui().card">
         <Pressable class="flex-row items-center justify-between" @click="toggleAlertsEnabled()">
           <View class="flex-1 flex-col pr-3">
-            <Text class="font-semibold text-neutral-900 text-sm dark:text-white" :text="'Live Traffic Spike Alerts'" />
-            <Text class="text-neutral-500 text-xs dark:text-neutral-400" :text="'Notify when online visitors exceed threshold'" />
+            <Text class="font-semibold text-sm" :text="'Live Traffic Spike Alerts'" :style="ui().text"/>
+            <Text class="text-xs" :text="'Notify when online visitors exceed threshold'" :style="ui().secondary"/>
           </View>
-          <View class="px-2.5 py-1 rounded-full" :style="alertConfig().enabled ? 'background-color: #10b98122' : 'background-color: #94a3b820'">
-            <Text class="font-semibold text-xs" :style="alertConfig().enabled ? 'color: #059669' : 'color: #64748b'" :text="alertConfig().enabled ? 'On' : 'Off'" />
+          <View class="px-2.5 py-1 rounded-full" :style="alertConfig().enabled ? 'background-color: ' + ui().successTint.backgroundColor : 'background-color: ' + ui().subtle.backgroundColor">
+            <Text class="font-semibold text-xs" :style="alertConfig().enabled ? 'color: ' + ui().good.color : 'color: ' + ui().secondary.color" :text="alertConfig().enabled ? 'On' : 'Off'" />
           </View>
         </Pressable>
 
-        <View class="flex-col gap-1.5 pt-1 border-neutral-100 border-t dark:border-neutral-800">
-          <Text class="font-medium text-neutral-500 text-xs dark:text-neutral-400" :text="'Spike Threshold (live visitors)'" />
+        <View class="flex-col gap-1.5 pt-1 border-t" :style="ui().line">
+          <Text class="font-medium text-xs" :text="'Spike Threshold (live visitors)'" :style="ui().secondary"/>
           <View class="flex-row gap-2">
             <Pressable
               :for="th in SPIKE_THRESHOLDS"
               :key="'th-' + th"
               class="flex-1 items-center py-2 rounded-xl"
-              :style="alertConfig().spikeThreshold === th ? 'background-color: #2563eb' : 'background-color: #94a3b81c'"
+              :style="alertConfig().spikeThreshold === th ? 'background-color: ' + ui().chart.views : 'background-color: ' + ui().subtle.backgroundColor"
               @click="pickSpikeThreshold(th)"
             >
-              <Text class="font-semibold text-xs" :style="alertConfig().spikeThreshold === th ? 'color: #ffffff' : 'color: #64748b'" :text="th + '+'" />
+              <Text class="font-semibold text-xs" :style="alertConfig().spikeThreshold === th ? 'color: ' + ui().onPrimary.color : 'color: ' + ui().secondary.color" :text="th + '+'" />
             </Pressable>
           </View>
         </View>
 
-        <Pressable class="flex-row items-center justify-between pt-2 border-neutral-100 border-t dark:border-neutral-800" @click="toggleQuietAlert()">
+        <Pressable class="flex-row items-center justify-between pt-2 border-t" @click="toggleQuietAlert()" :style="ui().line">
           <View class="flex-1 flex-col pr-3">
-            <Text class="font-semibold text-neutral-900 text-sm dark:text-white" :text="'Quiet / Drop Alerts'" />
-            <Text class="text-neutral-500 text-xs dark:text-neutral-400" :text="'Notify if active visitors drop to zero'" />
+            <Text class="font-semibold text-sm" :text="'Quiet / Drop Alerts'" :style="ui().text"/>
+            <Text class="text-xs" :text="'Notify if active visitors drop to zero'" :style="ui().secondary"/>
           </View>
-          <View class="px-2.5 py-1 rounded-full" :style="alertConfig().quietAlert ? 'background-color: #10b98122' : 'background-color: #94a3b820'">
-            <Text class="font-semibold text-xs" :style="alertConfig().quietAlert ? 'color: #059669' : 'color: #64748b'" :text="alertConfig().quietAlert ? 'On' : 'Off'" />
+          <View class="px-2.5 py-1 rounded-full" :style="alertConfig().quietAlert ? 'background-color: ' + ui().successTint.backgroundColor : 'background-color: ' + ui().subtle.backgroundColor">
+            <Text class="font-semibold text-xs" :style="alertConfig().quietAlert ? 'color: ' + ui().good.color : 'color: ' + ui().secondary.color" :text="alertConfig().quietAlert ? 'On' : 'Off'" />
           </View>
         </Pressable>
 
-        <Pressable class="flex-row gap-1.5 items-center justify-center py-2.5 bg-stone-100 dark:bg-neutral-800 rounded-xl" @click="sendTestAlert()">
-          <Icon symbol="bell.badge" class="h-4 w-4" style="color: #2563eb" />
-          <Text class="font-semibold text-neutral-900 text-xs dark:text-white" :text="'Send Test Alert'" />
+        <Pressable class="flex-row gap-1.5 items-center justify-center py-2.5 rounded-xl" @click="sendTestAlert()" :style="ui().subtle">
+          <Icon symbol="bell.badge" class="h-4 w-4" :style="{ color: ui().chart.views }" />
+          <Text class="font-semibold text-xs" :text="'Send Test Alert'" :style="ui().text"/>
         </Pressable>
       </View>
     </View>
 
     <View :if="profiles().length > 0" class="flex-col gap-2 pb-8 pt-5">
-      <Text class="px-1 font-medium text-neutral-500 text-xs tracking-wide uppercase dark:text-neutral-400" :text="'Saved Sites (' + profiles().length + ')'" />
-      <View class="overflow-hidden bg-white dark:bg-neutral-900 rounded-2xl">
-        <View :for="item in profiles()" :key="item.id" class="flex-row items-center justify-between px-4 py-3 border-b border-neutral-100 dark:border-neutral-800">
+      <Text class="px-1 font-medium text-xs tracking-wide uppercase" :text="'Saved Sites (' + profiles().length + ')'" :style="ui().secondary"/>
+      <View class="overflow-hidden rounded-2xl" :style="ui().card">
+        <View :for="item in profiles()" :key="item.id" class="flex-row items-center justify-between px-4 py-3 border-b" :style="ui().line">
           <View class="flex-1 flex-row gap-2.5 items-center pr-3">
             <View class="h-2.5 w-2.5 rounded-full" :style="'background-color: ' + siteIdentityColor(item.id || item.name)" />
             <View class="flex-1">
-              <Text class="font-semibold text-neutral-900 text-sm dark:text-white" :numberOfLines="1" :text="item.name" />
-              <Text class="text-neutral-500 text-xs dark:text-neutral-400" :numberOfLines="1" :text="item.siteId + ' · ' + maskAnalyticsKey(item.readKey)" />
+              <Text class="font-semibold text-sm" :numberOfLines="1" :text="item.name" :style="ui().text"/>
+              <Text class="text-xs" :numberOfLines="1" :text="item.siteId + ' · ' + maskAnalyticsKey(item.readKey)" :style="ui().secondary"/>
             </View>
           </View>
           <View class="flex-row gap-2">
             <Pressable
               :if="profile()?.id !== item.id"
-              class="px-3 py-1.5 bg-stone-100 dark:bg-neutral-800 rounded-lg"
-              @click="useProfile(item.id)"
-            >
-              <Text class="font-medium text-neutral-900 text-xs dark:text-white" :text="'Use'" />
+              class="px-3 py-1.5 rounded-lg"
+              @click="useProfile(item.id)" :style="ui().subtle">
+              <Text class="font-medium text-xs" :text="'Use'" :style="ui().text"/>
             </Pressable>
-            <View :if="profile()?.id === item.id" class="px-2.5 py-1.5 bg-blue-600/15 rounded-lg">
-              <Text class="font-semibold text-blue-600 text-xs" :text="'Active'" />
+            <View :if="profile()?.id === item.id" class="px-2.5 py-1.5 rounded-lg" :style="ui().infoTint">
+              <Text class="font-semibold text-xs" :style="ui().link" :text="'Active'" />
             </View>
             <Pressable
               class="px-3 py-1.5 rounded-lg"
-              :style="confirmDeleteId() === item.id ? 'background-color: #dc2626' : 'background-color: #ef444418'"
+              :style="confirmDeleteId() === item.id ? 'background-color: ' + ui().alert.color : 'background-color: ' + ui().dangerTint.backgroundColor"
               @click="requestDeleteProfile(item.id)"
             >
-              <Text class="font-medium text-xs" :style="confirmDeleteId() === item.id ? 'color: #ffffff' : 'color: #dc2626'" :text="confirmDeleteId() === item.id ? 'Confirm' : 'Remove'" />
+              <Text class="font-medium text-xs" :style="confirmDeleteId() === item.id ? 'color: ' + ui().onPrimary.color : 'color: ' + ui().alert.color" :text="confirmDeleteId() === item.id ? 'Confirm' : 'Remove'" />
             </Pressable>
           </View>
         </View>

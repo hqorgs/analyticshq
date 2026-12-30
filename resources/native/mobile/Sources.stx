@@ -1,4 +1,5 @@
 <script client>
+import { useMobileTheme } from '../mobile-theme'
 import type { AnalyticsProfile, AnalyticsRange, AnalyticsSummary } from '../analytics-client'
 import {
   activeProfile,
@@ -30,6 +31,9 @@ import {
   NATIVE_WORLD_COUNTRIES,
 } from '../world-paths'
 
+
+// Every colour on this screen comes from the Rex theme the Mac app uses.
+const { look, scheme, ui, follow, refreshLook } = useMobileTheme()
 const MAP_MODES = ['World Map', 'Apple Maps'] as const
 const ACQ_TABS = ['Referrers', 'UTM Sources', 'Mediums', 'Campaigns'] as const
 
@@ -209,7 +213,7 @@ const rankedUtmCampaigns = derived(() => {
 const rankedDevices = derived(() => {
   const list = summary().devices
   const total = list.reduce((a, b) => a + b.count, 0) || 1
-  const colors = ['#4f46e5', '#0ea5e9', '#10b981', '#f59e0b']
+  const colors = [ui().chart.views, ui().chart.visitors, ui().chart.annotation, ui().chart.compare]
   return list.map((d, i) => ({
     ...d,
     symbol: deviceSymbol(d.device),
@@ -232,8 +236,8 @@ const rankedOs = derived(() => {
 
 function countryFill(code: string): string {
   const n = countryCounts()[code] || 0
-  if (selectedCountry() === code) return '#312e81'
-  return n > 0 ? '#4f46e5' : '#64748b'
+  if (selectedCountry() === code) return ui().text.color
+  return n > 0 ? ui().chart.views : ui().secondary.color
 }
 
 function countryOpacity(code: string): number {
@@ -295,6 +299,7 @@ async function refresh(silent = false): Promise<void> {
   }
 }
 
+onMount(() => follow())
 onMount(() => {
   void refresh(true)
   const stopAppear = onMobileAppear(() => void refresh(true))
@@ -302,51 +307,51 @@ onMount(() => {
 })
 </script>
 
-<ScrollView class="flex-1 bg-stone-100 dark:bg-neutral-950">
+<ScrollView class="flex-1" :style="ui().canvas">
   <RefreshControl :refreshing="loading()" @refresh="refresh()" />
 
   <View class="flex-col gap-4 pb-8 pt-4 px-4">
     <View class="flex-row items-center justify-between">
       <View class="flex-col">
-        <Text class="font-bold text-2xl text-neutral-900 dark:text-white" :text="'Audience & Geo'" />
-        <Text class="text-neutral-500 text-xs dark:text-neutral-400" :text="formatCountWithUnit(summary().countries.length, 'country', 'countries') + ' · ' + range()" />
+        <Text class="font-bold text-2xl" :text="'Audience & Geo'" :style="ui().text"/>
+        <Text class="text-xs" :text="formatCountWithUnit(summary().countries.length, 'country', 'countries') + ' · ' + range()" :style="ui().secondary"/>
       </View>
-      <Pressable class="px-3.5 py-2 bg-indigo-600 rounded-xl" @click="refresh()">
-        <Text class="font-semibold text-white text-xs" :text="loading() ? 'Syncing...' : 'Refresh'" />
+      <Pressable class="px-3.5 py-2 rounded-xl" @click="refresh()" :style="ui().primary">
+        <Text class="font-semibold text-xs" :style="ui().onPrimary" :text="loading() ? 'Syncing...' : 'Refresh'" />
       </Pressable>
     </View>
 
-    <View :if="errorText()" class="p-3.5 bg-red-50 dark:bg-red-950 border border-red-200 rounded-2xl dark:border-red-800">
-      <Text class="font-medium text-red-700 text-xs dark:text-red-200" :text="errorText()" />
+    <View :if="errorText()" class="p-3.5 border rounded-2xl" :style="ui().dangerTint">
+      <Text class="font-medium text-xs" :text="errorText()" :style="ui().alert"/>
     </View>
 
-    <View :if="!profile()" class="p-4 bg-white dark:bg-neutral-900 rounded-2xl">
-      <Text class="text-neutral-500 text-sm dark:text-neutral-400" :text="'Connect a site in Settings to explore audience geography and sources.'" />
+    <View :if="!profile()" class="p-4 rounded-2xl" :style="ui().card">
+      <Text class="text-sm" :text="'Connect a site in Settings to explore audience geography and sources.'" :style="ui().secondary"/>
     </View>
 
     <View :if="profile()" class="flex-col gap-4">
       <!-- World Map / Apple Maps Card -->
-      <View class="flex-col gap-3 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
+      <View class="flex-col gap-3 p-4 rounded-2xl" :style="ui().card">
         <View class="flex-row items-center justify-between">
-          <Text class="font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Global Geography'" />
+          <Text class="font-semibold text-xs uppercase" :text="'Global Geography'" :style="ui().secondary"/>
           <View class="flex-row gap-2 items-center">
             <Pressable
               :if="mapMode() === 'vector'"
               class="px-2 py-0.5 rounded-full"
-              :style="mapMetric() === 'visitors' ? 'background-color: #4f46e522' : 'background-color: #94a3b81c'"
+              :style="mapMetric() === 'visitors' ? 'background-color: ' + ui().infoTint.backgroundColor : 'background-color: ' + ui().subtle.backgroundColor"
               @click="triggerHaptic('selection'); mapMetric.set(mapMetric() === 'views' ? 'visitors' : 'views')"
             >
-              <Text class="font-semibold text-[10px]" :style="mapMetric() === 'visitors' ? 'color: #4f46e5' : 'color: #64748b'" :text="mapMetric() === 'views' ? 'Views' : 'Visitors'" />
+              <Text class="font-semibold text-[10px]" :style="mapMetric() === 'visitors' ? 'color: ' + ui().chart.views : 'color: ' + ui().secondary.color" :text="mapMetric() === 'views' ? 'Views' : 'Visitors'" />
             </Pressable>
             <Pressable :if="selectedCountry()" @click="selectedCountry.set('')">
-              <Text class="font-semibold text-indigo-600 text-xs" :text="'Clear'" />
+              <Text class="font-semibold text-xs" :style="ui().link" :text="'Clear'" />
             </Pressable>
           </View>
         </View>
 
         <NativeSegmentedControl
-          :segments="MAP_MODES"
-          :selectedIndex="mapMode() === 'mapkit' ? 1 : 0"
+          :items="(MAP_MODES).map((label, i) => ({ label, value: String(i) }))"
+          :value="String(mapMode() === 'mapkit' ? 1 : 0)"
           @change="handleMapModeChange($event)"
         />
 
@@ -356,20 +361,20 @@ onMount(() => {
             :for="reg in NATIVE_MAP_REGIONS"
             :key="'mreg-' + reg.id"
             class="flex-1 items-center py-1.5 rounded-lg"
-            :style="mapRegion() === reg.id ? 'background-color: #4f46e522' : 'background-color: #94a3b818'"
+            :style="mapRegion() === reg.id ? 'background-color: ' + ui().infoTint.backgroundColor : 'background-color: ' + ui().subtle.backgroundColor"
             @click="selectMapRegion(reg.id)"
           >
-            <Text class="font-semibold text-[11px]" :style="mapRegion() === reg.id ? 'color: #4f46e5' : 'color: #64748b'" :text="reg.shortLabel" />
+            <Text class="font-semibold text-[11px]" :style="mapRegion() === reg.id ? 'color: ' + ui().chart.views : 'color: ' + ui().secondary.color" :text="reg.shortLabel" />
           </Pressable>
         </View>
 
-        <View :if="mapMode() === 'vector'" class="overflow-hidden h-[205px] w-full bg-stone-100 dark:bg-neutral-950 rounded-xl">
+        <View :if="mapMode() === 'vector'" class="overflow-hidden h-[205px] w-full rounded-xl" :style="ui().canvas">
           <svg :viewBox="activeMapRegion().viewBox" class="h-[205px] w-full" @click="handleMapTap($event)">
             <path
               :d="NATIVE_MAP_OCEAN_PATH"
-              fill="#0f172a"
+              :fill="ui().chart.surface"
               fill-opacity="0.14"
-              stroke="#64748b"
+              :stroke="ui().secondary.color"
               stroke-opacity="0.26"
               :stroke-width="Math.round(0.9 * mapZoomScale() * 100) / 100"
             />
@@ -378,7 +383,7 @@ onMount(() => {
               :key="'mgrat-' + gi"
               :d="g.d"
               fill="none"
-              stroke="#94a3b8"
+              :stroke="ui().chart.grid"
               :stroke-opacity="g.isEquator ? 0.22 : 0.1"
               :stroke-width="Math.round((g.isEquator ? 0.8 : 0.55) * mapZoomScale() * 100) / 100"
               :stroke-dasharray="g.isEquator ? '4 4' : '2 5'"
@@ -390,7 +395,7 @@ onMount(() => {
               :d="c.d"
               :fill="countryFill(c.id)"
               :fill-opacity="countryOpacity(c.id)"
-              stroke="#0f172a"
+              :stroke="ui().chart.surface"
               stroke-opacity="0.34"
               :stroke-width="Math.round(0.6 * mapZoomScale() * 100) / 100"
             />
@@ -400,7 +405,7 @@ onMount(() => {
               :cx="pt.cx"
               :cy="pt.cy"
               :r="pt.haloR"
-              fill="#6366f1"
+              :fill="ui().chart.views"
               fill-opacity="0.2"
             />
             <circle
@@ -409,8 +414,8 @@ onMount(() => {
               :cx="pt.cx"
               :cy="pt.cy"
               :r="pt.r"
-              fill="#818cf8"
-              stroke="#ffffff"
+              :fill="ui().chart.views"
+              :stroke="ui().chart.surface"
               :stroke-width="Math.round(1 * mapZoomScale() * 100) / 100"
             />
             <circle
@@ -420,8 +425,8 @@ onMount(() => {
               :cx="m.cx"
               :cy="m.cy"
               :r="(countryCounts()[m.id] || 0) > 0 ? Math.round(4.5 * mapZoomScale() * 10) / 10 : 0"
-              fill="#4f46e5"
-              stroke="#ffffff"
+              :fill="ui().chart.views"
+              :stroke="ui().chart.surface"
               :stroke-width="Math.round(1 * mapZoomScale() * 100) / 100"
             />
           </svg>
@@ -445,18 +450,18 @@ onMount(() => {
           />
         </Map>
 
-        <View :if="selectedDetail()" class="flex-row items-center justify-between px-3 py-2 bg-indigo-500/10 rounded-xl">
-          <Text class="font-semibold text-indigo-700 text-xs dark:text-indigo-300" :text="((selectedDetail()?.flag || '') + ' ' + (selectedDetail()?.displayName || '') + ' · ' + formatCountWithUnit(selectedDetail()?.count || 0, 'pageview') + ' (' + (selectedDetail()?.sharePct || 0) + '%)').trim()" />
+        <View :if="selectedDetail()" class="flex-row items-center justify-between px-3 py-2 rounded-xl" :style="ui().infoTint">
+          <Text class="font-semibold text-xs" :text="((selectedDetail()?.flag || '') + ' ' + (selectedDetail()?.displayName || '') + ' · ' + formatCountWithUnit(selectedDetail()?.count || 0, 'pageview') + ' (' + (selectedDetail()?.sharePct || 0) + '%)').trim()" :style="ui().link"/>
         </View>
 
         <!-- Regional Share Bar & Interactive Filter Chips -->
         <View :if="regionSummaries().length > 0" class="flex-col gap-2 pt-1">
-          <View class="overflow-hidden flex-row gap-0.5 h-2 w-full bg-stone-100 dark:bg-neutral-800 rounded-full">
+          <View class="overflow-hidden flex-row gap-0.5 h-2 w-full rounded-full" :style="ui().subtle">
             <View
               :for="reg in regionSummaries()"
               :key="'mreg-' + reg.region"
               class="h-2"
-              :style="'background-color: ' + reg.color + '; flex: ' + Math.max(4, Math.round(reg.sharePct))"
+              :style="'background-color: ' + ui().series(reg.color) + '; flex: ' + Math.max(4, Math.round(reg.sharePct))"
             />
           </View>
           <View class="flex-row flex-wrap gap-1.5">
@@ -464,11 +469,11 @@ onMount(() => {
               :for="reg in regionSummaries()"
               :key="'mchip-' + reg.region"
               class="flex-row gap-1 items-center px-2 py-1 border rounded-full"
-              :style="selectedRegion() === reg.region ? ('background-color: ' + reg.color + '20; border-color: ' + reg.color) : 'background-color: transparent; border-color: #94a3b840'"
+              :style="selectedRegion() === reg.region ? ('background-color: ' + ui().subtle.backgroundColor + '; border-color: ' + ui().series(reg.color)) : 'background-color: transparent; border-color: ' + ui().hairline"
               @click="triggerHaptic('selection'); selectedRegion.set(selectedRegion() === reg.region ? '' : reg.region)"
             >
-              <View class="h-2 w-2 rounded-full" :style="'background-color: ' + reg.color" />
-              <Text class="font-medium text-[11px] text-neutral-700 dark:text-neutral-200" :text="reg.region + ' ' + reg.sharePct + '%'" />
+              <View class="h-2 w-2 rounded-full" :style="'background-color: ' + ui().series(reg.color)" />
+              <Text class="font-medium text-[11px]" :text="reg.region + ' ' + reg.sharePct + '%'" :style="ui().text"/>
             </Pressable>
           </View>
         </View>
@@ -479,60 +484,60 @@ onMount(() => {
             :for="c in visibleCountries()"
             :key="c.code"
             class="flex-col gap-1 p-2 rounded-xl"
-            :style="selectedCountry() === c.code ? 'background-color: #4f46e518' : 'background-color: transparent'"
+            :style="selectedCountry() === c.code ? 'background-color: ' + ui().infoTint.backgroundColor : 'background-color: transparent'"
             @click="selectedCountry.set(selectedCountry() === c.code ? '' : c.code)"
           >
             <View class="flex-row gap-2 items-center justify-between">
-              <Text class="flex-1 font-medium text-neutral-900 text-sm dark:text-white" :text="(c.flag + ' ' + c.displayName).trim()" />
-              <Text class="font-semibold text-neutral-500 text-xs dark:text-neutral-400" :text="formatCount(c.count) + ' (' + c.sharePct + '%)'" />
+              <Text class="flex-1 font-medium text-sm" :text="(c.flag + ' ' + c.displayName).trim()" :style="ui().text"/>
+              <Text class="font-semibold text-xs" :text="formatCount(c.count) + ' (' + c.sharePct + '%)'" :style="ui().secondary"/>
             </View>
-            <View class="overflow-hidden h-1.5 bg-stone-100 dark:bg-neutral-800 rounded-full">
-              <View class="h-1.5 bg-indigo-600 rounded-full" :style="'width: ' + c.pct + '%'" />
+            <View class="overflow-hidden h-1.5 rounded-full" :style="ui().subtle">
+              <View class="h-1.5 rounded-full" :style="'width: ' + c.pct + '%; background-color: ' + ui().chart.views" />
             </View>
           </Pressable>
         </View>
-        <Text :if="visibleCountries().length === 0" class="text-neutral-500 text-xs dark:text-neutral-400" :text="selectedRegion() ? ('No countries recorded in ' + selectedRegion() + '.') : 'No country data recorded in this range yet.'" />
+        <Text :if="visibleCountries().length === 0" class="text-xs" :text="selectedRegion() ? ('No countries recorded in ' + selectedRegion() + '.') : 'No country data recorded in this range yet.'" :style="ui().secondary"/>
       </View>
 
       <!-- States / Regions (when Region Geo is enabled) -->
-      <View :if="rankedSubRegions().length > 0" class="flex-col gap-2.5 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
-        <Text class="font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Top Regions & States'" />
+      <View :if="rankedSubRegions().length > 0" class="flex-col gap-2.5 p-4 rounded-2xl" :style="ui().card">
+        <Text class="font-semibold text-xs uppercase" :text="'Top Regions & States'" :style="ui().secondary"/>
         <View :for="reg in rankedSubRegions()" :key="'msubreg-' + reg.code" class="flex-col gap-1">
           <View class="flex-row gap-2 items-center justify-between">
-            <Text class="flex-1 font-medium text-neutral-900 text-sm dark:text-white" :text="(reg.flag + ' ' + reg.name).trim()" />
-            <Text class="font-semibold text-neutral-500 text-xs dark:text-neutral-400" :text="formatCount(reg.count)" />
+            <Text class="flex-1 font-medium text-sm" :text="(reg.flag + ' ' + reg.name).trim()" :style="ui().text"/>
+            <Text class="font-semibold text-xs" :text="formatCount(reg.count)" :style="ui().secondary"/>
           </View>
-          <View class="overflow-hidden h-1.5 bg-stone-100 dark:bg-neutral-800 rounded-full">
-            <View class="h-1.5 bg-sky-500 rounded-full" :style="'width: ' + reg.pct + '%'" />
+          <View class="overflow-hidden h-1.5 rounded-full" :style="ui().subtle">
+            <View class="h-1.5 rounded-full" :style="'width: ' + reg.pct + '%; background-color: ' + ui().chart.visitors" />
           </View>
         </View>
       </View>
 
       <!-- Cities (when City Geo is enabled) -->
-      <View :if="rankedSubCities().length > 0" class="flex-col gap-2.5 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
-        <Text class="font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Top Cities'" />
+      <View :if="rankedSubCities().length > 0" class="flex-col gap-2.5 p-4 rounded-2xl" :style="ui().card">
+        <Text class="font-semibold text-xs uppercase" :text="'Top Cities'" :style="ui().secondary"/>
         <View :for="city in rankedSubCities()" :key="'msubcity-' + city.code" class="flex-col gap-1">
           <View class="flex-row gap-2 items-center justify-between">
-            <Text class="flex-1 font-medium text-neutral-900 text-sm dark:text-white" :text="(city.flag + ' ' + city.name).trim()" />
-            <Text class="font-semibold text-neutral-500 text-xs dark:text-neutral-400" :text="formatCount(city.count)" />
+            <Text class="flex-1 font-medium text-sm" :text="(city.flag + ' ' + city.name).trim()" :style="ui().text"/>
+            <Text class="font-semibold text-xs" :text="formatCount(city.count)" :style="ui().secondary"/>
           </View>
-          <View class="overflow-hidden h-1.5 bg-stone-100 dark:bg-neutral-800 rounded-full">
-            <View class="h-1.5 bg-emerald-500 rounded-full" :style="'width: ' + city.pct + '%'" />
+          <View class="overflow-hidden h-1.5 rounded-full" :style="ui().subtle">
+            <View class="h-1.5 rounded-full" :style="'width: ' + city.pct + '%; background-color: ' + ui().chart.visitors" />
           </View>
         </View>
       </View>
 
       <!-- Acquisition: Referrers / UTM Sources / Campaigns -->
-      <View class="flex-col gap-2.5 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
-        <Text class="font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Acquisition & Sources'" />
+      <View class="flex-col gap-2.5 p-4 rounded-2xl" :style="ui().card">
+        <Text class="font-semibold text-xs uppercase" :text="'Acquisition & Sources'" :style="ui().secondary"/>
         <NativeSegmentedControl
-          :segments="ACQ_TABS"
-          :selectedIndex="acqTab()"
+          :items="(ACQ_TABS).map((label, i) => ({ label, value: String(i) }))"
+          :value="String(acqTab())"
           @change="handleAcqChange($event)"
         />
 
         <View :if="acqTab() === 0" class="flex-col gap-2.5 pt-1">
-          <Text :if="rankedReferrers().length === 0" class="text-neutral-500 text-xs dark:text-neutral-400" :text="'No referrers recorded yet.'" />
+          <Text :if="rankedReferrers().length === 0" class="text-xs" :text="'No referrers recorded yet.'" :style="ui().secondary"/>
           <View :for="ref in rankedReferrers()" :key="ref.source" class="flex-col gap-1">
             <View class="flex-row gap-2 items-center justify-between">
               <View
@@ -543,62 +548,62 @@ onMount(() => {
                 <Text class="font-bold text-[10px] text-center text-white" :text="ref.initial" />
                 <Image :if="ref.faviconUrl" :src="ref.faviconUrl" class="h-5 w-5 rounded-[5px]" style="position: absolute; top: 0; left: 0" />
               </View>
-              <View :if="!ref.domain" class="items-center justify-center shrink-0 h-5 w-5 bg-stone-100 dark:bg-neutral-800 rounded-[5px]">
-                <Icon symbol="safari" class="h-3 w-3" style="color: #64748b" />
+              <View :if="!ref.domain" class="items-center justify-center shrink-0 h-5 w-5 rounded-[5px]" :style="ui().subtle">
+                <Icon symbol="safari" class="h-3 w-3" :style="{ color: ui().secondary.color }" />
               </View>
-              <Text class="flex-1 pr-2 font-medium text-neutral-900 text-sm dark:text-white" :numberOfLines="1" :text="ref.source" />
-              <Text class="font-bold text-blue-600 text-xs dark:text-blue-400" :text="formatCountWithUnit(ref.metric, 'visitor')" />
+              <Text class="flex-1 pr-2 font-medium text-sm" :numberOfLines="1" :text="ref.source" :style="ui().text"/>
+              <Text class="font-bold text-xs" :text="formatCountWithUnit(ref.metric, 'visitor')" :style="ui().link"/>
             </View>
-            <View class="overflow-hidden h-1.5 bg-stone-100 dark:bg-neutral-800 rounded-full">
-              <View class="h-1.5 bg-emerald-500 rounded-full" :style="'width: ' + ref.pct + '%'" />
+            <View class="overflow-hidden h-1.5 rounded-full" :style="ui().subtle">
+              <View class="h-1.5 rounded-full" :style="'width: ' + ref.pct + '%; background-color: ' + ui().chart.visitors" />
             </View>
           </View>
         </View>
 
         <View :if="acqTab() === 1" class="flex-col gap-2.5 pt-1">
-          <Text :if="rankedUtmSources().length === 0" class="text-neutral-500 text-xs dark:text-neutral-400" :text="'No UTM sources recorded yet.'" />
+          <Text :if="rankedUtmSources().length === 0" class="text-xs" :text="'No UTM sources recorded yet.'" :style="ui().secondary"/>
           <View :for="u in rankedUtmSources()" :key="u.source" class="flex-col gap-1">
             <View class="flex-row items-center justify-between">
-              <Text class="flex-1 pr-3 font-medium text-neutral-900 text-sm dark:text-white" :text="u.source" />
-              <Text class="font-bold text-indigo-600 text-xs dark:text-indigo-400" :text="formatCountWithUnit(u.count, 'view')" />
+              <Text class="flex-1 pr-3 font-medium text-sm" :text="u.source" :style="ui().text"/>
+              <Text class="font-bold text-xs" :text="formatCountWithUnit(u.count, 'view')" :style="ui().link"/>
             </View>
-            <View class="overflow-hidden h-1.5 bg-stone-100 dark:bg-neutral-800 rounded-full">
-              <View class="h-1.5 bg-indigo-500 rounded-full" :style="'width: ' + u.pct + '%'" />
+            <View class="overflow-hidden h-1.5 rounded-full" :style="ui().subtle">
+              <View class="h-1.5 rounded-full" :style="'width: ' + u.pct + '%; background-color: ' + ui().chart.views" />
             </View>
           </View>
         </View>
 
         <View :if="acqTab() === 2" class="flex-col gap-2.5 pt-1">
-          <Text :if="rankedUtmMediums().length === 0" class="text-neutral-500 text-xs dark:text-neutral-400" :text="'No UTM mediums recorded yet.'" />
+          <Text :if="rankedUtmMediums().length === 0" class="text-xs" :text="'No UTM mediums recorded yet.'" :style="ui().secondary"/>
           <View :for="u in rankedUtmMediums()" :key="u.medium" class="flex-col gap-1">
             <View class="flex-row items-center justify-between">
-              <Text class="flex-1 pr-3 font-medium text-neutral-900 text-sm dark:text-white" :text="u.medium" />
-              <Text class="font-bold text-sky-600 text-xs dark:text-sky-400" :text="formatCountWithUnit(u.count, 'view')" />
+              <Text class="flex-1 pr-3 font-medium text-sm" :text="u.medium" :style="ui().text"/>
+              <Text class="font-bold text-xs" :text="formatCountWithUnit(u.count, 'view')" :style="ui().link"/>
             </View>
-            <View class="overflow-hidden h-1.5 bg-stone-100 dark:bg-neutral-800 rounded-full">
-              <View class="h-1.5 bg-sky-500 rounded-full" :style="'width: ' + u.pct + '%'" />
+            <View class="overflow-hidden h-1.5 rounded-full" :style="ui().subtle">
+              <View class="h-1.5 rounded-full" :style="'width: ' + u.pct + '%; background-color: ' + ui().chart.visitors" />
             </View>
           </View>
         </View>
 
         <View :if="acqTab() === 3" class="flex-col gap-2.5 pt-1">
-          <Text :if="rankedUtmCampaigns().length === 0" class="text-neutral-500 text-xs dark:text-neutral-400" :text="'No UTM campaigns recorded yet.'" />
+          <Text :if="rankedUtmCampaigns().length === 0" class="text-xs" :text="'No UTM campaigns recorded yet.'" :style="ui().secondary"/>
           <View :for="u in rankedUtmCampaigns()" :key="u.campaign" class="flex-col gap-1">
             <View class="flex-row items-center justify-between">
-              <Text class="flex-1 pr-3 font-medium text-neutral-900 text-sm dark:text-white" :text="u.campaign" />
-              <Text class="font-bold text-blue-600 text-xs dark:text-blue-400" :text="formatCountWithUnit(u.count, 'view')" />
+              <Text class="flex-1 pr-3 font-medium text-sm" :text="u.campaign" :style="ui().text"/>
+              <Text class="font-bold text-xs" :text="formatCountWithUnit(u.count, 'view')" :style="ui().link"/>
             </View>
-            <View class="overflow-hidden h-1.5 bg-stone-100 dark:bg-neutral-800 rounded-full">
-              <View class="h-1.5 bg-blue-500 rounded-full" :style="'width: ' + u.pct + '%'" />
+            <View class="overflow-hidden h-1.5 rounded-full" :style="ui().subtle">
+              <View class="h-1.5 rounded-full" :style="'width: ' + u.pct + '%; background-color: ' + ui().chart.views" />
             </View>
           </View>
         </View>
       </View>
 
       <!-- Devices -->
-      <View :if="rankedDevices().length > 0" class="flex-col gap-3 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
-        <Text class="font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Devices'" />
-        <View class="overflow-hidden flex-row gap-0.5 h-2 w-full bg-stone-100 dark:bg-neutral-800 rounded-full">
+      <View :if="rankedDevices().length > 0" class="flex-col gap-3 p-4 rounded-2xl" :style="ui().card">
+        <Text class="font-semibold text-xs uppercase" :text="'Devices'" :style="ui().secondary"/>
+        <View class="overflow-hidden flex-row gap-0.5 h-2 w-full rounded-full" :style="ui().subtle">
           <View
             :for="d in rankedDevices()"
             :key="'mdbar-' + d.device"
@@ -610,37 +615,37 @@ onMount(() => {
           <View class="flex-row items-center justify-between">
             <View class="flex-row gap-2 items-center">
               <Icon :symbol="d.symbol" class="h-3.5 w-3.5" :style="'color: ' + d.color" />
-              <Text class="font-medium text-neutral-900 text-sm dark:text-white" :text="d.device" />
+              <Text class="font-medium text-sm" :text="d.device" :style="ui().text"/>
             </View>
-            <Text class="font-semibold text-neutral-500 text-xs dark:text-neutral-400" :text="d.pct + '% (' + formatCount(d.count) + ')'" />
+            <Text class="font-semibold text-xs" :text="d.pct + '% (' + formatCount(d.count) + ')'" :style="ui().secondary"/>
           </View>
         </View>
       </View>
 
       <!-- Browsers & Operating Systems -->
       <View :if="rankedBrowsers().length > 0 || rankedOs().length > 0" class="flex-row gap-3">
-        <View class="flex-1 flex-col gap-2.5 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
-          <Text class="font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Browsers'" />
+        <View class="flex-1 flex-col gap-2.5 p-4 rounded-2xl" :style="ui().card">
+          <Text class="font-semibold text-xs uppercase" :text="'Browsers'" :style="ui().secondary"/>
           <View :for="b in rankedBrowsers()" :key="b.browser" class="flex-col gap-1">
             <View class="flex-row items-center justify-between">
-              <Text class="flex-1 pr-2 font-medium text-neutral-900 text-xs dark:text-white" :numberOfLines="1" :text="b.browser" />
-              <Text class="font-semibold text-[11px] text-neutral-500 dark:text-neutral-400" :text="formatCount(b.count)" />
+              <Text class="flex-1 pr-2 font-medium text-xs" :numberOfLines="1" :text="b.browser" :style="ui().text"/>
+              <Text class="font-semibold text-[11px]" :text="formatCount(b.count)" :style="ui().secondary"/>
             </View>
-            <View class="overflow-hidden h-1 bg-stone-100 dark:bg-neutral-800 rounded-full">
-              <View class="h-1 bg-blue-600 rounded-full" :style="'width: ' + b.pct + '%'" />
+            <View class="overflow-hidden h-1 rounded-full" :style="ui().subtle">
+              <View class="h-1 rounded-full" :style="'width: ' + b.pct + '%; background-color: ' + ui().chart.views" />
             </View>
           </View>
         </View>
 
-        <View class="flex-1 flex-col gap-2.5 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
-          <Text class="font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'OS'" />
+        <View class="flex-1 flex-col gap-2.5 p-4 rounded-2xl" :style="ui().card">
+          <Text class="font-semibold text-xs uppercase" :text="'OS'" :style="ui().secondary"/>
           <View :for="o in rankedOs()" :key="o.os" class="flex-col gap-1">
             <View class="flex-row items-center justify-between">
-              <Text class="flex-1 pr-2 font-medium text-neutral-900 text-xs dark:text-white" :numberOfLines="1" :text="o.os" />
-              <Text class="font-semibold text-[11px] text-neutral-500 dark:text-neutral-400" :text="formatCount(o.count)" />
+              <Text class="flex-1 pr-2 font-medium text-xs" :numberOfLines="1" :text="o.os" :style="ui().text"/>
+              <Text class="font-semibold text-[11px]" :text="formatCount(o.count)" :style="ui().secondary"/>
             </View>
-            <View class="overflow-hidden h-1 bg-stone-100 dark:bg-neutral-800 rounded-full">
-              <View class="h-1 bg-teal-600 rounded-full" :style="'width: ' + o.pct + '%'" />
+            <View class="overflow-hidden h-1 rounded-full" :style="ui().subtle">
+              <View class="h-1 rounded-full" :style="'width: ' + o.pct + '%; background-color: ' + ui().chart.visitors" />
             </View>
           </View>
         </View>

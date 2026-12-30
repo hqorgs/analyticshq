@@ -1,4 +1,5 @@
 <script client>
+import { useMobileTheme } from '../mobile-theme'
 import type { AnalyticsLiveSnapshot, AnalyticsProfile } from '../analytics-client'
 import {
   activeProfile,
@@ -26,6 +27,9 @@ import {
   NATIVE_WORLD_COUNTRIES,
 } from '../world-paths'
 
+
+// Every colour on this screen comes from the Rex theme the Mac app uses.
+const { look, scheme, ui, follow, refreshLook } = useMobileTheme()
 const profile = state<AnalyticsProfile | null>(activeProfile())
 const loading = state(false)
 const streaming = state(false)
@@ -202,6 +206,7 @@ const fallbackPoll = useInterval(() => {
     void refresh(true)
 }, 15_000, { immediate: true })
 
+onMount(() => follow())
 onMount(() => {
   void refresh(true)
   restartStream()
@@ -218,75 +223,75 @@ onMount(() => {
 })
 </script>
 
-<ScrollView class="flex-1 bg-stone-100 dark:bg-neutral-950">
+<ScrollView class="flex-1" :style="ui().canvas">
   <RefreshControl :refreshing="loading()" @refresh="refresh()" />
 
   <View class="flex-col gap-4 pb-8 pt-4 px-4">
     <View class="flex-row items-center justify-between">
       <View class="flex-col">
-        <Text class="font-bold text-2xl text-neutral-900 dark:text-white" :text="'Realtime'" />
-        <Text class="text-neutral-500 text-xs dark:text-neutral-400" :text="streaming() ? 'Streaming live via SSE' : (live().updatedAt ? 'Updated ' + live().updatedAt : 'Active visitors right now')" />
+        <Text class="font-bold text-2xl" :text="'Realtime'" :style="ui().text"/>
+        <Text class="text-xs" :text="streaming() ? 'Streaming live via SSE' : (live().updatedAt ? 'Updated ' + live().updatedAt : 'Active visitors right now')" :style="ui().secondary"/>
       </View>
-      <View class="flex-row gap-1.5 items-center px-3 py-1.5 bg-emerald-500/15 rounded-full">
-        <View class="h-2.5 w-2.5 bg-emerald-500 rounded-full" />
-        <Text class="font-bold text-base text-emerald-700 dark:text-emerald-300" :text="formatCount(live().activeVisitors)" />
+      <View class="flex-row gap-1.5 items-center px-3 py-1.5 rounded-full" :style="ui().successTint">
+        <View class="h-2.5 w-2.5 rounded-full" :style="ui().dotSuccess"/>
+        <Text class="font-bold text-base" :text="formatCount(live().activeVisitors)" :style="ui().good"/>
       </View>
     </View>
 
-    <View :if="errorText()" class="p-3.5 bg-red-50 dark:bg-red-950 border border-red-200 rounded-2xl dark:border-red-800">
-      <Text class="font-medium text-red-700 text-xs dark:text-red-200" :text="errorText()" />
+    <View :if="errorText()" class="p-3.5 border rounded-2xl" :style="ui().dangerTint">
+      <Text class="font-medium text-xs" :text="errorText()" :style="ui().alert"/>
     </View>
 
-    <View :if="!profile()" class="p-4 bg-white dark:bg-neutral-900 rounded-2xl">
-      <Text class="text-neutral-500 text-sm dark:text-neutral-400" :text="'Connect a site in Settings to watch realtime visitors.'" />
+    <View :if="!profile()" class="p-4 rounded-2xl" :style="ui().card">
+      <Text class="text-sm" :text="'Connect a site in Settings to watch realtime visitors.'" :style="ui().secondary"/>
     </View>
 
     <View :if="profile()" class="flex-col gap-4">
       <!-- Live Activity Lock Screen / Dynamic Island Control -->
-      <View class="flex-col gap-2 px-4 py-3 bg-white dark:bg-neutral-900 rounded-2xl">
+      <View class="flex-col gap-2 px-4 py-3 rounded-2xl" :style="ui().card">
         <View class="flex-row items-center justify-between">
           <View class="flex-1 flex-col gap-0.5 pr-3">
-            <Text class="font-semibold text-neutral-900 text-sm dark:text-white" :text="'Live Activity'" />
-            <Text class="text-neutral-500 text-xs dark:text-neutral-400" :text="liveActivityId() ? 'Updating Lock Screen and Dynamic Island live' : 'Pin active visitors to Lock Screen & Dynamic Island'" />
+            <Text class="font-semibold text-sm" :text="'Live Activity'" :style="ui().text"/>
+            <Text class="text-xs" :text="liveActivityId() ? 'Updating Lock Screen and Dynamic Island live' : 'Pin active visitors to Lock Screen & Dynamic Island'" :style="ui().secondary"/>
           </View>
           <Pressable
             class="flex-row gap-1.5 items-center px-3 py-2 rounded-xl"
-            :style="liveActivityId() ? 'background-color: #ef44441c' : 'background-color: #0d94881f'"
+            :style="liveActivityId() ? 'background-color: ' + ui().dangerTint.backgroundColor : 'background-color: ' + ui().successTint.backgroundColor"
             @click="toggleLiveActivity()"
           >
-            <Icon :symbol="liveActivityId() ? 'stop.circle.fill' : 'dot.radiowaves.left.and.right'" class="h-3.5 w-3.5" :style="liveActivityId() ? 'color: #dc2626' : 'color: #0d9488'" />
-            <Text class="font-semibold text-xs" :style="liveActivityId() ? 'color: #dc2626' : 'color: #0d9488'" :text="liveActivityBusy() ? 'Updating...' : (liveActivityId() ? 'End' : 'Start')" />
+            <Icon :symbol="liveActivityId() ? 'stop.circle.fill' : 'dot.radiowaves.left.and.right'" class="h-3.5 w-3.5" :style="liveActivityId() ? 'color: ' + ui().alert.color : 'color: ' + ui().good.color" />
+            <Text class="font-semibold text-xs" :style="liveActivityId() ? 'color: ' + ui().alert.color : 'color: ' + ui().good.color" :text="liveActivityBusy() ? 'Updating...' : (liveActivityId() ? 'End' : 'Start')" />
           </Pressable>
         </View>
-        <Text :if="liveActivityNotice()" class="text-[11px] text-neutral-500 dark:text-neutral-400" :text="liveActivityNotice()" />
+        <Text :if="liveActivityNotice()" class="text-[11px]" :text="liveActivityNotice()" :style="ui().secondary"/>
       </View>
 
       <!-- Live Momentum Strip -->
-      <View :if="liveHistory().length > 1" class="flex-row items-center justify-between px-4 py-3 bg-white dark:bg-neutral-900 rounded-2xl">
+      <View :if="liveHistory().length > 1" class="flex-row items-center justify-between px-4 py-3 rounded-2xl" :style="ui().card">
         <View class="flex-col gap-0.5">
-          <Text class="font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Live Momentum'" />
-          <Text class="text-[11px] text-neutral-400" :text="liveHistory().length + ' recent samples'" />
+          <Text class="font-semibold text-xs uppercase" :text="'Live Momentum'" :style="ui().secondary"/>
+          <Text class="text-[11px]" :text="liveHistory().length + ' recent samples'" :style="ui().secondary"/>
         </View>
         <svg viewBox="0 0 132 32" class="h-[32px] w-[132px]">
-          <path :if="liveSpark().areaPath" :d="liveSpark().areaPath" fill="#10b981" fill-opacity="0.18" />
-          <path :d="liveSpark().linePath" fill="none" stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-          <circle :cx="liveSpark().lastX" :cy="liveSpark().lastY" r="3" fill="#10b981" stroke="#ffffff" stroke-width="1.2" />
+          <path :if="liveSpark().areaPath" :d="liveSpark().areaPath" :fill="ui().chart.visitors" fill-opacity="0.18" />
+          <path :d="liveSpark().linePath" fill="none" :stroke="ui().chart.visitors" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          <circle :cx="liveSpark().lastX" :cy="liveSpark().lastY" r="3" :fill="ui().chart.visitors" :stroke="ui().chart.surface" stroke-width="1.2" />
         </svg>
       </View>
 
       <!-- Live World Map Card -->
-      <View class="flex-col gap-2.5 p-3.5 bg-white dark:bg-neutral-900 rounded-2xl">
+      <View class="flex-col gap-2.5 p-3.5 rounded-2xl" :style="ui().card">
         <View class="flex-row items-center justify-between">
           <View class="flex-row gap-2 items-center">
-            <Text class="font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Live Global Pulse'" />
-            <View class="px-2 py-0.5 rounded-full" :style="streaming() ? 'background-color: #10b9811c' : 'background-color: #94a3b820'">
-              <Text class="font-semibold text-[10px]" :style="streaming() ? 'color: #059669' : 'color: #64748b'" :text="streaming() ? 'SSE' : 'Poll'" />
+            <Text class="font-semibold text-xs uppercase" :text="'Live Global Pulse'" :style="ui().secondary"/>
+            <View class="px-2 py-0.5 rounded-full" :style="streaming() ? 'background-color: ' + ui().successTint.backgroundColor : 'background-color: ' + ui().subtle.backgroundColor">
+              <Text class="font-semibold text-[10px]" :style="streaming() ? 'color: ' + ui().good.color : 'color: ' + ui().secondary.color" :text="streaming() ? 'SSE' : 'Poll'" />
             </View>
           </View>
           <View class="w-[168px]">
             <NativeSegmentedControl
-              :segments="MAP_SEGMENTS"
-              :selectedIndex="mapMode() === 'mapkit' ? 1 : 0"
+              :items="(MAP_SEGMENTS).map((label, i) => ({ label, value: String(i) }))"
+              :value="String(mapMode() === 'mapkit' ? 1 : 0)"
               @change="handleMapSegment($event)"
             />
           </View>
@@ -298,27 +303,27 @@ onMount(() => {
             :for="reg in NATIVE_MAP_REGIONS"
             :key="'rtreg-' + reg.id"
             class="flex-1 items-center py-1.5 rounded-lg"
-            :style="mapRegion() === reg.id ? 'background-color: #10b98122' : 'background-color: #94a3b818'"
+            :style="mapRegion() === reg.id ? 'background-color: ' + ui().successTint.backgroundColor : 'background-color: ' + ui().subtle.backgroundColor"
             @click="selectMapRegion(reg.id)"
           >
-            <Text class="font-semibold text-[11px]" :style="mapRegion() === reg.id ? 'color: #059669' : 'color: #64748b'" :text="reg.shortLabel" />
+            <Text class="font-semibold text-[11px]" :style="mapRegion() === reg.id ? 'color: ' + ui().good.color : 'color: ' + ui().secondary.color" :text="reg.shortLabel" />
           </Pressable>
         </View>
 
-        <View :if="tappedCountrySummary()" class="flex-row items-center justify-between px-2.5 py-1.5 bg-emerald-50 dark:bg-emerald-950 rounded-xl">
-          <Text class="font-semibold text-[11px] text-emerald-700 dark:text-emerald-300" :text="tappedCountrySummary()" />
+        <View :if="tappedCountrySummary()" class="flex-row items-center justify-between px-2.5 py-1.5 rounded-xl" :style="ui().successTint">
+          <Text class="font-semibold text-[11px]" :text="tappedCountrySummary()" :style="ui().good"/>
           <Pressable @click="tappedCountry.set('')">
-            <Text class="font-semibold text-[11px] text-emerald-600 dark:text-emerald-400" :text="'Clear'" />
+            <Text class="font-semibold text-[11px]" :text="'Clear'" :style="ui().good"/>
           </Pressable>
         </View>
 
-        <View :if="mapMode() === 'vector'" class="overflow-hidden h-[205px] w-full bg-stone-100 dark:bg-neutral-950 rounded-xl">
+        <View :if="mapMode() === 'vector'" class="overflow-hidden h-[205px] w-full rounded-xl" :style="ui().canvas">
           <svg :viewBox="activeMapRegion().viewBox" class="h-[205px] w-full" @click="handleLiveMapTap($event)">
             <path
               :d="NATIVE_MAP_OCEAN_PATH"
-              fill="#0f172a"
+              :fill="ui().chart.surface"
               fill-opacity="0.14"
-              stroke="#64748b"
+              :stroke="ui().secondary.color"
               stroke-opacity="0.26"
               :stroke-width="Math.round(0.9 * mapZoomScale() * 100) / 100"
             />
@@ -327,7 +332,7 @@ onMount(() => {
               :key="'mrt-grat-' + gi"
               :d="g.d"
               fill="none"
-              stroke="#94a3b8"
+              :stroke="ui().chart.grid"
               :stroke-opacity="g.isEquator ? 0.22 : 0.1"
               :stroke-width="Math.round((g.isEquator ? 0.8 : 0.55) * mapZoomScale() * 100) / 100"
               :stroke-dasharray="g.isEquator ? '4 4' : '2 5'"
@@ -337,9 +342,9 @@ onMount(() => {
               :key="'mrt-c-' + c.id + '-' + ci"
               :id="c.id"
               :d="c.d"
-              :fill="tappedCountry() === c.id ? '#0d9488' : '#64748b'"
+              :fill="tappedCountry() === c.id ? ui().chart.visitors : ui().secondary.color"
               :fill-opacity="tappedCountry() === c.id ? 0.85 : 0.32"
-              stroke="#0f172a"
+              :stroke="ui().chart.surface"
               stroke-opacity="0.34"
               :stroke-width="Math.round(0.6 * mapZoomScale() * 100) / 100"
             />
@@ -349,7 +354,7 @@ onMount(() => {
               :cx="(NATIVE_WORLD_COUNTRIES.find(w => w.id === pt.country)?.cx ?? NATIVE_MICRO_MARKERS.find(m => m.id === pt.country)?.cx ?? 400)"
               :cy="(NATIVE_WORLD_COUNTRIES.find(w => w.id === pt.country)?.cy ?? NATIVE_MICRO_MARKERS.find(m => m.id === pt.country)?.cy ?? 190)"
               :r="Math.round(Math.min(20, Math.max(10, 9 + Math.sqrt(pt.visitors) * 2.5)) * mapZoomScale() * 10) / 10"
-              fill="#10b981"
+              :fill="ui().chart.visitors"
               fill-opacity="0.24"
             />
             <circle
@@ -358,9 +363,9 @@ onMount(() => {
               :cx="(NATIVE_WORLD_COUNTRIES.find(w => w.id === pt.country)?.cx ?? NATIVE_MICRO_MARKERS.find(m => m.id === pt.country)?.cx ?? 400)"
               :cy="(NATIVE_WORLD_COUNTRIES.find(w => w.id === pt.country)?.cy ?? NATIVE_MICRO_MARKERS.find(m => m.id === pt.country)?.cy ?? 190)"
               :r="Math.round(Math.min(11, Math.max(4.5, 4 + Math.sqrt(pt.visitors) * 1.8)) * mapZoomScale() * 10) / 10"
-              fill="#10b981"
+              :fill="ui().chart.visitors"
               fill-opacity="0.95"
-              stroke="#ffffff"
+              :stroke="ui().chart.surface"
               :stroke-width="Math.round(1.4 * mapZoomScale() * 100) / 100"
             />
           </svg>
@@ -387,28 +392,28 @@ onMount(() => {
 
       <!-- Active Pages -->
       <View class="flex-col gap-2">
-        <Text class="px-1 font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Active Pages'" />
-        <View class="overflow-hidden bg-white dark:bg-neutral-900 rounded-2xl">
+        <Text class="px-1 font-semibold text-xs uppercase" :text="'Active Pages'" :style="ui().secondary"/>
+        <View class="overflow-hidden rounded-2xl" :style="ui().card">
           <View :if="live().topPages.length === 0" class="p-4">
-            <Text class="text-neutral-500 text-sm dark:text-neutral-400" :text="'Waiting for active pageviews...'" />
+            <Text class="text-sm" :text="'Waiting for active pageviews...'" :style="ui().secondary"/>
           </View>
-          <View :for="p in live().topPages" :key="p.path" class="flex-row items-center justify-between px-4 py-3 border-b border-neutral-100 dark:border-neutral-800">
-            <Text class="flex-1 pr-3 font-medium text-neutral-900 text-sm dark:text-white" :numberOfLines="1" :text="p.path" />
-            <Text class="font-bold text-emerald-600 text-xs dark:text-emerald-400" :text="p.visitors + ' online'" />
+          <View :for="p in live().topPages" :key="p.path" class="flex-row items-center justify-between px-4 py-3 border-b" :style="ui().line">
+            <Text class="flex-1 pr-3 font-medium text-sm" :numberOfLines="1" :text="p.path" :style="ui().text"/>
+            <Text class="font-bold text-xs" :text="p.visitors + ' online'" :style="ui().good"/>
           </View>
         </View>
       </View>
 
       <!-- Active Locations -->
       <View class="flex-col gap-2">
-        <Text class="px-1 font-semibold text-neutral-500 text-xs uppercase dark:text-neutral-400" :text="'Active Locations'" />
-        <View class="overflow-hidden bg-white dark:bg-neutral-900 rounded-2xl">
+        <Text class="px-1 font-semibold text-xs uppercase" :text="'Active Locations'" :style="ui().secondary"/>
+        <View class="overflow-hidden rounded-2xl" :style="ui().card">
           <View :if="live().locations.length === 0" class="p-4">
-            <Text class="text-neutral-500 text-sm dark:text-neutral-400" :text="'Locations appear once visits clear the privacy floor.'" />
+            <Text class="text-sm" :text="'Locations appear once visits clear the privacy floor.'" :style="ui().secondary"/>
           </View>
-          <View :for="loc in live().locations" :key="loc.country + '-' + loc.label" class="flex-row items-center justify-between px-4 py-3 border-b border-neutral-100 dark:border-neutral-800">
-            <Text class="flex-1 pr-3 font-medium text-neutral-900 text-sm dark:text-white" :text="(countryFlagEmoji(loc.country) + ' ' + loc.label).trim()" />
-            <Text class="font-bold text-blue-600 text-xs dark:text-blue-400" :text="String(loc.visitors)" />
+          <View :for="loc in live().locations" :key="loc.country + '-' + loc.label" class="flex-row items-center justify-between px-4 py-3 border-b" :style="ui().line">
+            <Text class="flex-1 pr-3 font-medium text-sm" :text="(countryFlagEmoji(loc.country) + ' ' + loc.label).trim()" :style="ui().text"/>
+            <Text class="font-bold text-xs" :text="String(loc.visitors)" :style="ui().link"/>
           </View>
         </View>
       </View>

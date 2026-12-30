@@ -12,7 +12,7 @@ import {
   sidebarIconScreenStyle as stxSidebarIconScreenStyle,
   sidebarIconTile as stxSidebarIconTile,
 } from '@stacksjs/stx/native/desktop'
-import { notifyOtherWindows, readCraftStorage, writeCraftStorage } from '../desktop-sync'
+import { desktopScheme, notifyOtherWindows, readCraftStorage, writeCraftStorage } from '../desktop-sync'
 
 export type Scheme = DesktopScheme
 
@@ -36,6 +36,8 @@ export const selectedTheme = appearance.selectedTheme
 export const selectTheme = appearance.selectTheme
 export const desktopTheme = appearance.desktopTheme
 export const desktopThemeCss = appearance.cssVariables
+/** Build the theme catalog ahead of time, so the first Settings or theme switch is instant. */
+export const warmThemes = appearance.warm
 
 export const interfaceOptions = appearance.interfaceOptions
 export const sidebarIconModeOptions = appearance.sidebarIconModeOptions
@@ -54,6 +56,8 @@ export const selectCompactSidebar = appearance.selectCompactSidebar
 export const selectedSidebarPosition = appearance.selectedSidebarPosition
 export const selectSidebarPosition = appearance.selectSidebarPosition
 export const sidebarIconUri = appearance.sidebarIconUri
+/** Every saved appearance choice at once: mode, light theme, dark theme. */
+export const selectedLook = appearance.look
 
 export type {
   DesktopAppearanceMode,
@@ -139,3 +143,182 @@ export function sidebarIconTile(scheme: DesktopScheme, themeId?: string): string
     return BRAND_TINT_HEX
   return stxSidebarIconTile(scheme, palette)
 }
+
+/**
+ * The scheme a screen should draw: the saved Light or Dark choice when the
+ * person pinned one in Settings, otherwise what the system reports.
+ */
+export function activeScheme(mode: DesktopAppearanceMode, system: DesktopScheme = desktopScheme()): DesktopScheme {
+  return mode === 'light' || mode === 'dark' ? mode : system
+}
+
+const appearanceListeners = new Set<() => void>()
+
+/**
+ * Listen for theme or appearance changes made in this process. A phone tab
+ * hears the choices made in its own bundle here; the others read the saved
+ * look again when they come back into view.
+ */
+export function onAppearanceChange(listener: () => void): () => void {
+  appearanceListeners.add(listener)
+  return () => appearanceListeners.delete(listener)
+}
+
+function emitAppearanceChange(): void {
+  for (const listener of appearanceListeners) {
+    try {
+      listener()
+    }
+    catch {}
+  }
+}
+
+/** Save a theme for one scheme, under the keys the Mac app reads, and tell this bundle's screens. */
+export function chooseTheme(scheme: DesktopScheme, id: string): string {
+  const saved = appearance.selectTheme(scheme, id)
+  emitAppearanceChange()
+  return saved
+}
+
+/** Save System, Light or Dark, under the key the Mac app reads, and tell this bundle's screens. */
+export function chooseAppearanceMode(mode: DesktopAppearanceMode): DesktopAppearanceMode {
+  // stx also pins the phone host (tab bar, sheets) to this choice.
+  const saved = appearance.selectAppearanceMode(mode)
+  emitAppearanceChange()
+  return saved
+}
+
+interface Rgb { p3: boolean, r: number, g: number, b: number }
+
+/** Read a Rex token: `color(display-p3 r g b)`, `#rrggbb` or `rgb(r, g, b)`. Channels 0 to 1. */
+function parseColor(color: string): Rgb {
+  const p3 = /color\(display-p3\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/i.exec(color)
+  if (p3)
+    return { p3: true, r: Number(p3[1]), g: Number(p3[2]), b: Number(p3[3]) }
+  const rgb = /rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(color)
+  if (rgb)
+    return { p3: false, r: Number(rgb[1]) / 255, g: Number(rgb[2]) / 255, b: Number(rgb[3]) / 255 }
+  const h = color.replace('#', '')
+  const full = h.length === 3 ? h.split('').map(c => c + c).join('') : h.slice(0, 6)
+  const [r, g, b] = [0, 2, 4].map(i => (Number.parseInt(full.slice(i, i + 2), 16) || 0) / 255)
+  return { p3: false, r, g, b }
+}
+
+/** Relative luminance (WCAG). Display P3 and sRGB share the transfer curve, not the primaries. */
+function luminance(color: string): number {
+  const c = parseColor(color)
+  const [r, g, b] = [c.r, c.g, c.b].map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+  return c.p3
+    ? 0.2289746 * r + 0.6917385 * g + 0.0792869 * b
+    : 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+/** WCAG contrast ratio between two opaque colours. */
+export function contrastRatio(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+/** Mix two colours of the same space; Rex tokens are all Display P3. */
+function mixColor(a: string, b: string, t: number): string {
+  const x = parseColor(a)
+  const y = parseColor(b)
+  const [r, g, bl] = (['r', 'g', 'b'] as const).map(k => x[k] + (y[k] - x[k]) * t)
+  if (x.p3)
+    return `color(display-p3 ${r.toFixed(6)} ${g.toFixed(6)} ${bl.toFixed(6)})`
+  return `#${[r, g, bl].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('')}`
+}
+
+/**
+ * A series colour that holds `min` contrast against `surface`: the theme's
+ * own colour where it already does, otherwise the smallest step toward the
+ * text colour that gets there. A few Rex palettes have a pale accent or
+ * success that would vanish into a light card.
+ */
+export function readableOn(color: string, surface: string, toward: string, min = 3): string {
+  if (contrastRatio(color, surface) >= min)
+    return color
+  for (let step = 1; step <= 20; step++) {
+    const next = mixColor(color, toward, step / 20)
+    if (contrastRatio(next, surface) >= min)
+      return next
+  }
+  return toward
+}
+
+/** How far apart two colours sit, channel by channel (0 to about 1.7). */
+function colorDistance(a: string, b: string): number {
+  const x = parseColor(a)
+  const y = parseColor(b)
+  return Math.hypot(x.r - y.r, x.g - y.g, x.b - y.b)
+}
+
+/**
+ * The phone's surfaces and chart colours, taken from the same Rex theme as the
+ * Mac app. Key names follow stx's MobileAppearanceTheme (stx 0.2.1103), so the
+ * phone can move to the shared helper once it ships. Every colour a phone
+ * screen draws comes from here, so a given theme looks the same on both
+ * devices.
+ */
+export function mobileAppearance(scheme: DesktopScheme, id?: string | null) {
+  const rex = appearance.desktopTheme(scheme, id ?? appearance.selectedTheme(scheme))
+  const card = rex.paneBackground || rex.surfaceRaised
+  const series = (color: string) => readableOn(color, card, rex.content)
+  const views = series(rex.accentSolid)
+  // Visitors draws in the success colour unless it sits too close to the
+  // accent (a teal accent beside a green success, as in Abyssal Trench). Then
+  // it takes the theme's terminal blue, magenta, cyan or yellow, whichever
+  // stands apart first, or failing that the one furthest away. Red is left
+  // out: it reads as a drop.
+  const candidates = [rex.success, rex.ansi[4], rex.ansi[5], rex.ansi[6], rex.ansi[3]]
+    .filter((color): color is string => Boolean(color))
+    .map(series)
+  const visitors = candidates.find(color => colorDistance(color, views) >= 0.3)
+    ?? candidates.reduce((best, color) => colorDistance(color, views) > colorDistance(best, views) ? color : best)
+  return {
+    id: rex.id,
+    name: rex.name,
+    scheme,
+    dark: scheme === 'dark',
+    canvas: { backgroundColor: rex.terminalBackground },
+    // The pane colour rather than the raised one: secondary text on the raised
+    // surface falls just under 4.5:1 in a few dark palettes.
+    card: { backgroundColor: card, borderColor: rex.strokeSubtle },
+    subtle: { backgroundColor: rex.surfaceSubtle },
+    field: { backgroundColor: rex.surfaceSubtle, borderColor: rex.strokeSubtle, color: rex.content },
+    chip: { backgroundColor: rex.surfaceSubtle, borderColor: rex.strokeSubtle },
+    chipSelected: { backgroundColor: rex.accentSolid, borderColor: rex.accentSolid },
+    primary: { backgroundColor: rex.accentSolid, borderColor: rex.accentSolid },
+    onPrimary: { color: rex.accentOnSolid },
+    text: { color: rex.content },
+    secondary: { color: rex.contentSecondary },
+    line: { borderColor: rex.strokeSubtle },
+    hairline: rex.strokeSubtle,
+    link: { color: series(rex.accent) },
+    successTint: rex.successTint,
+    dangerTint: rex.dangerTint,
+    warningTint: rex.warningTint,
+    infoTint: rex.infoTint,
+    good: { color: readableOn(rex.success, card, rex.content, 4.5) },
+    caution: { color: readableOn(rex.warning, card, rex.content, 4.5) },
+    alert: { color: readableOn(rex.danger, card, rex.content, 4.5) },
+    dotSuccess: { backgroundColor: rex.success },
+    dotMuted: { backgroundColor: rex.contentSecondary },
+    /** Any fixed colour (a continent, a brand) lifted to 3:1 against the card. */
+    series,
+    /** Chart strokes and fills, each at least 3:1 against the card it sits on. */
+    chart: {
+      views,
+      visitors,
+      // The previous period reads as muted, and `info` equals the accent or
+      // success colour in several palettes, so it takes the secondary text colour.
+      compare: series(rex.contentSecondary),
+      annotation: series(rex.warning),
+      grid: rex.strokeSubtle,
+      axis: rex.contentSecondary,
+      surface: card,
+    },
+  }
+}
+
+export type MobileAppearance = ReturnType<typeof mobileAppearance>
