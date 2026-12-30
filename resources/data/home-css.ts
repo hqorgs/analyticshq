@@ -291,7 +291,7 @@ ${HOME} {
     font-size: 0.8rem;
     font-weight: 550;
     text-decoration: none;
-    transition: background-color 0.16s ease, color 0.16s ease;
+    transition: background-color var(--t-interactive), color var(--t-interactive);
   }
   .hero-announcement:hover { background: var(--bento-soft-hover); color: var(--bento-ink); }
   .hero-announcement:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
@@ -744,7 +744,7 @@ ${workflowSelectors()}
     color: var(--bento-ink);
   }
   .faq-stack summary::-webkit-details-marker { display: none; }
-  .faq-stack summary i { flex: none; color: var(--bento-muted); transition: transform 0.2s ease; }
+  .faq-stack summary i { flex: none; color: var(--bento-muted); transition: transform var(--t-interactive); }
   .faq-stack details[open] summary i { transform: rotate(45deg); }
   .faq-stack summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
   .faq-stack details p { margin: 0 0 1.1rem; color: var(--bento-muted); line-height: 1.6; max-width: 40rem; }
@@ -852,7 +852,7 @@ ${workflowSelectors()}
   .pillar i { transition: translate var(--t-interactive, 150ms ease-in-out); }
   .faq-stack summary { transition: color var(--t-interactive, 150ms ease-in-out); }
   .faq-stack summary:hover { color: var(--accent); }
-  .faq-stack summary i { transition: transform 0.2s ease, color var(--t-interactive, 150ms ease-in-out); }
+  .faq-stack summary i { transition: transform var(--t-interactive), color var(--t-interactive, 150ms ease-in-out); }
   .faq-stack summary:hover i { color: var(--accent); }
   @media (prefers-reduced-motion: no-preference) {
     .pillar:hover i { translate: 0 -2px; }

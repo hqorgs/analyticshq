@@ -183,7 +183,7 @@ const CHROME = `${APP} body, ${AUTH} body { background: var(--bg); color: var(--
 .wordmark { font-weight: 700; letter-spacing: -0.03em; }
 .theme-toggle-btn { display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0; flex-shrink: 0;
   border: 1px solid var(--border); border-radius: 10px; background: var(--panel); color: var(--text-2); cursor: pointer;
-  transition: color 0.15s ease, border-color 0.15s ease; }
+  transition: color var(--t-interactive), border-color var(--t-interactive); }
 .theme-toggle-btn:hover { color: var(--text); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
 .theme-toggle-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .theme-toggle-btn i { width: 1rem; height: 1rem; }
@@ -273,7 +273,7 @@ const APP_VIEWS = `.panel { background: var(--panel); border: 1px solid var(--bo
  * also declares must be scoped -- is a test, so the next shared name fails
  * rather than leaks.
  */
-const DASHBOARD_CSS = `.pill { border-radius: 999px; transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease; }
+const DASHBOARD_CSS = `.pill { border-radius: 999px; transition: color var(--t-interactive), border-color var(--t-interactive), background-color var(--t-interactive); }
 
 .workspace-range {
   display: flex;
@@ -305,7 +305,7 @@ const DASHBOARD_CSS = `.pill { border-radius: 999px; transition: color 0.15s eas
 .proj-menu { position: relative; min-width: 0; }
 .proj-menu > summary { list-style: none; }
 .proj-menu > summary::-webkit-details-marker { display: none; }
-.proj-trigger { display: flex; align-items: center; gap: 10px; min-height: 40px; max-width: 19rem; padding: 4px 10px 4px 5px; border-radius: 11px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 14px; font-weight: 500; cursor: pointer; user-select: none; transition: border-color 0.15s ease; }
+.proj-trigger { display: flex; align-items: center; gap: 10px; min-height: 40px; max-width: 19rem; padding: 4px 10px 4px 5px; border-radius: 11px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 14px; font-weight: 500; cursor: pointer; user-select: none; transition: border-color var(--t-interactive); }
 .proj-trigger:hover, .proj-menu[open] > .proj-trigger { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: color-mix(in srgb, var(--text) 4%, var(--panel)); }
 .proj-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .proj-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -317,7 +317,7 @@ const DASHBOARD_CSS = `.pill { border-radius: 999px; transition: color 0.15s eas
 .proj-pop-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 6px; color: var(--text-3); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
 .proj-count { font-family: var(--mono); letter-spacing: 0; }
 .proj-list { display: flex; flex-direction: column; gap: 2px; max-height: min(22rem, 60dvh); margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
-.proj-opt { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 6px 8px; border: 0; border-radius: 10px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: background-color 0.12s ease; }
+.proj-opt { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 6px 8px; border: 0; border-radius: 10px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: background-color var(--t-interactive); }
 .proj-opt:hover, .proj-opt:focus-visible { background: color-mix(in srgb, var(--text) 6%, var(--panel)); outline: none; }
 .proj-opt.is-current { background: color-mix(in srgb, var(--accent) 9%, transparent); }
 .proj-opt.is-current .proj-tile { background: var(--accent); color: var(--accent-ink); }
@@ -381,7 +381,7 @@ const DASHBOARD_CSS = `.pill { border-radius: 999px; transition: color 0.15s eas
    submit buttons. --sw-* come inline from app/Support/web-theme.ts. */
 .theme-group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.25rem, 1fr)); gap: 10px; }
-.theme-card { display: flex; flex-direction: column; gap: 8px; padding: 7px; border: 1px solid var(--border); border-radius: 12px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: border-color 0.15s ease, transform 0.12s ease; }
+.theme-card { display: flex; flex-direction: column; gap: 8px; padding: 7px; border: 1px solid var(--border); border-radius: 12px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: border-color var(--t-interactive), transform var(--t-interactive); }
 .theme-card:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: color-mix(in srgb, var(--text) 4%, transparent); }
 .theme-card:active { transform: translateY(1px); }
 .theme-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -418,7 +418,7 @@ const DASHBOARD_CSS = `.pill { border-radius: 999px; transition: color 0.15s eas
   font: 600 0.8125rem/1 var(--sans, ui-sans-serif);
   text-align: center;
   text-decoration: none;
-  transition: color 0.15s ease, background-color 0.15s ease;
+  transition: color var(--t-interactive), background-color var(--t-interactive);
 }
 .range-link:hover { color: var(--text); }
 /* "true", not "page": the range links all point at this same page, and the stx
@@ -444,7 +444,7 @@ const DASHBOARD_CSS = `.pill { border-radius: 999px; transition: color 0.15s eas
   font: 600 0.8125rem/1 var(--sans, ui-sans-serif);
   text-decoration: none;
   cursor: pointer;
-  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease, transform 0.15s ease;
+  transition: color var(--t-interactive), border-color var(--t-interactive), background-color var(--t-interactive), transform var(--t-interactive);
 }
 .range-tool:hover { color: var(--text); border-color: var(--accent); }
 .range-tool:active { transform: scale(0.98); }
@@ -597,7 +597,7 @@ ${APP} .range-tool:focus-visible, ${APP} .range-link:focus-visible, ${APP} .chro
   color: var(--text);
   font: 500 13px/1 var(--sans, ui-sans-serif);
   cursor: pointer;
-  transition: border-color 0.15s ease;
+  transition: border-color var(--t-interactive);
 }
 .account-first { max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 479px) { .account-first { display: none; } }
@@ -617,7 +617,7 @@ ${APP} .range-tool:focus-visible, ${APP} .range-link:focus-visible, ${APP} .chro
   font: 600 0.8125rem/1 var(--sans, ui-sans-serif);
 }
 .account-avatar img { width: 100%; height: 100%; object-fit: cover; }
-.account-chevron { width: 0.9rem; height: 0.9rem; color: var(--text-3); transition: transform 0.15s ease; }
+.account-chevron { width: 0.9rem; height: 0.9rem; color: var(--text-3); transition: transform var(--t-interactive); }
 .account-menu[open] .account-chevron { transform: rotate(180deg); }
 .account-pop {
   position: absolute;
@@ -679,7 +679,7 @@ ${APP} .range-tool:focus-visible, ${APP} .range-link:focus-visible, ${APP} .chro
 .site-settings-title i { width: 1.1rem; height: 1.1rem; color: var(--text-2); }
 .site-settings-title strong { display: block; font-size: 0.875rem; line-height: 1.25; }
 .site-settings-title span { display: block; margin-top: 0.18rem; color: var(--text-3); font-size: 0.75rem; line-height: 1.35; }
-.settings-chevron { width: 1rem; height: 1rem; flex-shrink: 0; color: var(--text-3); transition: transform 0.15s ease; }
+.settings-chevron { width: 1rem; height: 1rem; flex-shrink: 0; color: var(--text-3); transition: transform var(--t-interactive); }
 .site-settings-shell[open] .settings-chevron { transform: rotate(180deg); }
 .site-settings-shell:not([open]) ~ .site-settings-panel { display: none; }
 .site-settings-panel { margin-bottom: 0.75rem; }
@@ -767,10 +767,10 @@ ${APP} .live-dot::after { content: ''; position: absolute; inset: 0; border-radi
 .ga-chart[data-chart-style="bars"] .ga-dot { display: none; }
 .ga-avg { position: absolute; left: 0; right: 0; border-top: 1px dashed color-mix(in srgb, var(--warn) 65%, transparent); pointer-events: none; z-index: 2; }
 .ga-avg-lab { position: absolute; right: 0; top: -15px; font-size: 10px; font-weight: 600; color: var(--warn); background: color-mix(in srgb, var(--panel) 88%, transparent); padding: 0 4px; border-radius: 4px; }
-.ga-col { transition: background-color 0.1s ease; }
+.ga-col { transition: background-color var(--t-interactive); }
 .ga-col:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .ga-col:hover::before { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--accent) 45%, var(--border)); pointer-events: none; }
-.ga-dot { position: absolute; left: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 999px; box-shadow: 0 0 0 3px var(--panel); opacity: 0; transition: opacity 0.12s ease; pointer-events: none; z-index: 5; }
+.ga-dot { position: absolute; left: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 999px; box-shadow: 0 0 0 3px var(--panel); opacity: 0; transition: opacity var(--t-interactive); pointer-events: none; z-index: 5; }
 .ga-dot-v { background: var(--accent); }
 .ga-dot-u { background: var(--text-3); }
 .ga-col:hover .ga-dot { opacity: 1; }
@@ -799,7 +799,7 @@ ${APP} .live-dot::after { content: ''; position: absolute; inset: 0; border-radi
 /* Clickable breakdown rows: whole row is a link that adds a filter. Keep the row
   chrome identical; a subtle wash + cursor on hover is the only affordance. The bar
   div uses inset-y-1, so the anchor keeps position: relative as its offset parent. */
-.ga-row { display: flex; text-decoration: none; color: inherit; border-radius: 6px; cursor: pointer; transition: background-color 0.12s ease; }
+.ga-row { display: flex; text-decoration: none; color: inherit; border-radius: 6px; cursor: pointer; transition: background-color var(--t-interactive); }
 .ga-row:hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
 @supports not (background: color-mix(in srgb, red, blue)) { .ga-row:hover { background: var(--bar); } }
 /* The label's base colour is here, not \`text-text-2\` on the element, because
@@ -828,7 +828,7 @@ ${APP} .live-dot::after { content: ''; position: absolute; inset: 0; border-radi
    button that now lives on /account, and were deleted with it rather than left
    behind — an unused accent style is how the next person ends up reintroducing the
    duplication this removed. */
-.chrome-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 12px; border-radius: 9px; border: 1px solid var(--border); background: var(--panel); color: var(--text-2); font: 500 13px/1 var(--sans, ui-sans-serif); text-decoration: none; cursor: pointer; transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease; }
+.chrome-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 12px; border-radius: 9px; border: 1px solid var(--border); background: var(--panel); color: var(--text-2); font: 500 13px/1 var(--sans, ui-sans-serif); text-decoration: none; cursor: pointer; transition: color var(--t-interactive), border-color var(--t-interactive), background-color var(--t-interactive); }
 .chrome-btn:hover { color: var(--text); border-color: var(--accent); }
 .chrome-icon { padding: 7px 10px; font-size: 14px; line-height: 1; }
 
@@ -1111,7 +1111,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
   font-size: 0.86rem;
   font-weight: 600;
   transform: translateY(-200%);
-  transition: transform 0.16s ease;
+  transition: transform var(--t-interactive);
 }
 .skip-link:focus { transform: translateY(0); }
 
@@ -1236,7 +1236,7 @@ body:not([data-site-mode="coming-soon"]) .mode-screen { display: none; }
   width: 18px;
   height: 1.5px;
   background: var(--ink);
-  transition: transform 0.2s ease, opacity 0.2s ease;
+  transition: transform var(--t-interactive), opacity var(--t-interactive);
 }
 .burger { position: relative; }
 .burger::before { content: ""; position: absolute; top: -5px; }
@@ -1508,7 +1508,7 @@ body:not([data-site-mode="coming-soon"]) .mode-screen { display: none; }
   background: var(--surface);
   box-shadow: var(--shadow-card);
   padding: 1.5rem;
-  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, background-color 0.2s ease;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color var(--t-interactive), background-color var(--t-interactive);
 }
 a.cell:hover {
   transform: translateY(-2px);
@@ -1837,7 +1837,7 @@ a.cell:hover {
   ============================================================ */
 
 .subnav { display: flex; align-items: center; gap: 0.5rem; padding-top: 1.75rem; color: var(--faint); font-size: 0.88rem; }
-.subnav a { color: var(--muted); transition: color 0.16s ease; }
+.subnav a { color: var(--muted); transition: color var(--t-interactive); }
 .subnav a:hover { color: var(--ink); }
 .subnav .sep { color: var(--faint); }
 
@@ -1881,7 +1881,7 @@ a.cell:hover {
 
 /* related features grid at page foot */
 .related { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
-.related a { display: block; padding: 1.3rem 1.4rem; background: var(--surface); transition: background 0.16s ease; }
+.related a { display: block; padding: 1.3rem 1.4rem; background: var(--surface); transition: background var(--t-interactive); }
 .related a:hover { background: var(--surface-2); }
 /* The 1px gaps show the grid's --line background, so a short last row left a
   solid block of it where the missing cards would be (the 404 has four
@@ -1916,7 +1916,7 @@ a.cell { cursor: pointer; }
 .cell-more {
   display: inline-flex; align-items: center; gap: 0.35rem; margin-top: 1rem;
   font-family: var(--mono); font-size: 0.74rem; letter-spacing: 0.06em; text-transform: uppercase;
-  color: var(--faint); transition: color 0.16s ease, gap 0.16s ease;
+  color: var(--faint); transition: color var(--t-interactive), gap 0.16s ease;
 }
 .cell-more::after { content: "\\2192"; }
 a.cell:hover .cell-more { color: var(--accent); gap: 0.55rem; }
@@ -1946,7 +1946,7 @@ a.cell:hover .cell-more { color: var(--accent); gap: 0.55rem; }
   width: 36px; height: 36px; margin: 0 1.1rem 0 1.4rem; padding: 0;
   border: 1px solid var(--line-strong); border-radius: var(--r-sm);
   background: transparent; color: var(--muted); cursor: pointer;
-  transition: color 0.16s ease, border-color 0.16s ease;
+  transition: color var(--t-interactive), border-color var(--t-interactive);
 }
 .theme-toggle:hover { color: var(--ink); border-color: var(--accent-line); }
 .theme-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -1962,7 +1962,7 @@ a.cell:hover .cell-more { color: var(--accent); gap: 0.55rem; }
   .nav-menu { margin-left: 0; }
   .theme-toggle { margin-right: 0; }
 }
-.nav-login { color: var(--muted); font-size: 0.9rem; transition: color 0.16s ease; }
+.nav-login { color: var(--muted); font-size: 0.9rem; transition: color var(--t-interactive); }
 .nav-login:hover { color: var(--ink); }
 .nav-cta { margin-left: 0.95rem; }
 
@@ -1971,12 +1971,12 @@ a.cell:hover .cell-more { color: var(--accent); gap: 0.55rem; }
   pointer hover AND keyboard focus (:focus-within), no JS.
   ============================================================ */
 .mega { position: relative; display: inline-flex; align-items: center; }
-.mega-trigger { display: inline-flex; align-items: center; gap: 0.34rem; cursor: pointer; transition: color 0.16s ease; }
+.mega-trigger { display: inline-flex; align-items: center; gap: 0.34rem; cursor: pointer; transition: color var(--t-interactive); }
 .mega-trigger:hover { color: var(--ink); }
 .mega-trigger::after {
   content: ""; width: 6px; height: 6px; margin-top: -3px;
   border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
-  transform: rotate(45deg); opacity: 0.65; transition: transform 0.18s ease;
+  transform: rotate(45deg); opacity: 0.65; transition: transform var(--t-interactive);
 }
 .mega:hover .mega-trigger::after,
 .mega:focus-within .mega-trigger::after { transform: rotate(225deg); }
@@ -1989,7 +1989,7 @@ a.cell:hover .cell-more { color: var(--accent); gap: 0.55rem; }
   background: var(--popover-bg); border: 1px solid var(--line-strong);
   border-radius: var(--r); box-shadow: var(--shadow-pop);
   opacity: 0; visibility: hidden; transform: translateY(6px); pointer-events: none;
-  transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
+  transition: opacity var(--t-interactive), transform var(--t-interactive), visibility 0.16s ease;
 }
 /* invisible bridge so the panel survives the cursor gap */
 .mega-panel::before { content: ""; position: absolute; left: 0; right: 0; top: -14px; height: 14px; }
@@ -2000,7 +2000,7 @@ a.cell:hover .cell-more { color: var(--accent); gap: 0.55rem; }
 .mega-panel a {
   display: flex; flex-direction: column; gap: 0.22rem;
   padding: 0.65rem 0.75rem; border-radius: var(--r-sm);
-  transition: background 0.16s ease;
+  transition: background var(--t-interactive);
 }
 .mega-panel a:hover { background: var(--popover-hover); }
 .mega-panel a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -2104,7 +2104,7 @@ a.cell:hover .cell-more { color: var(--accent); gap: 0.55rem; }
   padding: 0.3rem 0.72rem;
   border-radius: 999px;
   cursor: pointer;
-  transition: color 0.14s ease, background-color 0.14s ease;
+  transition: color var(--t-interactive), background-color var(--t-interactive);
 }
 .ahq-map-pill:hover { color: var(--ink); }
 .ahq-map-pill.ahq-map-on {
@@ -2209,7 +2209,7 @@ a.cell:hover .cell-more { color: var(--accent); gap: 0.55rem; }
   padding: 0.2rem 0.55rem;
   border-radius: 999px;
   cursor: pointer;
-  transition: color 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
+  transition: color var(--t-interactive), background-color var(--t-interactive), border-color var(--t-interactive);
 }
 .mkt-tab:hover { color: var(--ink); }
 .mkt-tab.mkt-tab-on {
@@ -2288,7 +2288,7 @@ a.cell:hover .cell-more { color: var(--accent); gap: 0.55rem; }
   font-family: var(--mono);
   font-size: 0.72rem;
   cursor: pointer;
-  transition: border-color 0.14s ease, color 0.14s ease;
+  transition: border-color var(--t-interactive), color var(--t-interactive);
 }
 .mkt-copy-btn:hover { border-color: var(--accent-line); color: var(--ink); }
 .mkt-cmp {
@@ -2363,7 +2363,7 @@ a.cell:hover .cell-more { color: var(--accent); gap: 0.55rem; }
   align-items: center;
   gap: 0.65rem;
   cursor: pointer;
-  transition: background-color 0.14s ease, border-color 0.14s ease;
+  transition: background-color var(--t-interactive), border-color var(--t-interactive);
 }
 .ahq-map-row:hover { background: var(--surface-2); }
 .ahq-map-row.is-selected {
@@ -2945,7 +2945,7 @@ export default {
      */
     'icon-btn': 'inline-flex items-center justify-center w-[34px] h-[34px] '
     + 'border border-solid border-border rounded-[9px] text-text-2 bg-panel cursor-pointer '
-    + '[transition:color_0.15s_ease,border-color_0.15s_ease] '
+    + '[transition:color_150ms_ease-in-out,border-color_150ms_ease-in-out] '
     + 'hover:text-text hover:border-accent '
     + '[&_svg]:w-[17px] [&_svg]:h-[17px]',
 
