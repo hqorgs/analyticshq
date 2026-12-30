@@ -6,7 +6,9 @@
  * control. For each one it reads what the browser actually computed rather than
  * what a stylesheet says:
  *
- *   - transition   some transition on a paint property, between 100ms and 300ms
+ *   - transition   colour and fill ease over 150ms ease-in-out, the shared
+ *                  --t-interactive timing. Crosswind's ease-in-out utility is
+ *                  Tailwind's cubic-bezier(0.4, 0, 0.2, 1), so that passes too
  *   - hover        :hover forced through DevTools changes something visible on
  *                  the element or its first descendants
  *   - ghost        a hover that only swaps border-color reads as a snap, not a
@@ -36,6 +38,7 @@ interface Group {
   count: number
   sample: string
   transition: string
+  timings: Set<string>
   hoverChange: string[]
   focus: boolean
   disabled: boolean
@@ -139,12 +142,18 @@ const COLLECT = `(() => {
     const props = style.transitionProperty.split(',').map(s => s.trim())
     const durations = style.transitionDuration.split(',').map(s => parseFloat(s) * (s.trim().endsWith('ms') ? 1 : 1000))
     const longest = Math.max(...durations)
+    // The timing of the colour or fill change, the part of a hover a person
+    // reads first. Lists repeat when shorter than transition-property.
+    const timings = style.transitionTimingFunction.split(/,(?![^(]*\\))/).map(s => s.trim())
+    const paint = props.findIndex(p => ['all', 'color', 'background-color', 'background', 'opacity', 'box-shadow', 'border-color', 'text-decoration-color'].includes(p))
+    const timing = paint === -1 ? '' : Math.round(durations[paint % durations.length]) + 'ms ' + timings[paint % timings.length]
     const classes = [...el.classList].filter(c => !/^(nav-current|is-on|is-current|active|exact-active|router-link-active)$/.test(c)).sort().join('.')
     out.push({
       i: n++,
       key: (isCurrent ? 'current ' : '') + el.tagName.toLowerCase() + (classes ? '.' + classes : '') + (el.parentElement ? ' < ' + el.parentElement.tagName.toLowerCase() + (el.parentElement.classList[0] ? '.' + el.parentElement.classList[0] : '') : ''),
       sample: (el.textContent || el.getAttribute('aria-label') || '').trim().replace(/\\s+/g, ' ').slice(0, 40),
       transition: longest > 0 && !props.includes('none') ? props.slice(0, 4).join(',') + ' ' + Math.round(longest) + 'ms' : '',
+      timing,
       disabled: el.matches(':disabled, [aria-disabled="true"]'),
       current: isCurrent,
       label: el.tagName === 'LABEL',
@@ -229,7 +238,7 @@ async function main(): Promise<void> {
         await Bun.sleep(400)
         // A theme the page stored for itself would beat the emulated scheme.
         await cdp.evaluate(`document.documentElement.setAttribute('data-theme', '${theme}')`)
-        const items = await cdp.evaluate<Array<{ i: number, key: string, sample: string, transition: string, disabled: boolean, current: boolean, label: boolean }>>(COLLECT)
+        const items = await cdp.evaluate<Array<{ i: number, key: string, sample: string, transition: string, timing: string, disabled: boolean, current: boolean, label: boolean }>>(COLLECT)
         // Transitions are read above; from here on they would only make the
         // forced states report their starting frame.
         await cdp.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '*, *::before, *::after { transition: none !important; animation-play-state: paused !important; }'; document.head.appendChild(s) })()`)
@@ -249,12 +258,13 @@ async function main(): Promise<void> {
           const focusChange = diff(before, focused, true)
           const ring = focused[0].outlineStyle !== 'none' && Number.parseFloat(focused[0].outlineWidth) > 0
           const focus = item.label || ring || focusChange.includes('boxShadow') || focusChange.some(p => p.startsWith('outline'))
-          const group = groups.get(item.key) || { key: item.key, count: 0, sample: item.sample, transition: item.transition, hoverChange: [], focus, disabled: item.disabled, current: item.current, label: item.label }
+          const group = groups.get(item.key) || { key: item.key, count: 0, sample: item.sample, transition: item.transition, timings: new Set<string>(), hoverChange: [], focus, disabled: item.disabled, current: item.current, label: item.label }
           // A group passes when any member shows it: the first of a row of
           // tabs is often the selected one, which rightly does not change.
           group.hoverChange = [...new Set([...group.hoverChange, ...diff(before, hovered)])]
           group.focus = group.focus && focus
           group.transition = group.transition || item.transition
+          if (item.timing) group.timings.add(item.timing)
           group.count++
           groups.set(item.key, group)
         }
@@ -267,6 +277,8 @@ async function main(): Promise<void> {
           }
           else {
             if (!group.transition) problems.push('no transition')
+            const off = [...group.timings].filter(t => !/^150ms (ease-in-out|cubic-bezier\(0\.42, 0, 0\.58, 1\)|cubic-bezier\(0\.4, 0, 0\.2, 1\))$/.test(t))
+            if (off.length) problems.push(`eases over ${off.join(' / ')}, not 150ms ease-in-out`)
             if (!group.hoverChange.length && !group.current) problems.push('hover changes nothing')
             else if (!group.current && group.hoverChange.every(p => p === 'borderTopColor')) problems.push('hover only swaps border-color')
             if (!group.focus) problems.push('no focus-visible ring')
