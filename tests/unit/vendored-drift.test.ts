@@ -104,7 +104,9 @@ describe('the vendored framework tree matches the installed package', () => {
       }
     }
     expect({ count: differing.length, sample: differing.slice(0, 5) }).toEqual({ count: 0, sample: [] })
-  })
+    // Reading every file of the 0.76.36 tree twice takes about 6s on a laptop,
+    // past bun's 5s default, so a clean tree would fail on time alone.
+  }, 30_000)
 
   test.if(vendoredExists)('the middleware that decides authorization is current', () => {
     // Redundant with the sweep above, and kept anyway: these are the files whose
