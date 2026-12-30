@@ -1,6 +1,6 @@
 <script client>
 import type { LaunchSplashFrame, LaunchSplashPhase } from '@stacksjs/stx/native/desktop'
-import { computeLaunchSplashVisuals, playLaunchSplash, takeLaunchSplash } from '@stacksjs/stx/native/desktop'
+import { computeLaunchSplashVisuals, playLaunchSplash, preloadNativeSplash, takeLaunchSplash } from '@stacksjs/stx/native/desktop'
 import type {
   AnalyticsLiveSnapshot,
   AnalyticsProfile,
@@ -46,6 +46,7 @@ import {
   loadProfiles,
   nearestBucketIndex,
   openAnalyticsSettings,
+  preloadAnalyticsSettings,
   openExternalUrl,
   osSymbol,
   parseCustomDateWindow,
@@ -93,7 +94,7 @@ import {
   sourceLabel,
   updateMenuBarStatusItem,
 } from '../desktop-sync'
-import { desktopTheme, selectedSidebarIconMode, selectedTheme, sidebarIconPath, sidebarIconStroke, sidebarIconFrameStyle, sidebarIconScreenStyle } from './appearance'
+import { desktopTheme, mobileAppearance, readableOn, selectedSidebarIconMode, selectedTheme, sidebarIconPath, sidebarIconStroke, sidebarIconFrameStyle, sidebarIconScreenStyle, warmThemes } from './appearance'
 import {
   countryFlagEmoji,
   NATIVE_COUNTRY_CENTROIDS,
@@ -264,6 +265,10 @@ const iconMode = state(selectedSidebarIconMode())
 const theme = derived(() => desktopTheme(scheme(), themeId()))
 const activeTheme = derived(() => SECTION_THEMES[activeSection()])
 const rootCanvasStyle = derived(() => theme().canvas)
+/** A fixed category colour (a continent, a device) lifted to 3:1 against the card it sits on in the current theme. */
+/** Chart series colours shared with the phone: a visitors line that stands apart from page views in every Rex theme. */
+const chartColors = derived(() => mobileAppearance(scheme(), themeId()).chart)
+const regionColor = (color: string) => readableOn(color, String(theme().card.backgroundColor), theme().content)
 
 const range = state<AnalyticsRange>(getStoredRange())
 const profile = state<AnalyticsProfile | null>(activeProfile())
@@ -434,7 +439,7 @@ const chartTooltipBox = derived(() => {
     border: theme().accentSolid,
     headerColor: theme().content,
     viewsColor: theme().accent,
-    visitorsColor: theme().success,
+    visitorsColor: chartColors().visitors,
     prevColor: theme().contentSecondary,
     header: pt.fullLabel,
     line1,
@@ -941,7 +946,7 @@ const liveMapMarkers = derived(() => {
 const rankedDevices = derived(() => {
   const list = summary().devices
   const total = list.reduce((a, b) => a + b.count, 0) || 1
-  const colors = ['#4f46e5', '#0ea5e9', '#10b981', '#f59e0b']
+  const colors = ['#4f46e5', '#0ea5e9', '#10b981', '#f59e0b'].map(regionColor)
   return list.map((d, i) => ({
     ...d,
     symbol: deviceSymbol(d.device),
@@ -2197,9 +2202,23 @@ const splash = derived(() => computeLaunchSplashVisuals({
   stageWidth: 316,
 }))
 const dashboardShellStyle = derived(() => splash().dashboardStyle(theme().canvas))
+// What the launch warms while the splash plays: the theme catalog, and the
+// Settings window, started hidden so the first Cmd+, opens it mounted. Bounded,
+// so an offline or slow host never holds the splash.
+const launchPreload = {
+  appearance: { warm: () => warmThemes() },
+  tasks: [() => preloadAnalyticsSettings()],
+  timeoutMs: 2000,
+}
+// Without a splash (reduced motion, or a reopened window) the same work waits
+// until the dashboard is up, so it never competes with the first paint.
+// useTimeout starts counting at once; the splash path cancels it and warms
+// through the splash instead.
+const quietPreload = useTimeout(() => { void preloadNativeSplash(launchPreload) }, 1500)
 onMount(() => {
   if (_splashPhase() === 'done')
-    return
+    return () => quietPreload.stop()
+  quietPreload.stop()
   return playLaunchSplash((frame: LaunchSplashFrame) => {
     batch(() => {
       _splashPhase.set(frame.phase)
@@ -2207,7 +2226,7 @@ onMount(() => {
       _splashOpacity.set(frame.opacity)
       _splashExit.set(frame.exit)
     })
-  })
+  }, { preload: launchPreload })
 })
 onMount(() => {
   syncNativeMenus()
@@ -2335,7 +2354,7 @@ onMount(() => {
       <View class="flex-col">
         <!-- Top-Left Site Switcher (Click to Search, Right-Click for Native Menu) -->
         <View class="flex-col mb-[10px]">
-          <Pressable
+          <Pressable accessibilityRole="button"
             testID="project-switcher"
             class="flex-row gap-[8px] items-center px-[10px] h-[36px] border rounded-[10px]"
             :style="theme().card"
@@ -2368,7 +2387,7 @@ onMount(() => {
 
             <ScrollView class="mt-[6px]" :style="'height: ' + Math.min(200, Math.max(36, filteredProfiles().length * 32)) + 'px'">
               <View class="flex-col gap-[2px]">
-                <Pressable
+                <Pressable accessibilityRole="button"
                   :for="(item, idx) in filteredProfiles()"
                   :key="item.id"
                   class="flex-row gap-[8px] items-center px-[8px] h-[30px] border rounded-[7px]"
@@ -2389,7 +2408,7 @@ onMount(() => {
 
             <View class="my-[6px] h-[1px]" :style="theme().track" />
             <View class="flex-row gap-[4px] items-center">
-              <Pressable
+              <Pressable accessibilityRole="button"
                 class="flex-1 flex-row gap-[6px] items-center px-[8px] h-[28px] rounded-[7px]"
                 :style="theme().plain"
                 @click="switcherOpen.set(false); projectSearch.set(''); openSettings('workspaces')"
@@ -2397,7 +2416,7 @@ onMount(() => {
                 <Icon symbol="gearshape" class="h-[11px] w-[11px]" :style="theme().sidebarText" />
                 <Text class="font-medium text-[11px]" :style="theme().text" :text="'Manage Sites...'" />
               </Pressable>
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityLabel="Pair mobile app with a QR code"
                 :if="profile()"
                 class="items-center justify-center px-[8px] h-[28px] rounded-[7px]"
                 :style="theme().button"
@@ -2546,7 +2565,7 @@ onMount(() => {
 
         <View class="mx-[4px] h-[1px]" :style="theme().track" />
 
-        <Pressable
+        <Pressable accessibilityRole="button"
           class="flex-col gap-[5px] p-[9px] border rounded-[10px]"
           :style="theme().card"
           @click="activeSection.set('vitals')"
@@ -2587,7 +2606,7 @@ onMount(() => {
       <View class="flex-row gap-[8px] items-center">
         <!-- Theme-matched Segmented Control for Range Selection + Custom Date Range -->
         <View :if="profile()" testID="range-switcher-overview" class="flex-row items-center gap-[2px] p-[2px] border rounded-[8px]" :style="theme().button">
-          <Pressable
+          <Pressable accessibilityRole="button"
             :for="opt in RANGE_ITEMS"
             :key="opt.value"
             :testID="'range-' + opt.value"
@@ -2598,7 +2617,7 @@ onMount(() => {
             <Text class="font-semibold text-[11px] text-center" :style="range() === opt.value ? theme().onPrimary : theme().secondary" :text="opt.label" />
           </Pressable>
         </View>
-        <Pressable
+        <Pressable accessibilityRole="button"
           :if="profile()"
           testID="custom-range-toggle-overview"
           class="flex-row gap-[5px] items-center justify-center px-[10px] h-[26px] border rounded-[7px]"
@@ -2609,17 +2628,17 @@ onMount(() => {
           <Icon symbol="calendar" class="h-[11px] w-[11px]" :style="customWindow() || customPickerOpen() ? theme().onPrimary : theme().text" />
           <Text class="font-medium text-[11px]" :style="customWindow() || customPickerOpen() ? theme().onPrimary : theme().text" :text="customWindow()?.label ?? 'Custom'" />
         </Pressable>
-        <Pressable :if="profile()" class="flex-row gap-[5px] items-center justify-center px-[11px] h-[26px] border rounded-[7px]" :style="theme().button" tooltip="Refresh telemetry (Cmd+R)" @click="refresh()">
+        <Pressable accessibilityRole="button" :if="profile()" class="flex-row gap-[5px] items-center justify-center px-[11px] h-[26px] border rounded-[7px]" :style="theme().button" tooltip="Refresh telemetry (Cmd+R)" @click="refresh()">
           <Icon symbol="arrow.clockwise" class="h-[11px] w-[11px]" :style="theme().text" />
           <Text class="font-medium text-[12px] text-center" :style="theme().text" :text="loading() ? 'Syncing' : 'Refresh'" />
           <Text :if="cmdPressed()" class="font-semibold text-[10px]" :style="theme().caption" :text="'⌘R'" />
         </Pressable>
-        <Pressable :if="profile()" class="flex-row gap-[5px] items-center justify-center px-[11px] h-[26px] border rounded-[7px]" :style="theme().button" tooltip="Export CSV report (Cmd+E)" @click="exportCsvAction()">
+        <Pressable accessibilityRole="button" :if="profile()" class="flex-row gap-[5px] items-center justify-center px-[11px] h-[26px] border rounded-[7px]" :style="theme().button" tooltip="Export CSV report (Cmd+E)" @click="exportCsvAction()">
           <Icon symbol="square.and.arrow.up" class="h-[11px] w-[11px]" :style="theme().text" />
           <Text class="font-medium text-[12px] text-center" :style="theme().text" :text="'CSV'" />
           <Text :if="cmdPressed()" class="font-semibold text-[10px]" :style="theme().caption" :text="'⌘E'" />
         </Pressable>
-        <Pressable class="flex-row gap-[5px] items-center justify-center px-[11px] h-[26px] border rounded-[7px]" :style="theme().button" tooltip="Open web dashboard (Cmd+Shift+O)" @click="openExternalUrl(profileDashboardUrl())">
+        <Pressable accessibilityRole="button" class="flex-row gap-[5px] items-center justify-center px-[11px] h-[26px] border rounded-[7px]" :style="theme().button" tooltip="Open web dashboard (Cmd+Shift+O)" @click="openExternalUrl(profileDashboardUrl())">
           <Icon symbol="safari" class="h-[11px] w-[11px]" :style="theme().text" />
           <Text class="font-medium text-[12px] text-center" :style="theme().text" :text="'Web'" />
           <Text :if="cmdPressed()" class="font-semibold text-[10px]" :style="theme().caption" :text="'⇧⌘O'" />
@@ -2632,7 +2651,7 @@ onMount(() => {
         <!-- Error & Notice Banners -->
         <View :if="errorText()" class="flex-row items-center justify-between p-[12px] border rounded-[12px]" :style="theme().dangerTint">
           <Text class="flex-1 text-[12px]" :style="theme().alert" :text="errorText()" />
-          <Pressable class="items-center justify-center px-[12px] h-[24px] border rounded-full" :style="theme().button" @click="openSettings('workspaces')">
+          <Pressable accessibilityRole="button" class="items-center justify-center px-[12px] h-[24px] border rounded-full" :style="theme().button" @click="openSettings('workspaces')">
             <Text class="font-semibold text-[11px] text-center" :style="theme().text" :text="'Settings'" />
           </Pressable>
         </View>
@@ -2650,13 +2669,13 @@ onMount(() => {
               <Text class="font-semibold text-[12px]" :style="theme().text" :text="'Custom Date Window'" />
             </View>
             <View class="flex-row gap-[6px] items-center">
-              <Pressable class="px-[9px] py-[3px] rounded-full" :style="theme().button" @click="applyCustomPreset('14d')">
+              <Pressable accessibilityRole="button" class="px-[9px] py-[3px] rounded-full" :style="theme().button" @click="applyCustomPreset('14d')">
                 <Text class="font-semibold text-[11px]" :style="theme().text" :text="'Last 14d'" />
               </Pressable>
-              <Pressable class="px-[9px] py-[3px] rounded-full" :style="theme().button" @click="applyCustomPreset('60d')">
+              <Pressable accessibilityRole="button" class="px-[9px] py-[3px] rounded-full" :style="theme().button" @click="applyCustomPreset('60d')">
                 <Text class="font-semibold text-[11px]" :style="theme().text" :text="'Last 60d'" />
               </Pressable>
-              <Pressable class="px-[9px] py-[3px] rounded-full" :style="theme().button" @click="applyCustomPreset('month')">
+              <Pressable accessibilityRole="button" class="px-[9px] py-[3px] rounded-full" :style="theme().button" @click="applyCustomPreset('month')">
                 <Text class="font-semibold text-[11px]" :style="theme().text" :text="'This Month'" />
               </Pressable>
             </View>
@@ -2666,10 +2685,10 @@ onMount(() => {
             <TextInput class="px-[8px] h-[28px] w-[124px] text-[12px] rounded-[7px]" :style="theme().field" placeholder="YYYY-MM-DD" :value="customFromInput()" @input="customFromInput.set(readEventText($event))" />
             <Text class="text-[11px]" :style="theme().secondary" :text="'To'" />
             <TextInput class="px-[8px] h-[28px] w-[124px] text-[12px] rounded-[7px]" :style="theme().field" placeholder="YYYY-MM-DD" :value="customToInput()" @input="customToInput.set(readEventText($event))" />
-            <Pressable class="items-center justify-center px-[12px] h-[28px] rounded-[7px]" :style="theme().primary" @click="applyCustomDates()">
+            <Pressable accessibilityRole="button" class="items-center justify-center px-[12px] h-[28px] rounded-[7px]" :style="theme().primary" @click="applyCustomDates()">
               <Text class="font-bold text-[11px]" :style="theme().onPrimary" :text="'Apply'" />
             </Pressable>
-            <Pressable :if="customWindow()" class="items-center justify-center px-[10px] h-[28px] rounded-[7px]" :style="theme().button" @click="clearCustomWindow()">
+            <Pressable accessibilityRole="button" :if="customWindow()" class="items-center justify-center px-[10px] h-[28px] rounded-[7px]" :style="theme().button" @click="clearCustomWindow()">
               <Text class="font-medium text-[11px]" :style="theme().text" :text="'Reset'" />
             </Pressable>
             <Text :if="customPickerError()" class="flex-1 text-[11px]" :style="theme().alert" :text="customPickerError()" />
@@ -2687,11 +2706,11 @@ onMount(() => {
               <Text class="text-[14px] text-center" :style="theme().secondary" :text="'Privacy-first realtime traffic, offline vector maps, top pages, and Core Web Vitals right on your Mac.'" />
             </View>
             <View class="flex-row gap-[12px] items-center pt-[4px]">
-              <Pressable class="flex-row gap-[8px] items-center justify-center px-[20px] h-[40px] rounded-full" :style="theme().primary" @click="beginConnect()">
+              <Pressable accessibilityRole="button" class="flex-row gap-[8px] items-center justify-center px-[20px] h-[40px] rounded-full" :style="theme().primary" @click="beginConnect()">
                 <Icon symbol="safari.fill" class="h-[15px] w-[15px]" :style="theme().onPrimary" />
                 <Text class="font-bold text-[13px] text-center" :style="theme().onPrimary" :text="'Sign In with Browser'" />
               </Pressable>
-              <Pressable class="flex-row gap-[8px] items-center justify-center px-[18px] h-[40px] border rounded-full" :style="theme().card" @click="showQuickKey.set(!showQuickKey())">
+              <Pressable accessibilityRole="button" class="flex-row gap-[8px] items-center justify-center px-[18px] h-[40px] border rounded-full" :style="theme().card" @click="showQuickKey.set(!showQuickKey())">
                 <Icon symbol="key.fill" class="h-[14px] w-[14px]" :style="theme().text" />
                 <Text class="font-semibold text-[13px] text-center" :style="theme().text" :text="'Enter Read Key'" />
               </Pressable>
@@ -2718,10 +2737,10 @@ onMount(() => {
                 <TextInput class="px-[10px] h-[34px] text-[13px] rounded-[8px]" :style="theme().field" placeholder="ahq_read_..." :secure="true" :value="formKey()" @input="formKey.set(readEventText($event))" />
               </View>
               <View class="flex-row gap-[8px] justify-end pt-[4px]">
-                <Pressable class="items-center justify-center px-[14px] h-[34px] border rounded-full" :style="theme().button" @click="showQuickKey.set(false)">
+                <Pressable accessibilityRole="button" class="items-center justify-center px-[14px] h-[34px] border rounded-full" :style="theme().button" @click="showQuickKey.set(false)">
                   <Text class="font-semibold text-[12px]" :style="theme().text" :text="'Cancel'" />
                 </Pressable>
-                <Pressable class="items-center justify-center px-[16px] h-[34px] rounded-full" :style="theme().primary" @click="saveManualKey()">
+                <Pressable accessibilityRole="button" class="items-center justify-center px-[16px] h-[34px] rounded-full" :style="theme().primary" @click="saveManualKey()">
                   <Text class="font-bold text-[12px]" :style="theme().onPrimary" :text="'Verify & Connect'" />
                 </Pressable>
               </View>
@@ -2746,29 +2765,29 @@ onMount(() => {
               </View>
               <Text class="text-[13px]" :style="theme().secondary" :text="'Privacy-first traffic, offline vector maps, and Core Web Vitals synced from ' + profileHost() + '.'" />
               <View class="flex-row gap-[8px] items-center pt-[2px]">
-                <Pressable class="flex-row gap-[6px] items-center justify-center px-[10px] h-[26px] rounded-full" :style="theme().tint" tooltip="Switch site or right-click for site menu" @click="toggleSwitcher()" @contextmenu="openSiteContextMenu()">
+                <Pressable accessibilityRole="button" class="flex-row gap-[6px] items-center justify-center px-[10px] h-[26px] rounded-full" :style="theme().tint" tooltip="Switch site or right-click for site menu" @click="toggleSwitcher()" @contextmenu="openSiteContextMenu()">
                   <View class="h-[7px] w-[7px] rounded-full" :style="'background-color: ' + activeSiteColor()" />
                   <Text class="font-medium text-[11px] text-center" :style="theme().text" :text="profileName() + ' · ' + profileSiteLabel()" />
                 </Pressable>
-                <Pressable class="flex-row gap-[6px] items-center justify-center px-[10px] h-[26px] rounded-full" :style="theme().tint" @click="activeSection.set('audience')">
+                <Pressable accessibilityRole="button" class="flex-row gap-[6px] items-center justify-center px-[10px] h-[26px] rounded-full" :style="theme().tint" @click="activeSection.set('audience')">
                   <Icon symbol="person.2.fill" class="h-[11px] w-[11px]" :style="theme().link" />
                   <Text class="font-medium text-[11px] text-center" :style="theme().text" :text="formatCountWithUnit(summary().sessions, 'session')" />
                 </Pressable>
-                <Pressable class="flex-row gap-[6px] items-center justify-center px-[10px] h-[26px] rounded-full" :style="theme().tint" @click="activeSection.set('audience')">
+                <Pressable accessibilityRole="button" class="flex-row gap-[6px] items-center justify-center px-[10px] h-[26px] rounded-full" :style="theme().tint" @click="activeSection.set('audience')">
                   <Icon symbol="map.fill" class="h-[11px] w-[11px]" :style="theme().link" />
                   <Text class="font-medium text-[11px] text-center" :style="theme().text" :text="formatCountWithUnit(rankedCountries().length, 'country', 'countries')" />
                 </Pressable>
-                <Pressable class="flex-row gap-[6px] items-center justify-center px-[10px] h-[26px] rounded-full" :style="theme().tint" @click="activeSection.set('vitals')">
+                <Pressable accessibilityRole="button" class="flex-row gap-[6px] items-center justify-center px-[10px] h-[26px] rounded-full" :style="theme().tint" @click="activeSection.set('vitals')">
                   <Icon symbol="clock.fill" class="h-[11px] w-[11px]" :style="theme().link" />
                   <Text class="font-medium text-[11px] text-center" :style="theme().text" :text="formatDuration(summary().avgDurationSeconds) + ' avg'" />
                 </Pressable>
               </View>
               <View class="flex-row gap-[10px] items-center pt-[2px]">
-                <Pressable class="flex-row gap-[6px] items-center justify-center px-[16px] h-[34px] rounded-full" :style="theme().primary" @click="activeSection.set('audience')">
+                <Pressable accessibilityRole="button" class="flex-row gap-[6px] items-center justify-center px-[16px] h-[34px] rounded-full" :style="theme().primary" @click="activeSection.set('audience')">
                   <Icon symbol="globe.americas.fill" class="h-[13px] w-[13px]" :style="theme().onPrimary" />
                   <Text class="font-bold text-[12px] text-center" :style="theme().onPrimary" :text="'Explore Audience & Geo'" />
                 </Pressable>
-                <Pressable class="flex-row gap-[6px] items-center justify-center px-[14px] h-[34px] border rounded-full" :style="theme().button" @click="copyEmbedScriptAction()">
+                <Pressable accessibilityRole="button" class="flex-row gap-[6px] items-center justify-center px-[14px] h-[34px] border rounded-full" :style="theme().button" @click="copyEmbedScriptAction()">
                   <Icon symbol="doc.on.clipboard" class="h-[12px] w-[12px]" :style="theme().text" />
                   <Text class="font-semibold text-[12px] text-center" :style="theme().text" :text="'Copy Tracking Snippet'" />
                 </Pressable>
@@ -2779,7 +2798,7 @@ onMount(() => {
           <!-- 2x2 Rex Surface KPI Cards -->
           <View class="flex-col gap-[12px]">
             <View class="flex-row gap-[12px]">
-              <Pressable class="flex-1 flex-col justify-between p-[16px] border rounded-[18px]" :style="theme().card" @click="activeSection.set('audience')">
+              <Pressable accessibilityRole="button" class="flex-1 flex-col justify-between p-[16px] border rounded-[18px]" :style="theme().card" @click="activeSection.set('audience')">
                 <View class="flex-row items-center justify-between">
                   <View class="flex-row gap-[8px] items-center">
                     <View class="items-center justify-center h-[24px] w-[24px] rounded-[7px]" :style="theme().tint">
@@ -2802,7 +2821,7 @@ onMount(() => {
                 </View>
               </Pressable>
 
-              <Pressable class="flex-1 flex-col justify-between p-[16px] border rounded-[18px]" :style="theme().card" @click="activeSection.set('pages')">
+              <Pressable accessibilityRole="button" class="flex-1 flex-col justify-between p-[16px] border rounded-[18px]" :style="theme().card" @click="activeSection.set('pages')">
                 <View class="flex-row items-center justify-between">
                   <View class="flex-row gap-[8px] items-center">
                     <View class="items-center justify-center h-[24px] w-[24px] rounded-[7px]" :style="theme().tint">
@@ -2827,7 +2846,7 @@ onMount(() => {
             </View>
 
             <View class="flex-row gap-[12px]">
-              <Pressable class="flex-1 flex-col justify-between p-[16px] border rounded-[18px]" :style="theme().card" @click="activeSection.set('realtime')">
+              <Pressable accessibilityRole="button" class="flex-1 flex-col justify-between p-[16px] border rounded-[18px]" :style="theme().card" @click="activeSection.set('realtime')">
                 <View class="flex-row items-center justify-between">
                   <View class="flex-row gap-[8px] items-center">
                     <View class="items-center justify-center h-[24px] w-[24px] rounded-[7px]" :style="theme().tint">
@@ -2850,7 +2869,7 @@ onMount(() => {
                 </View>
               </Pressable>
 
-              <Pressable class="flex-1 flex-col justify-between p-[16px] border rounded-[18px]" :style="theme().card" @click="activeSection.set('vitals')">
+              <Pressable accessibilityRole="button" class="flex-1 flex-col justify-between p-[16px] border rounded-[18px]" :style="theme().card" @click="activeSection.set('vitals')">
                 <View class="flex-row items-center justify-between">
                   <View class="flex-row gap-[8px] items-center">
                     <View class="items-center justify-center h-[24px] w-[24px] rounded-[7px]" :style="theme().tint">
@@ -2882,7 +2901,7 @@ onMount(() => {
                 <Text class="font-semibold text-[13px]" :style="theme().text" :text="'Traffic Trend (' + activeRangeLabel() + ')'" />
                 <View :if="hoveredChartPoint()" testID="chart-hover-readout" class="flex-row gap-[7px] items-center px-[10px] h-[22px] border rounded-full" :style="theme().popover">
                   <Icon :if="pinnedBucketIndex() >= 0 && hoveredBucketIndex() < 0" symbol="pin.fill" class="h-[9px] w-[9px]" style="color: #fbbf24" />
-                  <Pressable :if="pinnedBucketIndex() >= 0" tooltip="Previous bucket" @click="stepPinnedBucket(-1)">
+                  <Pressable accessibilityRole="button" accessibilityLabel="Previous bucket" :if="pinnedBucketIndex() >= 0" tooltip="Previous bucket" @click="stepPinnedBucket(-1)">
                     <Icon symbol="chevron.left" class="h-[9px] w-[9px]" :style="theme().secondary" />
                   </Pressable>
                   <Text class="font-semibold text-[11px]" :style="theme().text" :text="hoveredChartPoint()?.fullLabel || ''" />
@@ -2891,17 +2910,17 @@ onMount(() => {
                   <View class="h-[6px] w-[6px] rounded-full" style="background-color: #0d9488" />
                   <Text class="font-semibold text-[11px]" :style="theme().good" :text="formatCountWithUnit(hoveredChartPoint()?.visitors || 0, 'visitor')" />
                   <Text :if="hoveredChartPoint()?.prevDeltaLabel && comparePrevious()" class="font-semibold text-[10px]" :style="theme().secondary" :text="hoveredChartPoint()?.prevDeltaLabel || ''" />
-                  <Pressable :if="pinnedBucketIndex() >= 0" tooltip="Next bucket" @click="stepPinnedBucket(1)">
+                  <Pressable accessibilityRole="button" accessibilityLabel="Next bucket" :if="pinnedBucketIndex() >= 0" tooltip="Next bucket" @click="stepPinnedBucket(1)">
                     <Icon symbol="chevron.right" class="h-[9px] w-[9px]" :style="theme().secondary" />
                   </Pressable>
-                  <Pressable :if="pinnedBucketIndex() >= 0" tooltip="Unpin bucket" @click="pinnedBucketIndex.set(-1)">
+                  <Pressable accessibilityRole="button" accessibilityLabel="Unpin bucket" :if="pinnedBucketIndex() >= 0" tooltip="Unpin bucket" @click="pinnedBucketIndex.set(-1)">
                     <Icon symbol="xmark.circle.fill" class="h-[11px] w-[11px]" :style="theme().secondary" />
                   </Pressable>
                 </View>
                 <Text :if="!hoveredChartPoint() && chartPeakLabel()" class="text-[11px]" :style="theme().secondary" :text="chartPeakLabel()" />
               </View>
               <View class="flex-row gap-[8px] items-center">
-                <Pressable
+                <Pressable accessibilityRole="button"
                   :if="summary().previousSeries.length > 0"
                   class="flex-row gap-[5px] items-center px-[9px] h-[22px] border rounded-full"
                   :style="comparePrevious() ? theme().tint : theme().button"
@@ -2912,7 +2931,7 @@ onMount(() => {
                   <Text class="font-semibold text-[10px]" :style="theme().text" :text="'Compare'" />
                 </Pressable>
                 <View class="flex-row items-center gap-[2px] p-[2px] border rounded-[7px]" :style="theme().button">
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     :for="opt in CHART_STYLE_ITEMS"
                     :key="opt.value"
                     class="items-center justify-center px-[8px] h-[18px] rounded-[5px]"
@@ -2923,7 +2942,7 @@ onMount(() => {
                   </Pressable>
                 </View>
                 <View class="flex-row items-center gap-[2px] p-[2px] border rounded-[7px]" :style="theme().button">
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     :for="opt in CHART_METRIC_ITEMS"
                     :key="opt.value"
                     class="items-center justify-center px-[8px] h-[18px] rounded-[5px]"
@@ -3036,9 +3055,9 @@ onMount(() => {
 
                 <!-- Smooth Area & Curves (Area Mode) -->
                 <path :if="chartStyle() === 'area' && chartMetricMode() !== 'visitors'" :d="chartModel().areaPath" :fill="theme().accentSolid" fill-opacity="0.18" />
-                <path :if="chartStyle() === 'area' && chartMetricMode() === 'visitors'" :d="chartModel().visitorsAreaPath" :fill="theme().success" fill-opacity="0.18" />
+                <path :if="chartStyle() === 'area' && chartMetricMode() === 'visitors'" :d="chartModel().visitorsAreaPath" :fill="chartColors().visitors" fill-opacity="0.18" />
                 <path :if="chartStyle() === 'area' && chartMetricMode() !== 'visitors'" :d="chartModel().viewsLine" fill="none" :stroke="theme().accentSolid" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
-                <path :if="chartStyle() === 'area' && chartMetricMode() !== 'pageviews'" :d="chartModel().visitorsLine" fill="none" :stroke="theme().success" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                <path :if="chartStyle() === 'area' && chartMetricMode() !== 'pageviews'" :d="chartModel().visitorsLine" fill="none" :stroke="chartColors().visitors" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
 
                 <!-- Crisp Vertical Bars (Bars Mode, pre-filtered for clean STX :for rendering) -->
                 <rect
@@ -3071,7 +3090,7 @@ onMount(() => {
                   :width="chartMetricMode() === 'both' ? Math.max(2, Math.round(pt.barW * 0.68 * 10) / 10) : pt.barW"
                   :height="pt.visitorsBarH"
                   rx="2"
-                  :fill="theme().success"
+                  :fill="chartColors().visitors"
                   :fill-opacity="activeChartBucketIndex() === pt.index ? 0.98 : 0.84"
                 />
 
@@ -3082,7 +3101,7 @@ onMount(() => {
                   :cx="pt.x"
                   :cy="chartMetricMode() === 'visitors' ? pt.yVisitors : pt.yViews"
                   r="2.8"
-                  :fill="chartMetricMode() === 'visitors' ? theme().success : theme().accentSolid"
+                  :fill="chartMetricMode() === 'visitors' ? chartColors().visitors : theme().accentSolid"
                   fill-opacity="0.88"
                 />
 
@@ -3139,7 +3158,7 @@ onMount(() => {
                   :cx="hoveredChartPoint()?.x ?? 0"
                   :cy="hoveredChartPoint()?.yVisitors ?? 0"
                   r="6.5"
-                  :fill="theme().success"
+                  :fill="chartColors().visitors"
                   fill-opacity="0.24"
                 />
                 <circle
@@ -3147,7 +3166,7 @@ onMount(() => {
                   :cx="hoveredChartPoint()?.x ?? 0"
                   :cy="hoveredChartPoint()?.yVisitors ?? 0"
                   r="3.4"
-                  :fill="theme().success"
+                  :fill="chartColors().visitors"
                   stroke="#ffffff"
                   stroke-width="1.4"
                 />
@@ -3238,7 +3257,7 @@ onMount(() => {
                   <Text class="text-[10px]" :style="theme().secondary" :text="'Pageviews'" />
                 </View>
                 <View :if="chartMetricMode() !== 'pageviews'" class="flex-row gap-[5px] items-center">
-                  <View class="h-[6px] w-[6px] rounded-full" :style="{ backgroundColor: theme().success }" />
+                  <View class="h-[6px] w-[6px] rounded-full" :style="{ backgroundColor: chartColors().visitors }" />
                   <Text class="text-[10px]" :style="theme().secondary" :text="'Visitors'" />
                 </View>
                 <View :if="chartModel().avgPageviews > 0 && chartMetricMode() !== 'visitors'" class="flex-row gap-[5px] items-center">
@@ -3252,7 +3271,7 @@ onMount(() => {
               </View>
               <View class="flex-row gap-[10px] items-center">
                 <Text class="text-[10px]" :style="theme().secondary" :text="formatPagesPerSession(summary().pageviews, summary().sessions) + ' pg/sess'" />
-                <Pressable
+                <Pressable accessibilityRole="button"
                   :if="rankedCountries()[0]"
                   class="flex-row gap-[4px] items-center px-[7px] py-[2px] rounded-full"
                   :style="theme().tint"
@@ -3261,7 +3280,7 @@ onMount(() => {
                 >
                   <Text class="font-medium text-[10px]" :style="theme().text" :text="(rankedCountries()[0].flag + ' ' + rankedCountries()[0].displayName + ' · ' + rankedCountries()[0].sharePct + '%').trim()" />
                 </Pressable>
-                <Pressable
+                <Pressable accessibilityRole="button"
                   :if="rankedDevices()[0]"
                   class="flex-row gap-[4px] items-center px-[7px] py-[2px] rounded-full"
                   :style="theme().tint"
@@ -3280,11 +3299,11 @@ onMount(() => {
             <View class="flex-1 flex-col gap-[8px] p-[18px] border rounded-[18px]" :style="theme().card">
               <View class="flex-row items-center justify-between pb-[2px]">
                 <Text class="font-semibold text-[13px]" :style="theme().text" :text="'Top Pages'" />
-                <Pressable class="items-center justify-center px-[10px] h-[22px] rounded-full" :style="theme().button" @click="activeSection.set('pages')">
+                <Pressable accessibilityRole="button" class="items-center justify-center px-[10px] h-[22px] rounded-full" :style="theme().button" @click="activeSection.set('pages')">
                   <Text class="font-semibold text-[11px]" :style="theme().text" :text="'View All'" />
                 </Pressable>
               </View>
-              <Pressable
+              <Pressable accessibilityRole="button"
                 :for="item in rankedPages().slice(0, 6)"
                 :key="item.path"
                 class="flex-col gap-[4px] py-[2px]"
@@ -3307,11 +3326,11 @@ onMount(() => {
             <View class="flex-1 flex-col gap-[8px] p-[18px] border rounded-[18px]" :style="theme().card">
               <View class="flex-row items-center justify-between pb-[2px]">
                 <Text class="font-semibold text-[13px]" :style="theme().text" :text="'Top Sources'" />
-                <Pressable class="items-center justify-center px-[10px] h-[22px] rounded-full" :style="theme().button" @click="activeSection.set('audience')">
+                <Pressable accessibilityRole="button" class="items-center justify-center px-[10px] h-[22px] rounded-full" :style="theme().button" @click="activeSection.set('audience')">
                   <Text class="font-semibold text-[11px]" :style="theme().text" :text="'Explore Geo'" />
                 </Pressable>
               </View>
-              <Pressable
+              <Pressable accessibilityRole="button"
                 :for="item in rankedReferrers().slice(0, 6)"
                 :key="item.source"
                 class="flex-col gap-[4px] py-[2px]"
@@ -3493,7 +3512,7 @@ onMount(() => {
             </View>
 
             <View class="flex-col gap-[8px]">
-              <Pressable
+              <Pressable accessibilityRole="button"
                 :for="row in sortedPortfolioRows()"
                 :key="row.profile.id"
                 class="flex-row gap-[14px] items-center justify-between p-[12px] border rounded-[10px]"
@@ -3771,7 +3790,7 @@ onMount(() => {
                 <Text class="font-semibold text-[12px]" :style="theme().text" :text="'Active Pages'" />
                 <Text class="text-[10px]" :style="theme().secondary" :text="formatCountWithUnit(summary().live.topPages.length, 'path')" />
               </View>
-              <Pressable
+              <Pressable accessibilityRole="button"
                 :for="p in summary().live.topPages"
                 :key="p.path"
                 class="flex-row items-center justify-between py-[4px]"
@@ -3790,7 +3809,7 @@ onMount(() => {
                 <Text class="font-semibold text-[12px]" :style="theme().text" :text="'Active Locations'" />
                 <Text class="text-[10px]" :style="theme().secondary" :text="'Click to inspect geo'" />
               </View>
-              <Pressable
+              <Pressable accessibilityRole="button"
                 :for="loc in summary().live.locations"
                 :key="loc.country + '-' + loc.label"
                 class="flex-row items-center justify-between py-[4px]"
@@ -3877,7 +3896,7 @@ onMount(() => {
               <Text class="font-semibold text-[12px]" :style="theme().text" :text="'Top Pages (' + rankedPages().length + ')'" />
               <Text class="text-[11px]" :style="theme().secondary" :text="formatCountWithUnit(summary().pageviews, 'total pageview') + ' · Right-click any row for actions'" />
             </View>
-            <Pressable
+            <Pressable accessibilityRole="button"
               :for="item in rankedPages()"
               :key="item.path"
               class="flex-col gap-[4px] py-[4px]"
@@ -3903,7 +3922,7 @@ onMount(() => {
               <Text class="font-semibold text-[12px]" :style="theme().text" :text="'Entry Pages (' + rankedEntryPages().length + ')'" />
               <Text class="text-[11px]" :style="theme().secondary" :text="'First page seen when a session starts'" />
             </View>
-            <Pressable
+            <Pressable accessibilityRole="button"
               :for="item in rankedEntryPages()"
               :key="'en-' + item.path"
               class="flex-col gap-[4px] py-[4px]"
@@ -3927,7 +3946,7 @@ onMount(() => {
               <Text class="font-semibold text-[12px]" :style="theme().text" :text="'Exit Pages (' + rankedExitPages().length + ')'" />
               <Text class="text-[11px]" :style="theme().secondary" :text="'Last page visited before leaving'" />
             </View>
-            <Pressable
+            <Pressable accessibilityRole="button"
               :for="item in rankedExitPages()"
               :key="'ex-' + item.path"
               class="flex-col gap-[4px] py-[4px]"
@@ -4261,18 +4280,18 @@ onMount(() => {
                   :for="reg in regionSummaries()"
                   :key="'bar-' + reg.region"
                   class="h-[8px]"
-                  :style="'background-color: ' + reg.color + '; flex: ' + Math.max(2, Math.round(reg.sharePct))"
+                  :style="'background-color: ' + regionColor(reg.color) + '; flex: ' + Math.max(2, Math.round(reg.sharePct))"
                 />
               </View>
               <View class="flex-row flex-wrap gap-[8px] items-center">
-                <Pressable
+                <Pressable accessibilityRole="button"
                   :for="reg in regionSummaries()"
                   :key="'chip-' + reg.region"
                   class="flex-row gap-[5px] items-center px-[8px] py-[4px] border rounded-full"
                   :style="selectedRegion() === reg.region ? theme().selected : theme().card"
                   @click="selectRegionFilter(reg.region)"
                 >
-                  <View class="h-[7px] w-[7px] rounded-full" :style="'background-color: ' + reg.color" />
+                  <View class="h-[7px] w-[7px] rounded-full" :style="'background-color: ' + regionColor(reg.color)" />
                   <Text class="font-medium text-[11px]" :style="theme().text" :text="reg.region" />
                   <Text class="text-[10px]" :style="theme().secondary" :text="reg.sharePct + '% (' + formatCountWithUnit(reg.countries, 'country', 'countries') + ')'" />
                 </Pressable>
@@ -4301,7 +4320,7 @@ onMount(() => {
 
               <View :if="geoTab() === 'countries' && filteredCountries().length > 0" class="flex-row gap-[14px]">
                 <View class="flex-1 flex-col gap-[6px]">
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     :for="c in topCountriesLeft()"
                     :key="'cl-' + c.code"
                     class="flex-col gap-[4px] px-[10px] py-[8px] border rounded-[9px]"
@@ -4323,7 +4342,7 @@ onMount(() => {
                 </View>
 
                 <View :if="topCountriesRight().length > 0" class="flex-1 flex-col gap-[6px]">
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     :for="c in topCountriesRight()"
                     :key="'cr-' + c.code"
                     class="flex-col gap-[4px] px-[10px] py-[8px] border rounded-[9px]"
@@ -4347,7 +4366,7 @@ onMount(() => {
               <Text :if="geoTab() === 'countries' && filteredCountries().length === 0" class="py-[8px] text-[12px]" :style="theme().secondary" :text="'No countries match your filter.'" />
 
               <View :if="geoTab() === 'regions'" class="flex-col gap-[6px]">
-                <Pressable
+                <Pressable accessibilityRole="button"
                   :for="reg in rankedRegions()"
                   :key="'sub-' + reg.code"
                   class="flex-col gap-[4px] px-[10px] py-[8px] border rounded-[9px]"
@@ -4368,7 +4387,7 @@ onMount(() => {
               </View>
 
               <View :if="geoTab() === 'cities'" class="flex-col gap-[6px]">
-                <Pressable
+                <Pressable accessibilityRole="button"
                   :for="city in rankedCities()"
                   :key="'city-' + city.code"
                   class="flex-col gap-[4px] px-[10px] py-[8px] border rounded-[9px]"
@@ -4407,7 +4426,7 @@ onMount(() => {
             </View>
 
             <View :if="acquisitionTab() === 'referrers'" class="flex-col gap-[7px]">
-              <Pressable :for="ref in rankedReferrers().slice(0, 8)" :key="ref.source" class="flex-col gap-[3px] py-[2px]" tooltip="Right-click to copy or open referrer" @contextmenu="openSourceContextMenu(ref.source)">
+              <Pressable accessibilityRole="button" :for="ref in rankedReferrers().slice(0, 8)" :key="ref.source" class="flex-col gap-[3px] py-[2px]" tooltip="Right-click to copy or open referrer" @contextmenu="openSourceContextMenu(ref.source)">
                 <View class="flex-row gap-[8px] items-center justify-between">
                   <View
                     :if="ref.domain"
@@ -4432,7 +4451,7 @@ onMount(() => {
             </View>
 
             <View :if="acquisitionTab() === 'utm-sources'" class="flex-col gap-[7px]">
-              <Pressable :for="u in rankedUtmSources().slice(0, 8)" :key="u.source" class="flex-col gap-[3px] py-[2px]" @contextmenu="openSourceContextMenu(u.source)">
+              <Pressable accessibilityRole="button" :for="u in rankedUtmSources().slice(0, 8)" :key="u.source" class="flex-col gap-[3px] py-[2px]" @contextmenu="openSourceContextMenu(u.source)">
                 <View class="flex-row gap-[8px] items-center justify-between">
                   <Text class="flex-1 font-medium text-[12px]" :style="theme().text" :numberOfLines="1" :text="u.source" />
                   <Text class="text-[11px]" :style="theme().secondary" :text="u.sharePct + '%'" />
@@ -4446,7 +4465,7 @@ onMount(() => {
             </View>
 
             <View :if="acquisitionTab() === 'utm-mediums'" class="flex-col gap-[7px]">
-              <Pressable :for="u in rankedUtmMediums().slice(0, 8)" :key="u.medium" class="flex-col gap-[3px] py-[2px]" @contextmenu="openSourceContextMenu(u.medium)">
+              <Pressable accessibilityRole="button" :for="u in rankedUtmMediums().slice(0, 8)" :key="u.medium" class="flex-col gap-[3px] py-[2px]" @contextmenu="openSourceContextMenu(u.medium)">
                 <View class="flex-row gap-[8px] items-center justify-between">
                   <Text class="flex-1 font-medium text-[12px]" :style="theme().text" :numberOfLines="1" :text="u.medium" />
                   <Text class="text-[11px]" :style="theme().secondary" :text="u.sharePct + '%'" />
@@ -4460,7 +4479,7 @@ onMount(() => {
             </View>
 
             <View :if="acquisitionTab() === 'utm-campaigns'" class="flex-col gap-[7px]">
-              <Pressable :for="u in rankedUtmCampaigns().slice(0, 8)" :key="u.campaign" class="flex-col gap-[3px] py-[2px]" @contextmenu="openSourceContextMenu(u.campaign)">
+              <Pressable accessibilityRole="button" :for="u in rankedUtmCampaigns().slice(0, 8)" :key="u.campaign" class="flex-col gap-[3px] py-[2px]" @contextmenu="openSourceContextMenu(u.campaign)">
                 <View class="flex-row gap-[8px] items-center justify-between">
                   <Text class="flex-1 font-medium text-[12px]" :style="theme().text" :numberOfLines="1" :text="u.campaign" />
                   <Text class="text-[11px]" :style="theme().secondary" :text="u.sharePct + '%'" />

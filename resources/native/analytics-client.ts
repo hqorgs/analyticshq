@@ -8,6 +8,7 @@ import {
   isLocalDesktopAgentAvailable,
   notifyOtherWindows,
   openNativeSettingsWindow,
+  preloadNativeSettingsWindow,
   postSaveLocalProject,
   postSelectLocalProject,
   readCraftStorage,
@@ -464,6 +465,11 @@ export async function updateAnalyticsDiscoverySettings(input: {
 
 export function openAnalyticsSettings(pane?: string): boolean {
   return openNativeSettingsWindow('AnalyticsHQ', pane)
+}
+
+/** Start the Settings window hidden, where the host can. See preloadNativeSettingsWindow. */
+export function preloadAnalyticsSettings(): Promise<boolean> {
+  return preloadNativeSettingsWindow('AnalyticsHQ')
 }
 
 export function triggerHaptic(kind: 'selection' | 'success' | 'error' = 'selection'): void {

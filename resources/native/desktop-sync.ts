@@ -107,6 +107,7 @@ export interface CraftBridgeHandle {
   desktop?: {
     post?: (payload: Record<string, unknown>) => Promise<void> | void
     openWindow?: (options: Record<string, unknown>) => Promise<void> | void
+    preloadWindow?: (options: Record<string, unknown>) => Promise<unknown> | unknown
     focus?: (name?: string) => Promise<void> | void
     show?: (name?: string) => Promise<void> | void
     onCommand?: (handler: (id: string) => void) => (() => void) | void
@@ -374,19 +375,56 @@ export function focusNativeMainWindow(): void {
   notifyOtherWindows({ type: 'hq:focus' })
 }
 
+/** The one Settings window: the same options open it and preload it, so a preloaded one matches. */
+function settingsWindowOptions(appName: string): Record<string, unknown> {
+  return {
+    name: 'settings',
+    route: 'Settings',
+    title: `${appName} Settings`,
+    titlebarStyle: 'transparent',
+    width: 800,
+    height: 560,
+    minWidth: 680,
+    minHeight: 480,
+  }
+}
+
+let settingsPreloaded = false
+
+/**
+ * Start the Settings window hidden, so the first Cmd+, shows it already
+ * mounted. Only a host that lists `preloadWindow` can (craft-native/craft#695);
+ * elsewhere this does nothing and Settings opens as before. The host keeps a
+ * preloaded window ready again after each close.
+ */
+export async function preloadNativeSettingsWindow(appName: string): Promise<boolean> {
+  try {
+    const preload = craftHandle()?.desktop?.preloadWindow
+    if (typeof preload !== 'function')
+      return false
+    await preload(settingsWindowOptions(appName))
+    settingsPreloaded = true
+    return true
+  }
+  catch {
+    return false
+  }
+}
+
 export function openNativeSettingsWindow(appName: string, pane?: string): boolean {
   try {
     const desktop = craftHandle()?.desktop
     if (typeof desktop?.openWindow === 'function') {
+      if (settingsPreloaded) {
+        // A preloaded window only matches an open with the same options, so
+        // the pane travels as a message, which the running window already hears.
+        if (pane)
+          notifyOtherWindows({ type: 'hq:settings-pane', pane })
+        void desktop.openWindow(settingsWindowOptions(appName))
+        return true
+      }
       void desktop.openWindow({
-        name: 'settings',
-        route: 'Settings',
-        title: `${appName} Settings`,
-        titlebarStyle: 'transparent',
-        width: 800,
-        height: 560,
-        minWidth: 680,
-        minHeight: 480,
+        ...settingsWindowOptions(appName),
         ...(pane ? { params: { pane } } : {}),
       })
       if (pane)
