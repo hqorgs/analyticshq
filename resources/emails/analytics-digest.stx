@@ -1,7 +1,7 @@
 <script server>
 // The weekly or monthly digest. The document, header lockup, dark mode and
-// footer come from resources/components/Email/EmailLayout.stx, the HQ copy of
-// the framework layout, so this file is only the message.
+// footer come from the framework EmailLayout in @stacksjs/defaults, so this
+// file is only the message.
 const appName = props.appName || 'AnalyticsHQ'
 const appUrl = props.appUrl || ''
 const siteName = props.siteName || 'your site'

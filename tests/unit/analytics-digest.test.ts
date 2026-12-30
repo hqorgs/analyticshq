@@ -147,11 +147,11 @@ describe('the wiring holds', () => {
   })
 
   test('the template is a complete email document, through the email layout', () => {
-    // Email clients expect a full document. It comes from EmailLayout (the HQ
-    // copy in resources/components/Email), not from a page layout.
+    // Email clients expect a full document. It comes from the framework
+    // EmailLayout in @stacksjs/defaults, not from a page layout.
     const tpl = read('resources/emails/analytics-digest.stx')
     expect(tpl).toContain('<EmailLayout ')
-    expect(read('resources/components/Email/EmailLayout.stx')).toContain('<!DOCTYPE html>')
+    expect(read('node_modules/@stacksjs/defaults/resources/components/Email/EmailLayout.stx')).toContain('<!DOCTYPE html>')
     expect(tpl).not.toContain('@extends(')
   })
 })

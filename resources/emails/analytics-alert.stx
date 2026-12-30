@@ -1,6 +1,6 @@
 <script server>
 // A traffic alert. The document, header lockup, dark mode and footer come from
-// resources/components/Email/EmailLayout.stx; `accent` (set by the sender:
+// the framework EmailLayout in @stacksjs/defaults; `accent` (set by the sender:
 // coral for a drop, teal for a spike) colours the bar across the top.
 const appName = props.appName || 'AnalyticsHQ'
 const appUrl = props.appUrl || ''

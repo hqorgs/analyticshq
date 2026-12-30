@@ -1,6 +1,6 @@
 <script server>
 // An invitation to a site's team. The document, header lockup, dark mode and
-// footer come from resources/components/Email/EmailLayout.stx.
+// footer come from the framework EmailLayout in @stacksjs/defaults.
 const appName = props.appName || 'AnalyticsHQ'
 const appUrl = props.appUrl || ''
 const siteName = props.siteName || 'a site'
