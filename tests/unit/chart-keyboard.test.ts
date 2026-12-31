@@ -122,3 +122,36 @@ describe('date range picker: Escape', () => {
     expect(focused).toBe(false)
   })
 })
+
+describe('Mac traffic chart: a way in without a pointer', () => {
+  const mac = readFileSync(join(ROOT, 'resources/native/desktop/Main.stx'), 'utf8')
+
+  test('a standing button pins the latest point, so the readout\'s step buttons appear', () => {
+    expect(mac).toContain('accessibilityLabel="Step through the chart" testID="chart-step-in" :if="chartModel().points.length > 0"')
+    expect(mac).toContain('@click="pinLatestBucket()"')
+    // It sits before the readout, so the next stop after it is the step buttons.
+    expect(mac.indexOf('testID="chart-step-in"')).toBeLessThan(mac.indexOf('testID="chart-hover-readout"'))
+    // It stays visible while a point is pinned, so pressing it never drops focus.
+    expect(mac).not.toMatch(/testID="chart-step-in"[^>]*pinnedBucketIndex\(\) < 0/)
+  })
+
+  test('pinLatestBucket pins the last point and does nothing on an empty chart', () => {
+    let pinned = -1
+    const run = (count: number): number => {
+      pinned = -1
+      // eslint-disable-next-line no-new-func
+      const fn: () => void = new Function('chartModel', 'pinnedBucketIndex', `${clientFunction(mac, 'pinLatestBucket')}\nreturn pinLatestBucket`)(
+        () => ({ points: Array.from({ length: count }) }),
+        { set: (v: number) => { pinned = v } },
+      )
+      fn()
+      return pinned
+    }
+    expect(run(7)).toBe(6)
+    expect(run(0)).toBe(-1)
+  })
+
+  test('the header wraps, so a pinned readout cannot clip the series toggles', () => {
+    expect(mac).toContain('<View class="flex-row flex-wrap gap-[8px] items-center justify-between">\n              <View class="flex-row gap-[10px] items-center">\n                <Text class="font-semibold text-[13px]" :style="theme().text" :text="\'Traffic Trend (\' + activeRangeLabel() + \')\'" />')
+  })
+})
