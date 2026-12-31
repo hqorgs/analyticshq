@@ -204,9 +204,9 @@ const maxGeoVisitors = geoCountries[0].visitors
       <section class="reveal section shell" aria-label="Data attribution">
         <p class="text-[var(--faint)] text-sm">
           Country data from
-          <a href="https://db-ip.com" rel="noopener noreferrer" target="_blank">IP Geolocation by DB-IP</a>,
+          <a href="https://db-ip.com" class="link-underline" rel="noopener noreferrer" target="_blank">IP Geolocation by DB-IP</a>,
           used under
-          <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener noreferrer" target="_blank">CC BY 4.0</a>.
+          <a href="https://creativecommons.org/licenses/by/4.0/" class="link-underline" rel="noopener noreferrer" target="_blank">CC BY 4.0</a>.
         </p>
       </section>
 

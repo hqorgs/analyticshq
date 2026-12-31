@@ -3359,8 +3359,8 @@ onMount(() => {
           @endif
           @if (series.length || (compare && prevSeries.length))
             <div class="flex gap-1 items-center" role="group" aria-label="Chart style" data-chart-style-controls>
-              <button type="button" data-chart-style-btn="area" aria-pressed="true" class="px-2 py-0.5 font-semibold text-[11px] text-accent bg-[var(--bg)] border border-[var(--accent)] rounded-md cursor-pointer">Area</button>
-              <button type="button" data-chart-style-btn="bars" aria-pressed="false" class="px-2 py-0.5 font-medium text-[11px] text-text-2 bg-[var(--bg)] border border-[var(--border)] rounded-md cursor-pointer">Bars</button>
+              <button type="button" data-chart-style-btn="area" aria-pressed="true" class="px-2 py-0.5 font-semibold text-[11px] text-accent bg-[var(--bg)] hover:bg-[color-mix(in_srgb,var(--text)_6%,var(--bg))] border border-[var(--accent)] rounded-md cursor-pointer">Area</button>
+              <button type="button" data-chart-style-btn="bars" aria-pressed="false" class="px-2 py-0.5 font-medium text-[11px] text-text-2 bg-[var(--bg)] hover:bg-[color-mix(in_srgb,var(--text)_6%,var(--bg))] border border-[var(--border)] rounded-md cursor-pointer">Bars</button>
             </div>
           @endif
         </div>
@@ -3869,7 +3869,7 @@ onMount(() => {
           <option value="starts_with">starts with</option>
         </select>
         <input class="px-[9px] py-[6px] w-[80px] text-[var(--text)] bg-[var(--bg)] border border-[var(--border)] rounded-[8px] [font:500_13px/1.2_var(--sans,ui-sans-serif)]" name="value" type="number" step="any" placeholder="Value" aria-label="Goal value">
-        <button class="px-[13px] py-[7px] text-[var(--accent-ink)] bg-[var(--accent)] border-0 rounded-[8px] cursor-pointer [font:600_13px/1_var(--sans,ui-sans-serif)]" type="submit" :disabled="goalBusy()" :aria-busy="goalBusy()">{{ goalBusy() ? 'Adding…' : 'Add goal' }}</button>
+        <button class="px-[13px] py-[7px] text-[var(--accent-ink)] bg-[var(--accent)] hover:bg-[color-mix(in_srgb,var(--accent)_88%,#000)] border-0 rounded-[8px] cursor-pointer [font:600_13px/1_var(--sans,ui-sans-serif)]" type="submit" :disabled="goalBusy()" :aria-busy="goalBusy()">{{ goalBusy() ? 'Adding…' : 'Add goal' }}</button>
       </form>
       <div class="mt-2 text-[var(--bad)] text-xs" :show="goalError()" style="display:none">{{ goalError() }}</div>
       @endif

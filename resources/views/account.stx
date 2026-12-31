@@ -750,7 +750,7 @@ onMount(() => {
     </section>
 
     <p class="text-sm text-text-3">
-      Signed in with a private token. <StxLink class="text-accent" to="/">Back to site</StxLink>
+      Signed in with a private token. <StxLink class="text-accent link-underline" to="/">Back to site</StxLink>
     </p>
   </div>
   @endif

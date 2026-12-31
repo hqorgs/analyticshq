@@ -318,7 +318,8 @@ const DASHBOARD_CSS = `.pill { border-radius: 999px; transition: color var(--t-i
 .proj-count { font-family: var(--mono); letter-spacing: 0; }
 .proj-list { display: flex; flex-direction: column; gap: 2px; max-height: min(22rem, 60dvh); margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
 .proj-opt { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 6px 8px; border: 0; border-radius: 10px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: background-color var(--t-interactive); }
-.proj-opt:hover, .proj-opt:focus-visible { background: color-mix(in srgb, var(--text) 6%, var(--panel)); outline: none; }
+.proj-opt:hover, .proj-opt:focus-visible { background: color-mix(in srgb, var(--text) 6%, var(--panel)); }
+.proj-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .proj-opt.is-current { background: color-mix(in srgb, var(--accent) 9%, transparent); }
 .proj-opt.is-current .proj-tile { background: var(--accent); color: var(--accent-ink); }
 .proj-opt-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -597,12 +598,12 @@ ${APP} .range-tool:focus-visible, ${APP} .range-link:focus-visible, ${APP} .chro
   color: var(--text);
   font: 500 13px/1 var(--sans, ui-sans-serif);
   cursor: pointer;
-  transition: border-color var(--t-interactive);
+  transition: border-color var(--t-interactive), background-color var(--t-interactive);
 }
 .account-first { max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 479px) { .account-first { display: none; } }
 .account-trigger:hover,
-.account-menu[open] > .account-trigger { border-color: var(--accent); }
+.account-menu[open] > .account-trigger { border-color: var(--accent); background: color-mix(in srgb, var(--text) 6%, var(--panel)); }
 .account-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .account-avatar {
   display: inline-grid;
@@ -673,7 +674,9 @@ ${APP} .range-tool:focus-visible, ${APP} .range-link:focus-visible, ${APP} .chro
   cursor: pointer;
   text-align: left;
   list-style: none;
+  transition: background-color var(--t-interactive);
 }
+.site-settings-shell > summary:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
 .site-settings-shell > summary::-webkit-details-marker { display: none; }
 .site-settings-title { display: flex; align-items: center; gap: 0.7rem; min-width: 0; }
 .site-settings-title i { width: 1.1rem; height: 1.1rem; color: var(--text-2); }
@@ -1896,7 +1899,8 @@ a.cell:hover {
 
 /* use-case cards: image + label + body, real visual variation */
 .usecases { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1.5rem; }
-.usecase { border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--surface); }
+.usecase { border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--surface); transition: border-color var(--t-interactive), background-color var(--t-interactive), box-shadow var(--t-interactive); }
+.usecase:hover { border-color: var(--accent-line); background: var(--surface-2); box-shadow: 0 10px 28px -18px rgba(0, 0, 0, 0.5); }
 .usecase img { display: block; width: 100%; height: 168px; object-fit: cover; opacity: 0.92; }
 .usecase-body { padding: 1.4rem 1.5rem 1.6rem; }
 .usecase-body h3 { margin: 0; font-family: var(--wide); font-size: 1.15rem; letter-spacing: -0.015em; }
@@ -2149,6 +2153,14 @@ a.cell:hover .cell-more { color: var(--accent); gap: 0.55rem; }
 @media (prefers-reduced-motion: reduce) {
   .ahq-map-canvas .ahq-live-pin i { animation: none; }
 }
+/* A pin's tooltip opens on hover; the dot answers too. Its rim inks in: the
+   pulse animation owns box-shadow, so a ring there would never show.
+   The map's own controls ease on the shared token rather than ts-maps' 120ms.
+   This sheet is the tc-base layer and the vendored ts-maps.css is unlayered,
+   which wins on any specificity; a layered !important is what outranks it. */
+.ahq-map-canvas .ahq-live-pin i { transition: border-color var(--t-interactive); }
+.ahq-map-canvas .ahq-live-pin:hover i { border-color: var(--ink); }
+.tsmap-bar a, .tsmap-control-layers label { transition-duration: 150ms !important; transition-timing-function: ease-in-out !important; }
 
 /* Interactive hero preview + editorial marketing upgrades (prefixed mkt-* for zero collision) */
 .mkt-kpis {
