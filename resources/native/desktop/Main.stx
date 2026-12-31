@@ -818,6 +818,15 @@ const activeAppleMapCamera = derived(() => {
   }
 })
 
+// craft's Map reads one `region`; loose latitude/longitude props never reach it.
+const appleMapRegion = derived(() => {
+  const cam = activeAppleMapCamera()
+  return {
+    center: { latitude: cam.latitude, longitude: cam.longitude },
+    span: { latitudeDelta: cam.latitudeDelta, longitudeDelta: cam.longitudeDelta },
+  }
+})
+
 function countrySvgPoint(code: string): { cx: number, cy: number } | null {
   const upper = code.toUpperCase()
   const w = NATIVE_WORLD_COUNTRIES.find(c => c.id === upper)
@@ -908,7 +917,7 @@ const hoveredMapTooltip = derived(() => {
 })
 
 const audienceMapMarkers = derived(() => {
-  const out: Array<{ id: string, title: string, subtitle: string, latitude: number, longitude: number }> = []
+  const out: Array<{ id: string, title: string, subtitle: string, geometry: number[] }> = []
   for (const c of rankedCountries().slice(0, 40)) {
     const coords = NATIVE_COUNTRY_CENTROIDS[c.code.toUpperCase()]
     if (!coords)
@@ -917,8 +926,7 @@ const audienceMapMarkers = derived(() => {
       id: `geo-${c.code}`,
       title: `${c.flag} ${c.displayName}`.trim(),
       subtitle: `${formatCountWithUnit(c.count, 'pageview')} (${c.sharePct}%)`,
-      latitude: coords[0],
-      longitude: coords[1],
+      geometry: [coords[0], coords[1]],
     })
   }
   return out
@@ -926,7 +934,7 @@ const audienceMapMarkers = derived(() => {
 
 const liveMapMarkers = derived(() => {
   const pts = summary().live.points
-  const out: Array<{ id: string, title: string, subtitle: string, latitude: number, longitude: number, visitors: number }> = []
+  const out: Array<{ id: string, title: string, subtitle: string, geometry: number[], visitors: number }> = []
   for (const pt of pts) {
     const coords = pt.at || NATIVE_COUNTRY_CENTROIDS[pt.country]
     if (!coords)
@@ -935,8 +943,7 @@ const liveMapMarkers = derived(() => {
       id: `${pt.country}-${pt.label}`,
       title: `${countryFlagEmoji(pt.country)} ${pt.label || pt.country}`.trim(),
       subtitle: `${formatCount(pt.visitors)} online now`,
-      latitude: coords[0],
-      longitude: coords[1],
+      geometry: [coords[0], coords[1]],
       visitors: pt.visitors,
     })
   }
@@ -3783,16 +3790,13 @@ onMount(() => {
             <Map
               :if="realtimeMapMode() === 'mapkit'"
               class="overflow-hidden h-[296px] w-full rounded-[10px]"
-              :latitude="activeAppleMapCamera().latitude"
-              :longitude="activeAppleMapCamera().longitude"
-              :latitudeDelta="activeAppleMapCamera().latitudeDelta"
-              :longitudeDelta="activeAppleMapCamera().longitudeDelta"
+              :region="appleMapRegion()"
             >
               <MapMarker
                 :for="m in liveMapMarkers()"
                 :key="m.id"
-                :latitude="m.latitude"
-                :longitude="m.longitude"
+                :id="m.id"
+                :geometry="m.geometry"
                 :title="m.title"
                 :subtitle="m.subtitle"
               />
@@ -4225,16 +4229,13 @@ onMount(() => {
             <Map
               :if="audienceMapMode() === 'mapkit'"
               class="overflow-hidden h-[320px] w-full rounded-[10px]"
-              :latitude="activeAppleMapCamera().latitude"
-              :longitude="activeAppleMapCamera().longitude"
-              :latitudeDelta="activeAppleMapCamera().latitudeDelta"
-              :longitudeDelta="activeAppleMapCamera().longitudeDelta"
+              :region="appleMapRegion()"
             >
               <MapMarker
                 :for="m in audienceMapMarkers()"
                 :key="m.id"
-                :latitude="m.latitude"
-                :longitude="m.longitude"
+                :id="m.id"
+                :geometry="m.geometry"
                 :title="m.title"
                 :subtitle="m.subtitle"
               />

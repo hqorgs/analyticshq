@@ -16,6 +16,8 @@ const config: DesktopConfig = {
     nativeScreens: ['Main', 'Settings', 'MenuBarPopover'],
     nativeScreensDir: 'resources/native/desktop',
     initialScreen: 'Main',
+    // MapKit for the live map's Apple Maps mode; without it the host has no Map view.
+    maps: true,
     ...(envVars.DESKTOP_DISTRIBUTION === 'app-store' || envVars.MACOS_NATIVE_AGENT === '0'
       ? {}
       : {

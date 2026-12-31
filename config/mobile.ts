@@ -65,6 +65,8 @@ export default {
       secureStorage: true,
       clipboard: true,
       deepLinks: true,
+      // MapKit for the live map's Apple Maps mode.
+      maps: true,
     },
   },
   android: {

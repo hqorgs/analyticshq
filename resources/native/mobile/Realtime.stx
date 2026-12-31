@@ -50,6 +50,14 @@ const live = state<AnalyticsLiveSnapshot>({
 
 const MAP_SEGMENTS = ['Vector', 'Apple Maps'] as const
 const activeMapRegion = derived(() => NATIVE_MAP_REGIONS.find(r => r.id === mapRegion()) ?? NATIVE_MAP_REGIONS[0])
+// craft's Map reads one `region`; loose latitude/longitude props never reach it.
+const appleMapRegion = derived(() => {
+  const reg = activeMapRegion()
+  return {
+    center: { latitude: reg.lat, longitude: reg.lon },
+    span: { latitudeDelta: reg.latDelta, longitudeDelta: reg.lonDelta },
+  }
+})
 const mapZoomScale = derived(() => Math.round((activeMapRegion().vw / 800) * 1000) / 1000)
 const liveSpark = derived(() => buildLiveSparkline(liveHistory(), 132, 32))
 
@@ -140,17 +148,16 @@ const tappedCountrySummary = derived(() => {
 let stopStream: (() => void) | null = null
 
 const markers = derived(() => {
-  const out: Array<{ id: string, title: string, subtitle: string, latitude: number, longitude: number }> = []
+  const out: Array<{ id: string, title: string, geometry: number[] }> = []
   for (const pt of live().points) {
     const coords = pt.at || NATIVE_COUNTRY_CENTROIDS[pt.country]
     if (!coords)
       continue
     out.push({
       id: `${pt.country}-${pt.label}`,
-      title: `${countryFlagEmoji(pt.country)} ${pt.label || pt.country}`.trim(),
-      subtitle: `${pt.visitors} online now`,
-      latitude: coords[0],
-      longitude: coords[1],
+      // An iOS pin shows only its title, so the count rides in it.
+      title: `${countryFlagEmoji(pt.country)} ${pt.label || pt.country}, ${pt.visitors} online now`.trim(),
+      geometry: [coords[0], coords[1]],
     })
   }
   return out
@@ -374,18 +381,14 @@ onMount(() => {
         <Map
           :if="mapMode() === 'mapkit'"
           class="overflow-hidden h-[205px] w-full rounded-xl"
-          :latitude="activeMapRegion().lat"
-          :longitude="activeMapRegion().lon"
-          :latitudeDelta="activeMapRegion().latDelta"
-          :longitudeDelta="activeMapRegion().lonDelta"
+          :region="appleMapRegion()"
         >
           <MapMarker
             :for="m in markers()"
             :key="m.id"
-            :latitude="m.latitude"
-            :longitude="m.longitude"
+            :id="m.id"
+            :geometry="m.geometry"
             :title="m.title"
-            :subtitle="m.subtitle"
           />
         </Map>
       </View>
