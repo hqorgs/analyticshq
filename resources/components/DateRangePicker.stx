@@ -232,7 +232,11 @@ function pickEscape(e: KeyboardEvent): void {
   if (e.key !== 'Escape') return
   selStart.set('')
   selHover.set('')
-  ;(e.currentTarget as HTMLElement).removeAttribute('open')
+  const d = e.currentTarget as HTMLElement
+  d.removeAttribute('open')
+  // Back to the trigger, as the site switcher does, so the keyboard is not
+  // dropped on the page body once the panel it was in is gone.
+  ;(d.querySelector('summary') as HTMLElement | null)?.focus()
 }
 </script>
 
