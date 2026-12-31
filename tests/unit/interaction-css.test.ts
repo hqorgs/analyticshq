@@ -8,6 +8,7 @@
  * half: it loads the build in Chrome and measures what each control actually
  * computes on hover and focus, light and dark.
  */
+import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'bun:test'
 import theme from '../../config/css'
 import { HOME_CSS } from '../../resources/data/home-css'
@@ -167,5 +168,39 @@ describe('the homepage controls', () => {
     expect(home()).toContain('.tab-pill { transition: color var(--t-interactive, 150ms ease-in-out)')
     expect(home()).toContain('.text-link:hover { text-decoration-color: currentColor; }')
     expect(motionBlocks(HOME_CSS)).toContain('.hero-pause-btn:active, .tab-pill:active { translate: 0 0; scale: 0.97; }')
+  })
+})
+
+describe('the sweep through buddy serve, signed in', () => {
+  const sheet = flat(preflights().join('\n'))
+  const view = (path: string) => readFileSync(new URL(`../../resources/${path}`, import.meta.url), 'utf8')
+
+  test('use-case cards lift their border, surface and shadow on hover', () => {
+    expect(sheet).toContain('.usecase:hover { border-color: var(--accent-line); background: var(--surface-2); box-shadow: 0 10px 28px -18px rgba(0, 0, 0, 0.5); }')
+  })
+
+  test('map pins ink their rim and the map controls ease on the token past the unlayered vendor sheet', () => {
+    expect(sheet).toContain('.ahq-map-canvas .ahq-live-pin:hover i { border-color: var(--ink); }')
+    expect(sheet).toContain('.tsmap-bar a, .tsmap-control-layers label { transition-duration: 150ms !important; transition-timing-function: ease-in-out !important; }')
+  })
+
+  test('the account trigger fills, the site option keeps a ring, and Site settings answers hover', () => {
+    expect(sheet).toContain('.account-menu[open] > .account-trigger { border-color: var(--accent); background: color-mix(in srgb, var(--text) 6%, var(--panel)); }')
+    expect(sheet).toContain('.proj-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }')
+    expect(sheet).toContain('.site-settings-shell > summary:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }')
+  })
+
+  test('date presets name the chosen one, and the dashboard and account controls answer hover', () => {
+    expect(view('components/DateRangePicker.stx').match(/:aria-current="pickIsActive\(/g)?.length).toBe(11)
+    const dashboard = view('views/dashboard.stx')
+    expect(dashboard.match(/hover:bg-\[color-mix\(in_srgb,var\(--text\)_6%,var\(--bg\)\)\]/g)?.length).toBe(2)
+    expect(dashboard).toContain('bg-[var(--accent)] hover:bg-[color-mix(in_srgb,var(--accent)_88%,#000)]')
+    expect(view('views/account.stx')).toContain('<StxLink class="text-accent link-underline" to="/">Back to site</StxLink>')
+  })
+
+  test('the wordmarks and the DB-IP credit links answer hover', () => {
+    expect(view('views/sites/new.stx')).toContain('class="text-2xl link-fade wordmark"')
+    expect(view('views/visitor.stx')).toContain('class="text-xl link-fade wordmark"')
+    expect(view('views/features/geography.stx').match(/class="link-underline" rel="noopener noreferrer"/g)?.length).toBe(2)
   })
 })
