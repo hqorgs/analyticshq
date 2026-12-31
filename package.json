@@ -93,13 +93,13 @@
   "dependencies": {
     "@bughq/stacks": "^0.2.2",
     "@loghq/stacks": "^0.2.6",
-    "@stacksjs/components": "0.2.1102",
-    "@stacksjs/stx": "0.2.1102",
+    "@stacksjs/components": "0.2.1106",
+    "@stacksjs/stx": "0.2.1106",
     "@ts-analytics/tracking": "^0.1.17",
-    "bun-plugin-stx": "0.2.1102",
-    "craft-native": "^0.0.618",
+    "bun-plugin-stx": "0.2.1106",
+    "craft-native": "^0.0.619",
     "mmdb-lib": "^3.0.3",
-    "stacks": "^0.76.36",
+    "stacks": "^0.76.43",
     "stripe": "23.0.1",
     "ts-maps": "^0.7.4"
   },
