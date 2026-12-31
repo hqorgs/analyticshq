@@ -43,9 +43,6 @@ export default {
     },
   },
 
-  migrations: 'migrations',
-  migrationLocks: 'migration_locks',
-
   /**
    * Query Logging Configuration
    *

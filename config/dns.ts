@@ -22,10 +22,6 @@ export default {
       ttl: 300,
     },
   ],
-  aaaa: [],
-  cname: [],
-  mx: [],
-  txt: [],
 
   nameservers: ['ns-1731.awsdns-24.co.uk', 'ns-355.awsdns-44.com', 'ns-536.awsdns-03.net', 'ns-1395.awsdns-46.org'],
 

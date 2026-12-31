@@ -26,11 +26,6 @@ export default {
   prefix: 'analyticshq',
 
   /**
-   * Default TTL in seconds (0 = no expiration)
-   */
-  ttl: 3600,
-
-  /**
    * Maximum number of keys (-1 = unlimited)
    */
   maxKeys: 2000,
@@ -47,7 +42,6 @@ export default {
     memory: {
       maxKeys: 2000,
       checkPeriod: 120,
-      deleteOnExpire: true,
     },
 
     /**
@@ -59,7 +53,6 @@ export default {
       username: String(env.REDIS_USERNAME || ''),
       password: String(env.REDIS_PASSWORD || ''),
       database: Number(env.REDIS_DB || 0),
-      tls: false,
     },
   },
 } satisfies CacheConfig

@@ -9,11 +9,6 @@ import { env } from '@stacksjs/env'
  * have any questions, feel free to reach out via Discord or GitHub Discussions.
  */
 export default {
-  algolia: {
-    appId: '',
-    apiKey: '',
-  },
-
   aws: {
     accountId: String(env.AWS_ACCOUNT_ID || ''),
     appId: String(env.AWS_ACCESS_KEY_ID || ''),
@@ -83,11 +78,6 @@ export default {
   },
 
   hetzner: {
-    appId: '',
-    apiKey: '',
-  },
-
-  meilisearch: {
     appId: '',
     apiKey: '',
   },

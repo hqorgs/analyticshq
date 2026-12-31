@@ -20,11 +20,6 @@ export default {
   maintenanceMode: env.APP_MAINTENANCE ?? false,
   comingSoonMode: env.APP_COMING_SOON ?? false,
   comingSoonSecret: env.APP_COMING_SOON_SECRET ?? '',
-  // docMode: true, // instead of example.com/docs, deploys example.com as main entry point for docs
-  docMode: false,
-
   timezone: 'America/Los_Angeles',
-  locale: 'en',
-  fallbackLocale: 'en',
   cipher: 'aes-256-cbc',
 } satisfies AppConfig
