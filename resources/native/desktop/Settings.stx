@@ -694,7 +694,7 @@ onMount(() => {
     </SettingsGroup>
   </SettingsPane>
 
-  <SettingsPane id="connect" title="Connect" keywords="browser sign in read key token host site">
+  <SettingsPane id="connect" defer title="Connect" keywords="browser sign in read key token host site">
     <SettingsGroup header="Sign In with Browser" footer="Opens your browser to approve this Mac without pasting a read key.">
       <SettingsRow
         label="Browser Sign-In"
@@ -752,7 +752,7 @@ onMount(() => {
     </SettingsGroup>
   </SettingsPane>
 
-  <SettingsPane id="discovery" title="Local Projects" keywords="dotenv env folders scan stacks">
+  <SettingsPane id="discovery" defer title="Local Projects" keywords="dotenv env folders scan stacks">
     <SettingsGroup header="Automatic Discovery" footer="Reads ANALYTICSHQ_READ_KEY and ANALYTICSHQ_SITE_ID from .env, .env.local, and decrypted .env.production files.">
       <SettingsRow
         label="Auto-discover local Stacks projects"
@@ -804,7 +804,7 @@ onMount(() => {
     </SettingsGroup>
   </SettingsPane>
 
-  <SettingsPane id="general" title="General" keywords="appearance theme dark light refresh interval login startup menubar version">
+  <SettingsPane id="general" defer title="General" keywords="appearance theme dark light refresh interval login startup menubar version">
     <SettingsGroup header="Appearance & Menu Bar">
       <SettingsRow label="Appearance" description="Follow macOS appearance or force Light or Dark Mode across AnalyticsHQ." setting="appearance-mode" keywords="appearance theme dark light system">
         <NativeSegmentedControl
@@ -958,7 +958,7 @@ onMount(() => {
     </SettingsGroup>
   </SettingsPane>
 
-  <SettingsPane id="interface" title="Interface" keywords="appearance system light dark sidebar icons green monochrome compact tint hints position">
+  <SettingsPane id="interface" defer title="Interface" keywords="appearance system light dark sidebar icons green monochrome compact tint hints position">
     <SettingsPaneHeader
       symbol="sidebar.left"
       tone="blue"
@@ -1011,7 +1011,7 @@ onMount(() => {
     </SettingsGroup>
   </SettingsPane>
 
-  <SettingsPane id="themes" title="Themes" keywords="themes palette colors light dark swatch rex">
+  <SettingsPane id="themes" defer title="Themes" keywords="themes palette colors light dark swatch rex">
     <SettingsGroup :header="scheme() === 'light' ? 'Light Mode, active' : 'Light Mode'" footer="Choose any of the 14 Rex light palettes. AnalyticsHQ opens with Porcelain Morning.">
       <View class="flex-col gap-[10px] p-[12px]">
         <ScrollView horizontal class="pb-[4px]">
